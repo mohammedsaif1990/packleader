@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
 from . import __version__, banner, config, install_check
 from . import jobs
+from .agents import template
+from .agents.shipped import SHIPPED
 from .product import Product
 
 
@@ -71,6 +74,25 @@ def _build_parser() -> argparse.ArgumentParser:
     wait_parser.add_argument("--root", default=".", help="project root")
     wait_parser.add_argument(
         "--poll", type=float, default=60.0, help="poll interval in seconds"
+    )
+    agent_parser = sub.add_parser("agent", help="inspect agent templates")
+    agent_sub = agent_parser.add_subparsers(dest="agent_command")
+    agent_sub.required = True
+    agent_list = agent_sub.add_parser("list", help="list known agents")
+    agent_list.add_argument(
+        "--root",
+        default=None,
+        help="project root holding .packleader/product.toml",
+    )
+    agent_show = agent_sub.add_parser("show", help="show an agent command line")
+    agent_show.add_argument("name", help="agent name")
+    agent_show.add_argument(
+        "--form", default="rw", choices=("rw", "ro"), help="agent form"
+    )
+    agent_show.add_argument(
+        "--root",
+        default=None,
+        help="project root holding .packleader/product.toml",
     )
     return parser
 
@@ -168,5 +190,53 @@ def main(argv=None) -> int:
         except jobs.JobError as exc:
             print("packleader: error: %s" % exc, file=sys.stderr)
             return 2
+    if args.command == "agent":
+        data: dict = {}
+        if args.root is not None:
+            loaded = config.load(args.root)
+            if loaded.errors:
+                for error in loaded.errors:
+                    print("packleader: error: %s" % error, file=sys.stderr)
+                return 1
+            data = loaded.data
+        if args.agent_command == "list":
+            agents_data = data.get("agents")
+            if not isinstance(agents_data, dict):
+                agents_data = {}
+            for name in sorted(SHIPPED):
+                tpl = SHIPPED[name]
+                exe = tpl.rw[0] if tpl.rw else ""
+                found = bool(exe) and template.shutil.which(exe) is not None
+                print(
+                    "%s %s %s"
+                    % (name, tpl.status, "found" if found else "missing")
+                )
+            for name in sorted(agents_data):
+                try:
+                    custom = template.resolve(name, data)
+                except template.AgentError:
+                    continue
+                exe = custom.rw[0] if custom.rw else ""
+                found = bool(exe) and template.shutil.which(exe) is not None
+                print(
+                    "%s %s %s"
+                    % (name, custom.status, "found" if found else "missing")
+                )
+            return 0
+        if args.agent_command == "show":
+            try:
+                shown = template.resolve(args.name, data)
+                argv = template.render(
+                    shown,
+                    args.form,
+                    workdir=".",
+                    prompt="<prompt>",
+                    resolve_exe=False,
+                )
+            except template.AgentError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+            print(json.dumps(argv))
+            return 0
     parser.print_help(sys.stdout)
     return 0

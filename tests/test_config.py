@@ -200,5 +200,52 @@ class VersionEmptyTest(unittest.TestCase):
         self.assertIn("version: must not be empty", errors)
 
 
+class B3aAgentsTest(unittest.TestCase):
+    def test_b3a_t5_custom_agents_and_role_checks(self):
+        data = _minimal_data()
+        data["roles"] = {"judge": {"agent": "nope"}}
+        errors, _warnings = config.validate(data)
+        self.assertIn("roles.judge.agent: unknown agent 'nope'", errors)
+        data = _minimal_data()
+        data["roles"] = {
+            "judge": {
+                "agent": "claude",
+                "fallback": ["claude:claude-sonnet-5-5", "ghost"],
+            }
+        }
+        errors, _warnings = config.validate(data)
+        self.assertIn("roles.judge.fallback[1]: unknown agent 'ghost'", errors)
+        data = _minimal_data()
+        data["roles"] = {"judge": {"agent": ""}}
+        errors, _warnings = config.validate(data)
+        self.assertIn("roles.judge.agent: must not be empty", errors)
+        self.assertFalse([e for e in errors if "unknown agent" in e])
+        data = _minimal_data()
+        data["agents"] = {"mine": {"rw": ["mine", "{prompt}"]}}
+        data["roles"] = {"judge": {"agent": "mine"}}
+        errors, warnings = config.validate(data)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        data = _minimal_data()
+        data["agents"] = {"mine": {}}
+        errors, _warnings = config.validate(data)
+        self.assertIn("agents.mine.rw: required", errors)
+        data = _minimal_data()
+        data["agents"] = {"mine": {"rw": ["mine", "{prompt}"], "timeout_s": 0}}
+        errors, _warnings = config.validate(data)
+        self.assertIn("agents.mine.timeout_s: must be > 0", errors)
+        data = _minimal_data()
+        data["agents"] = {"Bad": {"rw": ["x", "{prompt}"]}}
+        errors, _warnings = config.validate(data)
+        self.assertTrue(
+            any("agents.Bad" in e and "must match" in e for e in errors)
+        )
+        data = _minimal_data()
+        data["agents"] = {"mine": {"rw": ["mine", "{prompt}"], "colour": "red"}}
+        errors, warnings = config.validate(data)
+        self.assertEqual(errors, [])
+        self.assertIn("unknown key 'agents.mine.colour' ignored", warnings)
+
+
 if __name__ == "__main__":
     unittest.main()

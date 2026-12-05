@@ -1,0 +1,258 @@
+"""Agent template engine: argv/env rendering, prompts and runs (B3a)."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+from dataclasses import dataclass
+
+from .. import jobs
+
+
+class AgentError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class AgentTemplate:
+    name: str
+    rw: tuple[str, ...]
+    ro: tuple[str, ...] | None
+    model: str
+    effort: str
+    env: tuple[tuple[str, str], ...]
+    status: str
+    fallback_patterns: tuple[str, ...]
+    timeout_s: int
+
+
+_PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
+_SINGLE_RE = re.compile(r"\A\{[A-Za-z_][A-Za-z0-9_]*\}\Z")
+_DRIVE_RE = re.compile(r"\A[A-Za-z]:")
+
+IMPLEMENTER_PROMPT = (
+    "Read {brief_rel} and do exactly what it says. "
+    "Never run a build, a test suite, a formatter or claude. "
+    "Never touch any path outside this folder; relative paths only. "
+    "Do not commit or push. "
+    "The test bullets are test code you must write; "
+    "a round that only describes its tests is failed. "
+    "Write {report_rel} before you stop."
+)
+
+INVENTORY_PROMPT = (
+    "Read {task_rel} and answer it in {report_rel}. "
+    "Do not edit any other file. "
+    "Cite every fact as path:line."
+)
+
+
+def _values(tpl, *, workdir, prompt, model, effort, task_file):
+    workdir_s = str(workdir)
+    model_s = tpl.model if model is None else str(model)
+    effort_s = tpl.effort if effort is None else str(effort)
+    if task_file is None:
+        task_file_s = ""
+        task_rel_s = ""
+    else:
+        work_abs = os.path.abspath(workdir_s)
+        file_abs = os.path.abspath(str(task_file))
+        try:
+            rel = os.path.relpath(file_abs, work_abs)
+        except ValueError:
+            raise AgentError("task file must be under workdir")
+        if rel == ".." or rel.startswith(".." + os.sep) or os.path.isabs(rel):
+            raise AgentError("task file must be under workdir")
+        task_file_s = file_abs
+        task_rel_s = rel.replace(os.sep, "/")
+    return {
+        "model": model_s,
+        "effort": effort_s,
+        "workdir": workdir_s,
+        "prompt": str(prompt),
+        "task_file": task_file_s,
+        "task_rel": task_rel_s,
+    }
+
+
+def _render_element(name, element, values):
+    for match in _PLACEHOLDER_RE.findall(element):
+        key = match[1:-1]
+        if key not in values:
+            raise AgentError(
+                "agent %s: unknown placeholder {%s}" % (name, key)
+            )
+    rendered = element
+    for key, value in values.items():
+        token = "{%s}" % key
+        if token in rendered:
+            rendered = rendered.replace(token, value)
+    return rendered
+
+
+def render(
+    tpl,
+    form,
+    *,
+    workdir,
+    prompt,
+    model=None,
+    effort=None,
+    task_file=None,
+    resolve_exe=True,
+) -> list[str]:
+    """Render ``tpl`` in ``form`` to an argv list."""
+    if form != "rw" and form != "ro":
+        raise AgentError("form must be rw or ro")
+    if not prompt:
+        raise AgentError("empty prompt")
+    argv_tpl = tpl.rw if form == "rw" else tpl.ro
+    if argv_tpl is None:
+        raise AgentError("agent %s has no read-only form" % tpl.name)
+    values = _values(
+        tpl,
+        workdir=workdir,
+        prompt=prompt,
+        model=model,
+        effort=effort,
+        task_file=task_file,
+    )
+    out: list[str] = []
+    for element in argv_tpl:
+        rendered = _render_element(tpl.name, element, values)
+        if _SINGLE_RE.match(element) is not None and rendered == "":
+            if out and out[-1].startswith("-"):
+                out.pop()
+            continue
+        out.append(rendered)
+    if resolve_exe and out:
+        found = shutil.which(out[0])
+        if found is None:
+            raise AgentError(
+                "agent %s: %s not found on PATH" % (tpl.name, out[0])
+            )
+        out[0] = found
+    return out
+
+
+def render_env(tpl, *, workdir) -> dict[str, str]:
+    """Render each env value with ``{workdir}`` only."""
+    workdir_s = str(workdir)
+    result: dict[str, str] = {}
+    for key, value in tpl.env:
+        for match in _PLACEHOLDER_RE.findall(value):
+            inner = match[1:-1]
+            if inner != "workdir":
+                raise AgentError(
+                    "agent %s: unknown placeholder {%s}" % (tpl.name, inner)
+                )
+        result[key] = value.replace("{workdir}", workdir_s)
+    return result
+
+
+def _check_prompt_path(value):
+    text = str(value) if value is not None else ""
+    if not text:
+        raise AgentError("prompt paths must be relative to the worktree")
+    if os.path.isabs(text) or _DRIVE_RE.match(text):
+        raise AgentError("prompt paths must be relative to the worktree")
+    if ".." in re.split(r"[\\/]", text):
+        raise AgentError("prompt paths must be relative to the worktree")
+
+
+def implementer_prompt(brief_rel, report_rel) -> str:
+    """Format the implementer prompt for worktree-relative paths."""
+    _check_prompt_path(brief_rel)
+    _check_prompt_path(report_rel)
+    return IMPLEMENTER_PROMPT.format(
+        brief_rel=brief_rel, report_rel=report_rel
+    )
+
+
+def inventory_prompt(task_rel, report_rel) -> str:
+    """Format the inventory prompt for worktree-relative paths."""
+    _check_prompt_path(task_rel)
+    _check_prompt_path(report_rel)
+    return INVENTORY_PROMPT.format(task_rel=task_rel, report_rel=report_rel)
+
+
+def resolve(name, data) -> AgentTemplate:
+    """Return the shipped template for ``name`` overridden by ``data``."""
+    from .shipped import DEFAULT_FALLBACK_PATTERNS, SHIPPED
+
+    agents = data.get("agents") if isinstance(data, dict) else None
+    entry = None
+    if isinstance(agents, dict):
+        candidate = agents.get(name)
+        if isinstance(candidate, dict):
+            entry = candidate
+    base = SHIPPED.get(name)
+    if entry is None:
+        if base is not None:
+            return base
+        raise AgentError("unknown agent %s" % name)
+    if base is not None:
+        rw = tuple(entry["rw"]) if "rw" in entry else base.rw
+        ro = tuple(entry["ro"]) if "ro" in entry else base.ro
+        if "env" in entry and isinstance(entry["env"], dict):
+            env = tuple(entry["env"].items())
+        else:
+            env = base.env
+        if "fallback_patterns" in entry:
+            fallback = tuple(entry["fallback_patterns"])
+        else:
+            fallback = base.fallback_patterns
+        return AgentTemplate(
+            name=name,
+            rw=rw,
+            ro=ro,
+            model=entry.get("model", base.model),
+            effort=entry.get("effort", base.effort),
+            env=env,
+            status="experimental",
+            fallback_patterns=fallback,
+            timeout_s=entry.get("timeout_s", base.timeout_s),
+        )
+    env_map = entry.get("env", {})
+    env = tuple(env_map.items()) if isinstance(env_map, dict) else ()
+    return AgentTemplate(
+        name=name,
+        rw=tuple(entry.get("rw", ())),
+        ro=tuple(entry["ro"]) if "ro" in entry else None,
+        model=entry.get("model", ""),
+        effort=entry.get("effort", ""),
+        env=env,
+        status="experimental",
+        fallback_patterns=tuple(
+            entry.get("fallback_patterns", DEFAULT_FALLBACK_PATTERNS)
+        ),
+        timeout_s=entry.get("timeout_s", 3600),
+    )
+
+
+def run_agent(
+    root,
+    tpl,
+    form,
+    *,
+    workdir,
+    prompt,
+    model=None,
+    effort=None,
+    task_file=None,
+    tag="agent",
+) -> str:
+    """Render ``tpl`` and start it as a job; return the job id."""
+    argv = render(
+        tpl,
+        form,
+        workdir=workdir,
+        prompt=prompt,
+        model=model,
+        effort=effort,
+        task_file=task_file,
+        resolve_exe=True,
+    )
+    env = render_env(tpl, workdir=workdir)
+    return jobs.start(root, argv, cwd=workdir, tag=tag, env=env)

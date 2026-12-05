@@ -21,7 +21,7 @@ _REVIEWER_VALUES = ("radarhound", "none")
 
 _ROLE_NAMES = ("judge", "inventory", "implementer")
 
-_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members")
+_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents")
 _ROLE_FIELDS = ("agent", "model", "effort", "fallback")
 _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths")
 _MEMBER_FIELDS = ("role", "base", "path", "remote", "forge", "host")
@@ -94,6 +94,23 @@ def _check_role(table, dotted, errors, warnings):
     _check_opt_str(table, "effort", dotted, errors)
     if "fallback" in table:
         _check_str_list(table["fallback"], dotted + ".fallback", errors)
+
+
+_AGENT_KEYS = ("rw", "ro", "model", "effort", "env", "fallback_patterns", "timeout_s")
+
+
+def _check_agent_argv(value, dotted, errors):
+    if not isinstance(value, list):
+        errors.append("%s: expected list, got %s" % (dotted, _type_name(value)))
+        return
+    if not value:
+        errors.append("%s: must not be empty" % dotted)
+        return
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            errors.append(
+                "%s[%d]: expected str, got %s" % (dotted, index, _type_name(item))
+            )
 
 
 def load(root) -> Loaded:
@@ -286,6 +303,89 @@ def validate(data) -> tuple[list[str], list[str]]:
                     errors.append(
                         "%s.host: unknown host '%s'" % (dotted, table["host"])
                     )
+    from .agents.shipped import SHIPPED
+
+    agents_data: dict = {}
+    if "agents" in data:
+        agents = data["agents"]
+        if not isinstance(agents, dict):
+            errors.append("agents: expected table, got %s" % _type_name(agents))
+        else:
+            agents_data = agents
+            for name, table in agents.items():
+                dotted = "agents.%s" % name
+                if not _NAME_RE.match(name):
+                    errors.append(
+                        "%s: must match ^[a-z0-9][a-z0-9_-]*$" % dotted
+                    )
+                if not isinstance(table, dict):
+                    errors.append(
+                        "%s: expected table, got %s" % (dotted, _type_name(table))
+                    )
+                    continue
+                for key in table:
+                    if key not in _AGENT_KEYS:
+                        warnings.append(
+                            "unknown key '%s.%s' ignored" % (dotted, key)
+                        )
+                if "rw" in table:
+                    _check_agent_argv(table["rw"], dotted + ".rw", errors)
+                elif name not in SHIPPED:
+                    errors.append("%s.rw: required" % dotted)
+                if "ro" in table:
+                    _check_agent_argv(table["ro"], dotted + ".ro", errors)
+                _check_opt_str(table, "model", dotted, errors)
+                _check_opt_str(table, "effort", dotted, errors)
+                if "env" in table:
+                    env = table["env"]
+                    if not isinstance(env, dict):
+                        errors.append(
+                            "%s.env: expected table, got %s"
+                            % (dotted, _type_name(env))
+                        )
+                    else:
+                        for env_key, env_value in env.items():
+                            if not isinstance(env_value, str):
+                                errors.append(
+                                    "%s.env.%s: expected str, got %s"
+                                    % (dotted, env_key, _type_name(env_value))
+                                )
+                if "fallback_patterns" in table:
+                    _check_str_list(
+                        table["fallback_patterns"],
+                        dotted + ".fallback_patterns",
+                        errors,
+                    )
+                if "timeout_s" in table:
+                    timeout = table["timeout_s"]
+                    if isinstance(timeout, bool) or not isinstance(timeout, int):
+                        errors.append(
+                            "%s.timeout_s: expected int, got %s"
+                            % (dotted, _type_name(timeout))
+                        )
+                    elif timeout <= 0:
+                        errors.append("%s.timeout_s: must be > 0" % dotted)
+    if isinstance(data.get("roles"), dict):
+        known = set(SHIPPED) | set(agents_data)
+        for role_name in _ROLE_NAMES:
+            table = data["roles"].get(role_name)
+            if not isinstance(table, dict):
+                continue
+            agent = table.get("agent")
+            if isinstance(agent, str) and agent.strip() and agent not in known:
+                errors.append(
+                    "roles.%s.agent: unknown agent '%s'" % (role_name, agent)
+                )
+            fallback = table.get("fallback")
+            if isinstance(fallback, list):
+                for index, item in enumerate(fallback):
+                    if isinstance(item, str):
+                        part = item.split(":", 1)[0]
+                        if part not in known:
+                            errors.append(
+                                "roles.%s.fallback[%d]: unknown agent '%s'"
+                                % (role_name, index, part)
+                            )
     errors.sort()
     warnings.sort()
     return (errors, warnings)

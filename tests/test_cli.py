@@ -223,5 +223,69 @@ class JobCliTest(unittest.TestCase):
             self.assertEqual(events[-1].kind, "DONE")
 
 
+class B3aAgentCliTest(unittest.TestCase):
+    def test_b3a_t8_agent_list_and_show(self):
+        from packleader.agents import template as agent_template
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["agent", "list"])
+        self.assertEqual(code, 0)
+        lines = out.getvalue().splitlines()
+        self.assertTrue(
+            any(line.startswith("claude stable") for line in lines)
+        )
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["agent", "show", "muse", "--form", "ro"])
+        self.assertEqual(code, 0)
+        shown = json.loads(out.getvalue())
+        self.assertIn("--disable-shell", shown)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["agent", "show", "opencode", "--form", "ro"])
+        self.assertEqual(code, 2)
+        self.assertIn("has no read-only form", err.getvalue())
+        with tempfile.TemporaryDirectory(prefix="pl-test-cli-t8a-") as tmp:
+            _write_pack(
+                tmp, MINIMAL_TOML + '\n[agents.mine]\nrw = ["mine", "{prompt}"]\n'
+            )
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "list", "--root", tmp])
+            self.assertEqual(code, 0)
+            self.assertTrue(
+                any(
+                    line.startswith("mine experimental")
+                    for line in out.getvalue().splitlines()
+                )
+            )
+        with mock.patch.object(agent_template.shutil, "which", return_value=None):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "list"])
+            self.assertEqual(code, 0)
+            claude_lines = [
+                line
+                for line in out.getvalue().splitlines()
+                if line.startswith("claude ")
+            ]
+            self.assertEqual(len(claude_lines), 1)
+            self.assertTrue(claude_lines[0].endswith("missing"))
+        with mock.patch.object(
+            agent_template.shutil, "which", return_value="C:\\tools\\exe"
+        ):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "list"])
+            self.assertEqual(code, 0)
+            claude_lines = [
+                line
+                for line in out.getvalue().splitlines()
+                if line.startswith("claude ")
+            ]
+            self.assertEqual(len(claude_lines), 1)
+            self.assertTrue(claude_lines[0].endswith("found"))
+
+
 if __name__ == "__main__":
     unittest.main()

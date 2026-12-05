@@ -66,7 +66,7 @@ def _new_id(jobs_dir: Path, tag: str) -> str:
     return candidate
 
 
-def start(root, argv, cwd=None, tag="job", grace_s=10.0) -> str:
+def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None) -> str:
     if not argv:
         raise JobError("empty command")
     _check_tag(tag)
@@ -109,19 +109,24 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0) -> str:
     else:
         raise JobError("no free job id")
     parent = str(Path(__file__).resolve().parent.parent)
-    env = dict(os.environ)
-    old_pythonpath = env.get("PYTHONPATH")
+    run_env = dict(os.environ)
+    if env is not None:
+        for key, value in dict(env).items():
+            if os.name == "nt":
+                key = str(key).upper()
+            run_env[key] = value
+    old_pythonpath = run_env.get("PYTHONPATH")
     if old_pythonpath:
-        env["PYTHONPATH"] = parent + os.pathsep + old_pythonpath
+        run_env["PYTHONPATH"] = parent + os.pathsep + old_pythonpath
     else:
-        env["PYTHONPATH"] = parent
+        run_env["PYTHONPATH"] = parent
     cmd = [sys.executable, "-m", "packleader._jobrun", str(jobs_dir), job_id]
     popen_kwargs: dict = {
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.DEVNULL,
         "stderr": subprocess.DEVNULL,
         "cwd": str(jobs_dir),
-        "env": env,
+        "env": run_env,
     }
     proc = None
     if os.name == "nt":

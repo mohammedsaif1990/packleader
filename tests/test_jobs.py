@@ -85,6 +85,12 @@ class StartStateTest(unittest.TestCase):
                 tmp, [sys.executable, "-c", "pass"], tag="sametag"
             )
             self.assertNotEqual(first, second)
+            self.assertEqual(
+                _wait_state(tmp, first, ("DONE", "DIED")).name, "DONE"
+            )
+            self.assertEqual(
+                _wait_state(tmp, second, ("DONE", "DIED")).name, "DONE"
+            )
 
 
 class StopStateTest(unittest.TestCase):
@@ -321,6 +327,50 @@ class B2T11IdStopRecheckTest(unittest.TestCase):
                 current = jobs.state(tmp, "j-re")
             self.assertEqual(current.name, "DONE")
             self.assertEqual(current.rc, 0)
+
+
+class B3aEnvTest(unittest.TestCase):
+    def test_b3a_t7_env_overlay(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-jobs-t7-") as tmp:
+            job_id = jobs.start(
+                tmp,
+                [sys.executable, "-c", "import os; print(os.environ['PL_T7'])"],
+                env={"PL_T7": "seen"},
+            )
+            current = _wait_state(tmp, job_id, ("DONE", "DIED"))
+            self.assertEqual(current.name, "DONE")
+            out = (
+                Path(tmp) / ".packleader" / "jobs" / (job_id + ".out")
+            ).read_text(encoding="utf-8", errors="replace")
+            self.assertIn("seen", out)
+            raw = (
+                Path(tmp) / ".packleader" / "jobs" / (job_id + ".json")
+            ).read_text(encoding="utf-8")
+            data = json.loads(raw)
+            self.assertNotIn("env", data)
+            self.assertNotIn(
+                "seen",
+                [
+                    str(v)
+                    for k, v in data.items()
+                    if k != "cwd" and not isinstance(v, list)
+                ],
+            )
+
+    @unittest.skipUnless(os.name == "nt", "Windows env key casing")
+    def test_b3a_t7_env_windows_path_key(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-jobs-t7w-") as tmp:
+            job_id = jobs.start(
+                tmp,
+                [sys.executable, "-c", "import os; print(os.environ['PATH'])"],
+                env={"Path": tmp},
+            )
+            current = _wait_state(tmp, job_id, ("DONE", "DIED"))
+            self.assertEqual(current.name, "DONE")
+            out = (
+                Path(tmp) / ".packleader" / "jobs" / (job_id + ".out")
+            ).read_text(encoding="utf-8", errors="replace").strip()
+            self.assertEqual(out, tmp)
 
 
 if __name__ == "__main__":
