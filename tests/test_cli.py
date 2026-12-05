@@ -223,6 +223,45 @@ class JobCliTest(unittest.TestCase):
             self.assertEqual(events[-1].kind, "DONE")
 
 
+class B3aT12CliRootTest(unittest.TestCase):
+    def test_b3a_t12_cli_root(self):
+        text = MINIMAL_TOML + '\n[agents.muse]\nmodel = "m2"\n'
+        with tempfile.TemporaryDirectory(prefix="pl-test-cli-t12-") as tmp:
+            _write_pack(tmp, text)
+            prev = os.getcwd()
+            os.chdir(tmp)
+            try:
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = cli.main(["agent", "list"])
+                self.assertEqual(code, 0)
+                muse_lines = [
+                    line
+                    for line in out.getvalue().splitlines()
+                    if line.startswith("muse ")
+                ]
+                self.assertEqual(len(muse_lines), 1)
+                self.assertIn("experimental", muse_lines[0])
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = cli.main(["agent", "show", "muse"])
+                self.assertEqual(code, 0)
+                self.assertIn('"m2"', out.getvalue())
+            finally:
+                os.chdir(prev)
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "list", "--root", tmp])
+            self.assertEqual(code, 0)
+            muse_lines = [
+                line
+                for line in out.getvalue().splitlines()
+                if line.startswith("muse ")
+            ]
+            self.assertEqual(len(muse_lines), 1)
+            self.assertIn("experimental", muse_lines[0])
+
+
 class B3aAgentCliTest(unittest.TestCase):
     def test_b3a_t8_agent_list_and_show(self):
         from packleader.agents import template as agent_template

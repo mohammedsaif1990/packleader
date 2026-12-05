@@ -200,6 +200,32 @@ class VersionEmptyTest(unittest.TestCase):
         self.assertIn("version: must not be empty", errors)
 
 
+class B3aT11CustomTemplateChecksTest(unittest.TestCase):
+    def test_b3a_t11_agent_argv_model_env_checks(self):
+        data = _minimal_data()
+        data["agents"] = {"mine": {"rw": ["mine", "{promt}"]}}
+        errors, _warnings = config.validate(data)
+        self.assertIn(
+            "agents.mine.rw[1]: unknown placeholder {promt}", errors
+        )
+        data = _minimal_data()
+        data["agents"] = {"mine": {"rw": ["mine", "--go"]}}
+        errors, _warnings = config.validate(data)
+        self.assertIn("agents.mine.rw: must contain {prompt}", errors)
+        data = _minimal_data()
+        data["agents"] = {"muse": {"model": ""}}
+        errors, _warnings = config.validate(data)
+        self.assertIn("agents.muse.model: must not be empty", errors)
+        data = _minimal_data()
+        data["agents"] = {
+            "mine": {"rw": ["mine", "{prompt}"], "env": {"A=B": "x"}}
+        }
+        errors, _warnings = config.validate(data)
+        self.assertIn(
+            "agents.mine.env.A=B: invalid variable name", errors
+        )
+
+
 class B3aAgentsTest(unittest.TestCase):
     def test_b3a_t5_custom_agents_and_role_checks(self):
         data = _minimal_data()

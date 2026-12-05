@@ -48,8 +48,19 @@ INVENTORY_PROMPT = (
 )
 
 
-def _values(tpl, *, workdir, prompt, model, effort, task_file):
+def _abs_workdir(workdir):
     workdir_s = str(workdir)
+    if (
+        not os.path.isabs(workdir_s)
+        and not workdir_s.startswith("/")
+        and not workdir_s.startswith("\\")
+    ):
+        return os.path.abspath(workdir_s)
+    return workdir_s
+
+
+def _values(tpl, *, workdir, prompt, model, effort, task_file):
+    workdir_s = _abs_workdir(workdir)
     model_s = tpl.model if model is None else str(model)
     effort_s = tpl.effort if effort is None else str(effort)
     if task_file is None:
@@ -83,12 +94,11 @@ def _render_element(name, element, values):
             raise AgentError(
                 "agent %s: unknown placeholder {%s}" % (name, key)
             )
-    rendered = element
-    for key, value in values.items():
-        token = "{%s}" % key
-        if token in rendered:
-            rendered = rendered.replace(token, value)
-    return rendered
+
+    def _one(match):
+        return values[match.group(0)[1:-1]]
+
+    return _PLACEHOLDER_RE.sub(_one, element)
 
 
 def render(
@@ -133,6 +143,26 @@ def render(
                 "agent %s: %s not found on PATH" % (tpl.name, out[0])
             )
         out[0] = found
+        lowered = found.lower()
+        if lowered.endswith(".cmd") or lowered.endswith(".bat"):
+            for element in out[1:]:
+                if (
+                    '"' in element
+                    or "&" in element
+                    or "|" in element
+                    or "<" in element
+                    or ">" in element
+                    or "^" in element
+                    or "%" in element
+                    or "!" in element
+                    or "\r" in element
+                    or "\n" in element
+                ):
+                    raise AgentError(
+                        "agent %s: argument holds a character cmd.exe"
+                        " would parse; refusing to run a .cmd launcher"
+                        " with it" % tpl.name
+                    )
     return out
 
 
@@ -244,15 +274,16 @@ def run_agent(
     tag="agent",
 ) -> str:
     """Render ``tpl`` and start it as a job; return the job id."""
+    workdir_abs = _abs_workdir(workdir)
     argv = render(
         tpl,
         form,
-        workdir=workdir,
+        workdir=workdir_abs,
         prompt=prompt,
         model=model,
         effort=effort,
         task_file=task_file,
         resolve_exe=True,
     )
-    env = render_env(tpl, workdir=workdir)
-    return jobs.start(root, argv, cwd=workdir, tag=tag, env=env)
+    env = render_env(tpl, workdir=workdir_abs)
+    return jobs.start(root, argv, cwd=workdir_abs, tag=tag, env=env)

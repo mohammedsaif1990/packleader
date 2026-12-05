@@ -99,6 +99,11 @@ def _check_role(table, dotted, errors, warnings):
 _AGENT_KEYS = ("rw", "ro", "model", "effort", "env", "fallback_patterns", "timeout_s")
 
 
+_AGENT_PLACEHOLDERS = ("model", "effort", "workdir", "prompt", "task_file", "task_rel")
+_AGENT_PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
+_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
 def _check_agent_argv(value, dotted, errors):
     if not isinstance(value, list):
         errors.append("%s: expected list, got %s" % (dotted, _type_name(value)))
@@ -111,6 +116,19 @@ def _check_agent_argv(value, dotted, errors):
             errors.append(
                 "%s[%d]: expected str, got %s" % (dotted, index, _type_name(item))
             )
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            continue
+        for match in _AGENT_PLACEHOLDER_RE.findall(item):
+            name = match[1:-1]
+            if name not in _AGENT_PLACEHOLDERS:
+                errors.append(
+                    "%s[%d]: unknown placeholder {%s}" % (dotted, index, name)
+                )
+    if not any(
+        isinstance(item, str) and "{prompt}" in item for item in value
+    ):
+        errors.append("%s: must contain {prompt}" % dotted)
 
 
 def load(root) -> Loaded:
@@ -336,6 +354,18 @@ def validate(data) -> tuple[list[str], list[str]]:
                     _check_agent_argv(table["ro"], dotted + ".ro", errors)
                 _check_opt_str(table, "model", dotted, errors)
                 _check_opt_str(table, "effort", dotted, errors)
+                if (
+                    "model" in table
+                    and isinstance(table["model"], str)
+                    and not table["model"].strip()
+                ):
+                    errors.append("%s.model: must not be empty" % dotted)
+                if (
+                    "effort" in table
+                    and isinstance(table["effort"], str)
+                    and not table["effort"].strip()
+                ):
+                    errors.append("%s.effort: must not be empty" % dotted)
                 if "env" in table:
                     env = table["env"]
                     if not isinstance(env, dict):
@@ -345,6 +375,11 @@ def validate(data) -> tuple[list[str], list[str]]:
                         )
                     else:
                         for env_key, env_value in env.items():
+                            if not _ENV_KEY_RE.match(str(env_key)):
+                                errors.append(
+                                    "%s.env.%s: invalid variable name"
+                                    % (dotted, env_key)
+                                )
                             if not isinstance(env_value, str):
                                 errors.append(
                                     "%s.env.%s: expected str, got %s"

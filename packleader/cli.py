@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from . import __version__, banner, config, install_check
@@ -81,7 +82,7 @@ def _build_parser() -> argparse.ArgumentParser:
     agent_list = agent_sub.add_parser("list", help="list known agents")
     agent_list.add_argument(
         "--root",
-        default=None,
+        default=".",
         help="project root holding .packleader/product.toml",
     )
     agent_show = agent_sub.add_parser("show", help="show an agent command line")
@@ -91,7 +92,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     agent_show.add_argument(
         "--root",
-        default=None,
+        default=".",
         help="project root holding .packleader/product.toml",
     )
     return parser
@@ -192,7 +193,8 @@ def main(argv=None) -> int:
             return 2
     if args.command == "agent":
         data: dict = {}
-        if args.root is not None:
+        pack_path = os.path.join(args.root, ".packleader", "product.toml")
+        if os.path.exists(pack_path):
             loaded = config.load(args.root)
             if loaded.errors:
                 for error in loaded.errors:
@@ -204,7 +206,10 @@ def main(argv=None) -> int:
             if not isinstance(agents_data, dict):
                 agents_data = {}
             for name in sorted(SHIPPED):
-                tpl = SHIPPED[name]
+                try:
+                    tpl = template.resolve(name, data)
+                except template.AgentError:
+                    continue
                 exe = tpl.rw[0] if tpl.rw else ""
                 found = bool(exe) and template.shutil.which(exe) is not None
                 print(
@@ -212,6 +217,8 @@ def main(argv=None) -> int:
                     % (name, tpl.status, "found" if found else "missing")
                 )
             for name in sorted(agents_data):
+                if name in SHIPPED:
+                    continue
                 try:
                     custom = template.resolve(name, data)
                 except template.AgentError:

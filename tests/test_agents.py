@@ -179,6 +179,78 @@ class B3aT4RunAgentTest(unittest.TestCase):
         )
 
 
+class B3aT9RenderTest(unittest.TestCase):
+    def test_b3a_t9_single_pass_workdir_and_cmd_refusal(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-b3a-t9-") as work:
+            task = os.path.join(work, "t.md")
+            tpl = _basic_tpl(rw=("x", "{prompt}"))
+            argv = template.render(
+                tpl,
+                "rw",
+                workdir=work,
+                prompt="explain {task_rel}",
+                task_file=task,
+                resolve_exe=False,
+            )
+            self.assertEqual(argv, ["x", "explain {task_rel}"])
+        tpl = _basic_tpl(rw=("x", "{workdir}"))
+        argv = template.render(
+            tpl, "rw", workdir="sub", prompt="go", resolve_exe=False
+        )
+        self.assertEqual(argv, ["x", os.path.abspath("sub")])
+        cmd_tpl = _basic_tpl(rw=("claude", "{prompt}"))
+        with mock.patch.object(
+            template.shutil, "which", return_value="C:\\x\\claude.CMD"
+        ):
+            with self.assertRaises(template.AgentError) as raised:
+                template.render(
+                    cmd_tpl, "rw", workdir="/w", prompt='fix it" & calc'
+                )
+            self.assertIn("cmd.exe would parse", str(raised.exception))
+            with self.assertRaises(template.AgentError) as raised:
+                template.render(cmd_tpl, "rw", workdir="/w", prompt="100%")
+            self.assertIn("cmd.exe would parse", str(raised.exception))
+            argv = template.render(
+                cmd_tpl,
+                "rw",
+                workdir="/w",
+                prompt=template.implementer_prompt(
+                    ".packleader/run/b.md", ".packleader/run/r.md"
+                ),
+            )
+            self.assertEqual(argv[0], "C:\\x\\claude.CMD")
+        with mock.patch.object(
+            template.shutil, "which", return_value="/usr/bin/claude"
+        ):
+            argv = template.render(
+                cmd_tpl, "rw", workdir="/w", prompt='fix it" & calc'
+            )
+            self.assertIn('fix it" & calc', argv)
+
+
+class B3aT10RunAgentCwdTest(unittest.TestCase):
+    def test_b3a_t10_run_agent_uses_absolute_workdir(self):
+        tpl = _basic_tpl(env=(("W", "{workdir}"),))
+        with mock.patch.object(
+            template.shutil, "which", return_value="<which>"
+        ):
+            with mock.patch.object(
+                template.jobs, "start", return_value="job1"
+            ) as started:
+                job_id = template.run_agent(
+                    "root", tpl, "rw", workdir="sub", prompt="go"
+                )
+        self.assertEqual(job_id, "job1")
+        _args, kwargs = started.call_args
+        self.assertEqual(kwargs["cwd"], os.path.abspath("sub"))
+        self.assertEqual(kwargs["env"], {"W": os.path.abspath("sub")})
+
+
+class B3aT12CodexRoTest(unittest.TestCase):
+    def test_b3a_t12_codex_ro(self):
+        self.assertIsNone(shipped.SHIPPED["codex"].ro)
+
+
 class B3aT6ResolveTest(unittest.TestCase):
     def test_b3a_t6_resolve_override(self):
         tpl = template.resolve("muse", {"agents": {"muse": {"model": "m2"}}})
