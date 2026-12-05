@@ -53,7 +53,7 @@ def main(argv=None):
     failed = False
     for path in files:
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
+            tree = ast.parse(path.read_text(encoding="utf-8-sig"))
         except (OSError, SyntaxError, UnicodeError) as exc:
             print("%s: cannot check: %s" % (path, type(exc).__name__))
             failed = True

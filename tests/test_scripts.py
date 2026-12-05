@@ -142,5 +142,18 @@ class StdlibFailClosedTest(unittest.TestCase):
             self.assertIn("bad.py: cannot check: SyntaxError", out.getvalue())
 
 
+class Utf8SigTest(unittest.TestCase):
+    def test_b2_t9_utf8_sig_ok(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-stdlib-t9-") as tmp:
+            (Path(tmp) / "ok.py").write_text(
+                chr(0xFEFF) + "import json" + chr(10), encoding="utf-8"
+            )
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = stdlib_check.main([tmp])
+        self.assertEqual(code, 0)
+        self.assertIn("stdlib check: ok", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

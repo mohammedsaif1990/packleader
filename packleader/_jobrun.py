@@ -1,0 +1,49 @@
+"""Runner entry point for a detached job (B2)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def main(argv=None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    jobs_dir = Path(argv[0])
+    job_id = argv[1]
+    with open(jobs_dir / (job_id + ".json"), encoding="utf-8") as handle:
+        data = json.load(handle)
+    command = data["argv"]
+    cwd = data.get("cwd")
+    out_path = jobs_dir / (job_id + ".out")
+    rc = 0
+    with open(out_path, "ab") as out:
+        run_kwargs: dict = {
+            "cwd": cwd,
+            "stdin": subprocess.DEVNULL,
+            "stdout": out,
+            "stderr": subprocess.STDOUT,
+        }
+        if os.name == "nt":
+            run_kwargs["creationflags"] = getattr(
+                subprocess, "CREATE_NO_WINDOW", 0
+            )
+        try:
+            proc = subprocess.run(command, **run_kwargs)
+        except OSError as exc:
+            out.write(("cannot run: %s\n" % type(exc).__name__).encode("utf-8"))
+            rc = 127
+        else:
+            rc = proc.returncode
+    with open(jobs_dir / (job_id + ".rc"), "w", encoding="utf-8") as handle:
+        handle.write("%d\n" % rc)
+    with open(jobs_dir / (job_id + ".done"), "w", encoding="utf-8") as handle:
+        handle.write("done\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,339 @@
+"""Detached local jobs, state reads and watch events (B2)."""
+
+from __future__ import annotations
+
+import ctypes
+import dataclasses
+import json
+import math
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+
+class JobError(RuntimeError):
+    pass
+
+
+@dataclasses.dataclass(frozen=True)
+class JobState:
+    name: str
+    rc: int | None
+    detail: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Event:
+    kind: str
+    line: str
+
+
+FAIL_REGEX = re.compile(
+    r"agent loop failed|server_error|usage limit|rate limit|quota|panicked|fatal:|unauthorized",
+    re.IGNORECASE,
+)
+
+EXIT_CODES = {"DONE": 0, "FAILED": 1, "DIED": 2, "SILENT": 3, "APPROVAL": 4}
+
+_TAG_RE = re.compile(r"[A-Za-z0-9_.-]{1,40}\Z")
+
+_STARTING_WINDOW_S = 30.0
+
+
+def _jobs_dir(root) -> Path:
+    path = Path(os.path.abspath(str(root))) / ".packleader" / "jobs"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _check_tag(tag: str) -> None:
+    if not _TAG_RE.match(tag):
+        raise JobError("bad tag")
+
+
+def _new_id(jobs_dir: Path, tag: str) -> str:
+    stamp = datetime.now().strftime("j%Y%m%d-%H%M%S-") + tag
+    candidate = stamp
+    suffix = 1
+    while (jobs_dir / (candidate + ".json")).exists():
+        suffix += 1
+        candidate = "%s-%d" % (stamp, suffix)
+    return candidate
+
+
+def start(root, argv, cwd=None, tag="job", grace_s=10.0) -> str:
+    if not argv:
+        raise JobError("empty command")
+    _check_tag(tag)
+    jobs_dir = _jobs_dir(root)
+    job_id = _new_id(jobs_dir, tag)
+    payload = {
+        "argv": list(argv),
+        "cwd": None if cwd is None else str(cwd),
+        "started": time.time(),
+    }
+    with open(jobs_dir / (job_id + ".json"), "w", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+    parent = str(Path(__file__).resolve().parent.parent)
+    env = dict(os.environ)
+    old_pythonpath = env.get("PYTHONPATH")
+    if old_pythonpath:
+        env["PYTHONPATH"] = parent + os.pathsep + old_pythonpath
+    else:
+        env["PYTHONPATH"] = parent
+    cmd = [sys.executable, "-m", "packleader._jobrun", str(jobs_dir), job_id]
+    popen_kwargs: dict = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "cwd": str(jobs_dir),
+        "env": env,
+    }
+    proc = None
+    if os.name == "nt":
+        flags = (
+            getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+        )
+        popen_kwargs["creationflags"] = flags
+        try:
+            proc = subprocess.Popen(cmd, **popen_kwargs)
+        except OSError:
+            popen_kwargs["creationflags"] = flags & ~getattr(
+                subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0
+            )
+            try:
+                proc = subprocess.Popen(cmd, **popen_kwargs)
+            except OSError as exc:
+                raise JobError("cannot start: %s" % type(exc).__name__)
+    else:
+        popen_kwargs["start_new_session"] = True
+        try:
+            proc = subprocess.Popen(cmd, **popen_kwargs)
+        except OSError as exc:
+            raise JobError("cannot start: %s" % type(exc).__name__)
+    assert proc is not None
+    with open(jobs_dir / (job_id + ".pid"), "w", encoding="utf-8") as handle:
+        handle.write("%d\n" % proc.pid)
+    out_path = jobs_dir / (job_id + ".out")
+    deadline = time.time() + grace_s
+    while True:
+        if out_path.exists():
+            return job_id
+        if time.time() >= deadline:
+            break
+        time.sleep(0.1)
+    stop(root, job_id)
+    raise JobError("job did not start: no %s.out" % job_id)
+
+
+def _read_json(jobs_dir: Path, job_id: str):
+    try:
+        with open(jobs_dir / (job_id + ".json"), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def _read_int_file(path: Path):
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return (False, None)
+    try:
+        return (True, int(text))
+    except ValueError:
+        return (True, None)
+
+
+def pid_alive(pid: int) -> bool:
+    if os.name == "nt":
+        try:
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        except AttributeError:
+            return False
+        handle = kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong(0)
+            ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            if not ok:
+                return False
+            return code.value == 259
+        finally:
+            kernel32.CloseHandle(handle)
+    else:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+        return True
+
+
+def state(root, job_id: str) -> JobState:
+    jobs_dir = _jobs_dir(root)
+    if not (jobs_dir / (job_id + ".json")).exists():
+        raise JobError("unknown job: %s" % job_id)
+    if (jobs_dir / (job_id + ".done")).exists():
+        present, value = _read_int_file(jobs_dir / (job_id + ".rc"))
+        if present and value is not None:
+            return JobState("DONE", value, "")
+        return JobState("DIED", None, "bad rc file")
+    if not (jobs_dir / (job_id + ".pid")).exists():
+        data = _read_json(jobs_dir, job_id)
+        try:
+            started = float(data.get("started", 0.0))
+        except (TypeError, ValueError):
+            started = 0.0
+        if time.time() - started < _STARTING_WINDOW_S:
+            return JobState("RUNNING", None, "starting")
+        return JobState("DIED", None, "never started")
+    present, pid = _read_int_file(jobs_dir / (job_id + ".pid"))
+    if not present or pid is None:
+        return JobState("DIED", None, "no process")
+    if pid_alive(pid):
+        return JobState("RUNNING", None, "")
+    return JobState("DIED", None, "no process")
+
+
+def stop(root, job_id: str) -> bool:
+    current = state(root, job_id)
+    if current.name != "RUNNING":
+        return False
+    jobs_dir = _jobs_dir(root)
+    pid_path = jobs_dir / (job_id + ".pid")
+    if not pid_path.exists():
+        return False
+    _, pid = _read_int_file(pid_path)
+    if pid is None:
+        return False
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                capture_output=True,
+            )
+        except OSError:
+            pass
+        return True
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    return True
+
+
+def _read_out(jobs_dir: Path, job_id: str):
+    path = jobs_dir / (job_id + ".out")
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return ("", 0)
+    return (data.decode("utf-8", errors="replace"), len(data))
+
+
+def _signature(root_path: Path, out_size: int, report, activity):
+    parts: list = [out_size]
+    globs: list = []
+    if report:
+        globs.append(str(report))
+    globs.extend(activity or ())
+    for pattern in globs:
+        for match in sorted(root_path.glob(pattern), key=str):
+            try:
+                if not match.is_file():
+                    continue
+                st = match.stat()
+            except OSError:
+                continue
+            parts.append((str(match.relative_to(root_path)), st.st_size, st.st_mtime))
+    return (parts[0], tuple(parts[1:]))
+
+
+def _now_hhmm() -> str:
+    return time.strftime("%H:%M", time.localtime())
+
+
+def watch(
+    root,
+    job_id: str,
+    *,
+    poll_s=60.0,
+    silent_min=12.0,
+    report=None,
+    activity=(),
+    approval=None,
+    fail_regex=FAIL_REGEX,
+    alive_every=10,
+    sleep=time.sleep,
+):
+    finite = math.isfinite(silent_min)
+    window = None
+    if finite:
+        window = max(1, round(silent_min * 60 / poll_s))
+    jobs_dir = _jobs_dir(root)
+    root_path = Path(os.path.abspath(str(root)))
+    prev_sig = None
+    streak = 0
+    poll = 0
+    while True:
+        poll += 1
+        text, size = _read_out(jobs_dir, job_id)
+        failed_detail = None
+        for raw_line in text.splitlines():
+            if fail_regex.search(raw_line):
+                failed_detail = raw_line.strip()[:200]
+                break
+        if failed_detail is not None:
+            yield Event("FAILED", "FAILED %s %s" % (_now_hhmm(), failed_detail))
+            return
+        current = state(root, job_id)
+        if approval is not None and current.name == "RUNNING":
+            try:
+                approved = approval()
+            except Exception:
+                approved = False
+            if approved:
+                yield Event(
+                    "APPROVAL", "APPROVAL %s waits on a prompt" % _now_hhmm()
+                )
+                return
+        if current.name == "DONE":
+            if report is not None and not (root_path / report).exists():
+                detail = "ended without %s" % report
+                yield Event("DIED", "DIED %s %s" % (_now_hhmm(), detail))
+                return
+            detail = "rc=%s" % current.rc
+            yield Event("DONE", "DONE %s %s" % (_now_hhmm(), detail))
+            return
+        if current.name == "DIED":
+            if report is not None and (root_path / report).exists():
+                yield Event("DONE", "DONE %s (no process)" % _now_hhmm())
+                return
+            yield Event("DIED", "DIED %s %s" % (_now_hhmm(), current.detail))
+            return
+        sig = _signature(root_path, size, report, activity or ())
+        if prev_sig is not None:
+            if sig == prev_sig:
+                streak += 1
+            else:
+                streak = 0
+        if finite and window is not None and prev_sig is not None and streak >= window:
+            detail = "nothing changed for %s min" % silent_min
+            yield Event("SILENT", "SILENT %s %s" % (_now_hhmm(), detail))
+            return
+        prev_sig = sig
+        if (poll - 1) % alive_every == 0:
+            yield Event("ALIVE", "ALIVE %s out=%dB" % (_now_hhmm(), size))
+        sleep(poll_s)

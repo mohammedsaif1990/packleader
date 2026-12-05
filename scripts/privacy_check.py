@@ -59,7 +59,9 @@ def _load_entries(source):
     except OSError:
         return ([], NO_DENYLIST)
     try:
-        if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        if data[:4] in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff"):
+            text = data.decode("utf-32")
+        elif data[:2] in (b"\xff\xfe", b"\xfe\xff"):
             text = data.decode("utf-16")
         else:
             text = data.decode("utf-8-sig")

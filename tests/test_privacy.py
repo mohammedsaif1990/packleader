@@ -433,5 +433,27 @@ class StagedIndexGuardTest(unittest.TestCase):
             )
 
 
+class Utf32DenylistTest(unittest.TestCase):
+    def test_b2_t9_utf32_denylist(self):
+        payloads = (
+            "bluefox\n".encode("utf-32"),
+            b"\x00\x00\xfe\xff" + "bluefox\n".encode("utf-32-be"),
+        )
+        for payload in payloads:
+            with tempfile.TemporaryDirectory(prefix="pl-test-privacy-t9-") as tmp:
+                root = Path(tmp) / "repo"
+                root.mkdir(parents=True, exist_ok=True)
+                root = _repo(root)
+                (root / "notes.txt").write_text("x bluefox\n", encoding="utf-8")
+                _commit(root, "add notes")
+                deny = Path(tmp) / "denylist.txt"
+                deny.write_bytes(payload)
+                code, out, err = _run_main(
+                    ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("notes.txt:1: denylist entry #1 matched", out)
+
+
 if __name__ == "__main__":
     unittest.main()

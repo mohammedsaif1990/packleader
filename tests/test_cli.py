@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -12,6 +13,7 @@ from unittest import mock
 
 import packleader
 from packleader import cli
+from packleader import jobs
 
 
 def _write_pack(root, text):
@@ -147,6 +149,78 @@ class VersionMatchTest(unittest.TestCase):
         with open(path, "rb") as handle:
             data = tomllib.load(handle)
         self.assertEqual(data["project"]["version"], packleader.__version__)
+
+
+class JobCliTest(unittest.TestCase):
+    def test_b2_t8_job_cli_roundtrip(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-cli-t8-") as tmp:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(
+                    [
+                        "job", "start", "--root", tmp, "--tag", "t8",
+                        "--", sys.executable, "-c", "print('x')",
+                    ]
+                )
+            self.assertEqual(code, 0)
+            printed = out.getvalue().strip()
+            self.assertTrue(printed.startswith("job="))
+            job_id = printed.split("=", 1)[1]
+            data = json.loads(
+                (
+                    Path(tmp) / ".packleader" / "jobs" / (job_id + ".json")
+                ).read_text(encoding="utf-8")
+            )
+            self.assertEqual(data["argv"], [sys.executable, "-c", "print('x')"])
+
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["wait", job_id, "--root", tmp, "--poll", "0.2"])
+            self.assertEqual(code, 0)
+            lines = out.getvalue().strip().splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertTrue(lines[0].startswith("DONE"))
+
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["job", "state", job_id, "--root", tmp])
+            self.assertEqual(code, 0)
+            self.assertIn("DONE rc=0", out.getvalue())
+
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["job", "stop", job_id, "--root", tmp])
+            self.assertEqual(code, 0)
+            self.assertIn("not running", out.getvalue())
+
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["watch", "j-nope", "--root", tmp])
+            self.assertEqual(code, 2)
+            self.assertIn("unknown job", err.getvalue())
+
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                with self.assertRaises(SystemExit) as raised:
+                    cli.main(["job", "start", "--root", tmp, "--"])
+            self.assertEqual(raised.exception.code, 2)
+
+            calls = {"n": 0}
+
+            def _fake_state(root, jid):
+                calls["n"] += 1
+                if calls["n"] < 3:
+                    return jobs.JobState("RUNNING", None, "")
+                return jobs.JobState("DONE", 0, "")
+
+            with mock.patch.object(jobs, "state", side_effect=_fake_state):
+                events = list(
+                    jobs.watch(
+                        tmp, "j-t8-inf", poll_s=0.01,
+                        silent_min=float("inf"), sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(events[-1].kind, "DONE")
 
 
 if __name__ == "__main__":
