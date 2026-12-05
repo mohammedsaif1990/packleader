@@ -115,5 +115,39 @@ class MissingFileCliTest(unittest.TestCase):
         self.assertTrue(err.getvalue().endswith(": not found (run pl setup)\n"))
 
 
+class InstallWarningTest(unittest.TestCase):
+    def test_b1b_t13_config_check_pin_warning(self):
+        text = MINIMAL_TOML.replace('version = "0.0.1"', 'version = "0.9.9"')
+        with tempfile.TemporaryDirectory(prefix="pl-test-cli-") as tmp:
+            _write_pack(tmp, text)
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["config", "check", "--root", tmp])
+        self.assertEqual(code, 0)
+        self.assertIn(
+            "packleader: warning: this product pins packleader 0.9.9"
+            " but 0.0.1 is running",
+            err.getvalue(),
+        )
+
+
+class ConfigNoSubcommandTest(unittest.TestCase):
+    def test_b1b_t17_config_without_subcommand_fails(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as raised:
+                cli.main(["config"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("usage: pl config", err.getvalue())
+
+
+class VersionMatchTest(unittest.TestCase):
+    def test_b1b_t18_pyproject_version_matches(self):
+        path = Path(__file__).resolve().parent.parent / "pyproject.toml"
+        with open(path, "rb") as handle:
+            data = tomllib.load(handle)
+        self.assertEqual(data["project"]["version"], packleader.__version__)
+
+
 if __name__ == "__main__":
     unittest.main()

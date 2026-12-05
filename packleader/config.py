@@ -88,6 +88,8 @@ def _check_role(table, dotted, errors, warnings):
         errors.append(
             "%s.agent: expected str, got %s" % (dotted, _type_name(table["agent"]))
         )
+    elif not table["agent"].strip():
+        errors.append("%s.agent: must not be empty" % dotted)
     _check_opt_str(table, "model", dotted, errors)
     _check_opt_str(table, "effort", dotted, errors)
     if "fallback" in table:
@@ -105,6 +107,13 @@ def load(root) -> Loaded:
             path=path,
             data={},
             errors=["%s: not found (run pl setup)" % path],
+            warnings=[],
+        )
+    except (OSError, UnicodeDecodeError) as exc:
+        return Loaded(
+            path=path,
+            data={},
+            errors=["%s: cannot read: %s" % (path, exc)],
             warnings=[],
         )
     except tomllib.TOMLDecodeError as exc:
@@ -192,12 +201,23 @@ def validate(data) -> tuple[list[str], list[str]]:
                     if key not in _HOST_FIELDS:
                         warnings.append("unknown key '%s.%s' ignored" % (dotted, key))
                 is_local = name == "local"
+                if is_local and "ssh" in table:
+                    errors.append(
+                        "%s.ssh: not allowed (the local host never uses ssh)"
+                        % dotted
+                    )
                 for key in ("ssh", "work_root"):
                     if key in table:
+                        if is_local and key == "ssh":
+                            continue
                         if not isinstance(table[key], str):
                             errors.append(
                                 "%s.%s: expected str, got %s"
                                 % (dotted, key, _type_name(table[key]))
+                            )
+                        elif not table[key].strip():
+                            errors.append(
+                                "%s.%s: must not be empty" % (dotted, key)
                             )
                     elif not is_local:
                         errors.append("%s.%s: required" % (dotted, key))
@@ -243,6 +263,10 @@ def validate(data) -> tuple[list[str], list[str]]:
                     errors.append(
                         "%s.%s: expected str, got %s"
                         % (dotted, key, _type_name(table[key]))
+                    )
+                elif not table[key].strip():
+                    errors.append(
+                        "%s.%s: must not be empty" % (dotted, key)
                     )
             _check_opt_str(table, "path", dotted, errors)
             _check_opt_str(table, "remote", dotted, errors)

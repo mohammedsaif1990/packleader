@@ -95,7 +95,7 @@ class Product:
         local_os = local_table.get("os") or _platform_os()
         hosts["local"] = Host(
             name="local",
-            ssh=local_table.get("ssh"),
+            ssh=None,
             os=local_os,
             shell=local_table.get("shell") or _default_shell(local_os),
             work_root=local_table.get("work_root"),

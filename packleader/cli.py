@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import __version__, banner, config
+from . import __version__, banner, config, install_check
 from .product import Product
 
 
@@ -22,6 +22,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
     config_parser = sub.add_parser("config", help="inspect the pack configuration")
     config_sub = config_parser.add_subparsers(dest="config_command")
+    config_sub.required = True
     check_parser = config_sub.add_parser("check", help="validate product.toml")
     check_parser.add_argument(
         "--root",
@@ -41,6 +42,10 @@ def main(argv=None) -> int:
         return 0
     if args.command == "config" and args.config_command == "check":
         loaded = config.load(args.root)
+        version = loaded.data.get("version")
+        if isinstance(version, str):
+            for warning in install_check.warnings(version):
+                print("packleader: warning: %s" % warning, file=sys.stderr)
         for warning in loaded.warnings:
             print("packleader: warning: %s" % warning, file=sys.stderr)
         if loaded.errors:

@@ -85,5 +85,11 @@ class OverridesTest(unittest.TestCase):
         self.assertEqual(product.members["api"].host, "local")
 
 
+class LocalSshProductTest(unittest.TestCase):
+    def test_b1b_t16_local_ssh_is_none(self):
+        product = Product.from_config(tomllib.loads(MINIMAL_TOML))
+        self.assertIsNone(product.hosts["local"].ssh)
+
+
 if __name__ == "__main__":
     unittest.main()

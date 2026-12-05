@@ -147,5 +147,50 @@ class NamesAndTopLevelTest(unittest.TestCase):
         self.assertIn("unknown key 'colour' ignored", warnings)
 
 
+class LoadUnreadableTest(unittest.TestCase):
+    def test_b1b_t14_load_unreadable_path(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-config-") as tmp:
+            pack_dir = Path(tmp) / ".packleader"
+            pack_dir.mkdir(parents=True, exist_ok=True)
+            (pack_dir / "product.toml").mkdir()
+            loaded = config.load(tmp)
+        self.assertEqual(len(loaded.errors), 1)
+        self.assertIn(": cannot read: ", loaded.errors[0])
+        with tempfile.TemporaryDirectory(prefix="pl-test-config-") as tmp:
+            pack_dir = Path(tmp) / ".packleader"
+            pack_dir.mkdir(parents=True, exist_ok=True)
+            (pack_dir / "product.toml").write_bytes(b"\xff\xfe = 1")
+            loaded = config.load(tmp)
+        self.assertEqual(len(loaded.errors), 1)
+        self.assertIn(": cannot read: ", loaded.errors[0])
+
+
+class EmptyStringTest(unittest.TestCase):
+    def test_b1b_t15_empty_strings_rejected(self):
+        data = _minimal_data()
+        data["members"]["api"]["base"] = ""
+        errors, _warnings = config.validate(data)
+        self.assertIn("members.api.base: must not be empty", errors)
+        data = _minimal_data()
+        data["members"]["api"]["role"] = "  "
+        errors, _warnings = config.validate(data)
+        self.assertIn("members.api.role: must not be empty", errors)
+        data = _minimal_data()
+        data["roles"] = {"judge": {"agent": ""}}
+        errors, _warnings = config.validate(data)
+        self.assertIn("roles.judge.agent: must not be empty", errors)
+
+
+class LocalSshTest(unittest.TestCase):
+    def test_b1b_t16_local_ssh_not_allowed(self):
+        data = _minimal_data()
+        data["hosts"] = {"local": {"ssh": "x"}}
+        errors, _warnings = config.validate(data)
+        self.assertIn(
+            "hosts.local.ssh: not allowed (the local host never uses ssh)",
+            errors,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
