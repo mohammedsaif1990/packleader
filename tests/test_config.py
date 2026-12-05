@@ -192,5 +192,13 @@ class LocalSshTest(unittest.TestCase):
         )
 
 
+class VersionEmptyTest(unittest.TestCase):
+    def test_b1b_t27_version_must_not_be_empty(self):
+        data = _minimal_data()
+        data["version"] = "  "
+        errors, _warnings = config.validate(data)
+        self.assertIn("version: must not be empty", errors)
+
+
 if __name__ == "__main__":
     unittest.main()

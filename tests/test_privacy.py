@@ -306,5 +306,132 @@ class DenylistStripTest(unittest.TestCase):
         self.assertIn("refusing to pass", err)
 
 
+class DenylistEncodingTest(unittest.TestCase):
+    def test_b1b_t22_denylist_encoding(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "notes.txt").write_text("x bluefox\n", encoding="utf-8")
+            _commit(root, "add notes")
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("\ufeffbluefox\n", encoding="utf-8")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "notes.txt:1: denylist entry #1 matched", out
+            )
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "notes.txt").write_text("x bluefox\n", encoding="utf-8")
+            _commit(root, "add notes")
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("bluefox\n", encoding="utf-16")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "notes.txt:1: denylist entry #1 matched", out
+            )
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_bytes(b"\xff\xff\xff")
+            code, out, err = _run_main(
+                ["--repo", tmp, "--denylist", str(deny), "--tracked"]
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("denylist is not UTF-8 or UTF-16", err)
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("re:   \n", encoding="utf-8")
+            code, out, err = _run_main(
+                ["--repo", tmp, "--denylist", str(deny), "--tracked"]
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("denylist line 1: empty regex", err)
+
+
+class Utf16ContentTest(unittest.TestCase):
+    def test_b1b_t23_utf16_content_scanned(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "ps.txt").write_text("x bluefox", encoding="utf-16")
+            _commit(root, "add ps")
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("bluefox\n", encoding="utf-8")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("ps.txt:1: denylist entry #1 matched", out)
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--history"]
+            )
+            self.assertEqual(code, 1)
+            self.assertRegex(
+                out, r"blob [0-9a-f]{7} ps\.txt:1: denylist entry #1 matched"
+            )
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "a.bin").write_bytes(b"\x00bluefox")
+            _commit(root, "add binary")
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("bluefox\n", encoding="utf-8")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("1 binary skipped", out)
+
+
+class TrackedMissingFallbackTest(unittest.TestCase):
+    def test_b1b_t24_tracked_missing_falls_back_to_index(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "notes.txt").write_text("x bluefox\n", encoding="utf-8")
+            _commit(root, "add notes")
+            (root / "notes.txt").unlink()
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("bluefox\n", encoding="utf-8")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "notes.txt:1: denylist entry #1 matched", out
+            )
+
+
+class StagedIndexGuardTest(unittest.TestCase):
+    def test_b1b_t25_staged_reads_index(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "note.txt").write_text("bluefox\n", encoding="utf-8")
+            subprocess.run(["git", "add", "note.txt"], cwd=root, check=True)
+            (root / "note.txt").write_text("clean\n", encoding="utf-8")
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("bluefox\n", encoding="utf-8")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--staged"]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "staged note.txt:1: denylist entry #1 matched", out
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

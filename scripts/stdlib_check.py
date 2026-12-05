@@ -44,19 +44,26 @@ def main(argv=None):
     )
     parser.add_argument("paths", nargs="*", default=["packleader", "scripts"])
     args = parser.parse_args(argv)
+    for root in args.paths:
+        if not Path(root).exists():
+            print("%s: no such file or directory" % root)
+            return 2
     files = _iter_py_files(args.paths)
     bad = 0
+    failed = False
     for path in files:
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
-        except (OSError, SyntaxError, UnicodeError):
+        except (OSError, SyntaxError, UnicodeError) as exc:
+            print("%s: cannot check: %s" % (path, type(exc).__name__))
+            failed = True
             continue
         for lineno, top in _imports(tree):
             if top in ALLOWED_TOP or top in sys.stdlib_module_names:
                 continue
             print("%s:%d: non-stdlib import %s" % (path, lineno, top))
             bad += 1
-    if bad:
+    if bad or failed:
         return 1
     print("stdlib check: ok (%d files)" % len(files))
     return 0

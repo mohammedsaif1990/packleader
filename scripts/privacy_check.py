@@ -23,6 +23,19 @@ NO_DENYLIST = (
 _BINARY_WINDOW = 8000
 
 
+def _decode(data):
+    """Decode scanned bytes; return ``None`` for binary."""
+    if data[:4] in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff"):
+        return data.decode("utf-32", errors="replace")
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", errors="replace")
+    if data[:3] == b"\xef\xbb\xbf":
+        return data.decode("utf-8-sig", errors="replace")
+    if b"\x00" in data[:_BINARY_WINDOW]:
+        return None
+    return data.decode("utf-8", errors="replace")
+
+
 def _build_parser():
     parser = argparse.ArgumentParser(
         description="Fail when tracked, staged, message or history text"
@@ -41,10 +54,17 @@ def _build_parser():
 def _load_entries(source):
     """Read the denylist; return ``(entries, error)``."""
     try:
-        with open(source, "r", encoding="utf-8") as handle:
-            text = handle.read()
+        with open(source, "rb") as handle:
+            data = handle.read()
     except OSError:
         return ([], NO_DENYLIST)
+    try:
+        if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            text = data.decode("utf-16")
+        else:
+            text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return ([], "privacy check: denylist is not UTF-8 or UTF-16")
     entries = []
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
@@ -53,6 +73,11 @@ def _load_entries(source):
         if line.startswith("#"):
             continue
         if line.startswith("re:"):
+            if line[3:].strip() == "":
+                return (
+                    [],
+                    "privacy check: denylist line %d: empty regex" % number,
+                )
             try:
                 found = re.compile(line[3:], re.IGNORECASE)
             except re.error:
@@ -142,10 +167,10 @@ def _content_hits(names, bodies, entries, plain_where):
             hits.append(_hit("item #%d" % index, entry) + " (path)")
         if data is None:
             continue
-        if b"\x00" in data[:_BINARY_WINDOW]:
+        text = _decode(data)
+        if text is None:
             skipped += 1
             continue
-        text = data.decode("utf-8", errors="replace")
         for number, line in enumerate(text.splitlines(), start=1):
             for entry in _match(line, entries):
                 if path_entries:
@@ -171,7 +196,11 @@ def _run_tracked(repo, top, entries):
         try:
             bodies.append((base / name).read_bytes())
         except OSError:
-            bodies.append(None)
+            if (base / name).is_dir():
+                bodies.append(None)
+            else:
+                shown = _git_ok(repo, "show", ":" + name)
+                bodies.append(shown.stdout)
     hits, skipped = _content_hits(
         names, bodies, entries, lambda name, number: "%s:%d" % (name, number)
     )
@@ -203,7 +232,9 @@ def _run_message(path, entries):
             "privacy check: cannot read message file: %s" % exc, file=sys.stderr
         )
         return 2
-    text = data.decode("utf-8", errors="replace")
+    text = _decode(data)
+    if text is None:
+        text = data.decode("utf-8", errors="replace")
     hits = []
     for number, line in enumerate(text.splitlines(), start=1):
         for entry in _match(line, entries):
@@ -260,10 +291,10 @@ def _run_history(repo, entries):
             blob_hits.append(_hit("item #%d" % index, entry) + " (path)")
         if data is None:
             continue
-        if b"\x00" in data[:_BINARY_WINDOW]:
+        text = _decode(data)
+        if text is None:
             skipped += 1
             continue
-        text = data.decode("utf-8", errors="replace")
         for number, line in enumerate(text.splitlines(), start=1):
             for entry in _match(line, entries):
                 if path_entries:

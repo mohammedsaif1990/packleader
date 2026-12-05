@@ -122,5 +122,25 @@ class StdlibCheckTest(unittest.TestCase):
         self.assertIn("stdlib check: ok", out.getvalue())
 
 
+class StdlibFailClosedTest(unittest.TestCase):
+    def test_b1b_t26_missing_and_unreadable_fail_closed(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-stdlib-") as tmp:
+            missing = str(Path(tmp) / "missing")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = stdlib_check.main([missing])
+            self.assertEqual(code, 2)
+            self.assertIn("no such file or directory", out.getvalue())
+        with tempfile.TemporaryDirectory(prefix="pl-test-stdlib-") as tmp:
+            (Path(tmp) / "bad.py").write_text(
+                "import requests\ndef (", encoding="utf-8"
+            )
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = stdlib_check.main([tmp])
+            self.assertEqual(code, 1)
+            self.assertIn("bad.py: cannot check: SyntaxError", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

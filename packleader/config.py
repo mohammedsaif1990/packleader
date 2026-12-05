@@ -145,6 +145,8 @@ def validate(data) -> tuple[list[str], list[str]]:
         errors.append(
             "version: expected str, got %s" % _type_name(data["version"])
         )
+    elif not data["version"].strip():
+        errors.append("version: must not be empty")
     if "schema" not in data:
         errors.append("schema: required")
     elif isinstance(data["schema"], bool) or not isinstance(data["schema"], int):
