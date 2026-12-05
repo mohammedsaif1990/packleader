@@ -186,5 +186,142 @@ class GraceAndDetachTest(unittest.TestCase):
             self.assertEqual(flags & 0x01000000, 0)
 
 
+class B2T10CwdArgvTest(unittest.TestCase):
+    def test_b2_t10_cwd_resolved_and_argv(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-b2t10-") as tmp:
+            root_resolved = str(Path(tmp).resolve())
+            job_id = jobs.start(
+                tmp,
+                [sys.executable, "-c", "import os; print(os.getcwd())"],
+                tag="b2t10a",
+            )
+            current = _wait_state(tmp, job_id, ("DONE", "DIED"))
+            self.assertEqual(current.name, "DONE")
+            self.assertEqual(current.rc, 0)
+            out = (Path(tmp) / ".packleader" / "jobs" / (job_id + ".out")).read_text(
+                encoding="utf-8", errors="replace"
+            ).strip()
+            self.assertEqual(out, root_resolved)
+
+            (Path(tmp) / "sub").mkdir(parents=True, exist_ok=True)
+            sub_resolved = str((Path(tmp).resolve() / "sub").resolve())
+            job_id = jobs.start(
+                tmp,
+                [sys.executable, "-c", "import os; print(os.getcwd())"],
+                cwd="sub",
+                tag="b2t10b",
+            )
+            current = _wait_state(tmp, job_id, ("DONE", "DIED"))
+            self.assertEqual(current.name, "DONE")
+            self.assertEqual(current.rc, 0)
+            out = (Path(tmp) / ".packleader" / "jobs" / (job_id + ".out")).read_text(
+                encoding="utf-8", errors="replace"
+            ).strip()
+            self.assertEqual(out, sub_resolved)
+
+            if os.name == "nt":
+                script = Path(tmp) / "run.cmd"
+                script.write_text("echo ran\r\n", encoding="utf-8")
+                argv = ["./run.cmd"]
+            else:
+                script = Path(tmp) / "run.sh"
+                script.write_text("#!/bin/sh\necho ran\n", encoding="utf-8")
+                os.chmod(str(script), 0o755)
+                argv = ["./run.sh"]
+            job_id = jobs.start(tmp, argv, tag="b2t10c")
+            current = _wait_state(tmp, job_id, ("DONE", "DIED"))
+            self.assertEqual(current.name, "DONE")
+            self.assertEqual(current.rc, 0)
+            out = (Path(tmp) / ".packleader" / "jobs" / (job_id + ".out")).read_bytes()
+            self.assertIn(b"ran", out)
+
+
+class B2T11IdStopRecheckTest(unittest.TestCase):
+    def test_b2_t11_id_race_stop_proof_recheck(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-b2t11-") as tmp:
+            with mock.patch.object(jobs, "_new_id", return_value="jb2t11fixed"):
+                first = jobs.start(
+                    tmp, [sys.executable, "-c", "pass"], tag="b2t11"
+                )
+                second = jobs.start(
+                    tmp, [sys.executable, "-c", "pass"], tag="b2t11"
+                )
+            self.assertEqual(first, "jb2t11fixed")
+            self.assertEqual(second, "jb2t11fixed-2")
+            self.assertNotEqual(first, second)
+            jobs_dir = Path(tmp) / ".packleader" / "jobs"
+            self.assertTrue((jobs_dir / (first + ".json")).exists())
+            self.assertTrue((jobs_dir / (second + ".json")).exists())
+            _wait_state(tmp, first, ("DONE", "DIED"))
+            _wait_state(tmp, second, ("DONE", "DIED"))
+
+        with tempfile.TemporaryDirectory(prefix="pl-test-b2t11stop-") as tmp:
+            _write_json(tmp, "j-hand", started=time.time())
+            (Path(tmp) / ".packleader" / "jobs" / "j-hand.pid").write_text(
+                "999999\n", encoding="utf-8"
+            )
+            real_now = time.monotonic()
+            clock = {"t": real_now}
+
+            def _mono():
+                clock["t"] += 1.0
+                return clock["t"]
+
+            patches = [
+                mock.patch.object(jobs, "pid_alive", return_value=True),
+                mock.patch.object(jobs.time, "sleep", return_value=None),
+                mock.patch.object(jobs.time, "monotonic", side_effect=_mono),
+            ]
+            if os.name == "nt":
+                patches.append(
+                    mock.patch.object(
+                        jobs.subprocess, "run",
+                        return_value=mock.MagicMock(),
+                    )
+                )
+            else:
+                patches.append(
+                    mock.patch.object(jobs.os, "killpg", return_value=None)
+                )
+                patches.append(
+                    mock.patch.object(
+                        jobs.os, "waitpid", return_value=(0, 0)
+                    )
+                )
+            for patcher in patches:
+                patcher.start()
+            try:
+                with self.assertRaises(jobs.JobError) as raised:
+                    jobs.stop(tmp, "j-hand")
+            finally:
+                for patcher in reversed(patches):
+                    patcher.stop()
+            self.assertIn("could not stop", str(raised.exception))
+
+        with tempfile.TemporaryDirectory(prefix="pl-test-b2t11real-") as tmp:
+            job_id = jobs.start(
+                tmp,
+                [sys.executable, "-c", "import time; time.sleep(60)"],
+                tag="b2t11sleep",
+            )
+            current = _wait_state(tmp, job_id, ("RUNNING",))
+            self.assertEqual(current.name, "RUNNING")
+            self.assertTrue(jobs.stop(tmp, job_id))
+
+        with tempfile.TemporaryDirectory(prefix="pl-test-b2t11re-") as tmp:
+            jobs_dir = _write_json(tmp, "j-re", started=time.time())
+            (jobs_dir / "j-re.pid").write_text("12345\n", encoding="utf-8")
+
+            def _fake(pid):
+                (jobs_dir / "j-re.rc").write_text("0\n", encoding="utf-8")
+                (jobs_dir / "j-re.done").write_text("done\n", encoding="utf-8")
+                return False
+
+            with mock.patch.object(jobs, "pid_alive", side_effect=_fake):
+                current = jobs.state(tmp, "j-re")
+            self.assertEqual(current.name, "DONE")
+            self.assertEqual(current.rc, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

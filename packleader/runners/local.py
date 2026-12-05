@@ -22,6 +22,10 @@ class LocalRunner(base.Runner):
         return path
 
     def run_script(self, text, cwd=None, timeout_s=None) -> tuple[int, str]:
+        if os.name == "nt":
+            resolved_root = str(Path(os.path.abspath(self.root)).resolve())
+            if "%" in resolved_root or '"' in resolved_root:
+                raise ValueError("unsupported character in root path")
         scripts_dir = self._scripts_dir()
         if os.name == "nt":
             ext = ".cmd"
@@ -51,7 +55,7 @@ class LocalRunner(base.Runner):
         finally:
             os.close(fd)
         if os.name == "nt":
-            cmd = ["cmd", "/d", "/c", str(path)]
+            cmd = 'cmd /d /s /c ""%s""' % str(path)
             popen_kwargs: dict = {
                 "stdout": subprocess.PIPE,
                 "stderr": subprocess.STDOUT,
@@ -94,7 +98,23 @@ class LocalRunner(base.Runner):
                         pass
                     except OSError:
                         pass
-                out, _ = proc.communicate()
+                try:
+                    out, _ = proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired as second:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+                    try:
+                        if proc.stdout is not None:
+                            proc.stdout.close()
+                    except OSError:
+                        pass
+                    partial = getattr(second, "output", None)
+                    if isinstance(partial, (bytes, bytearray)):
+                        out = bytes(partial)
+                    else:
+                        out = b""
                 rc = 124
         finally:
             if path is not None:
@@ -102,7 +122,7 @@ class LocalRunner(base.Runner):
                     os.unlink(str(path))
                 except OSError:
                     pass
-        return (rc, out.decode("utf-8", errors="replace"))
+        return (rc, (out or b"").decode("utf-8", errors="replace"))
 
     def start_job(self, argv, cwd=None, tag="job") -> str:
         return jobs.start(self.root, argv, cwd=cwd, tag=tag)

@@ -71,14 +71,43 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0) -> str:
         raise JobError("empty command")
     _check_tag(tag)
     jobs_dir = _jobs_dir(root)
-    job_id = _new_id(jobs_dir, tag)
+    root_resolved = Path(str(root)).resolve()
+    if cwd is None:
+        cwd_path = root_resolved
+    else:
+        cand = str(cwd)
+        if Path(cand).is_absolute():
+            cwd_path = Path(cand).resolve()
+        else:
+            cwd_path = (root_resolved / cand).resolve()
+    fixed_argv = list(argv)
+    prog = str(fixed_argv[0])
+    if "/" in prog or "\\" in prog:
+        abs_here = Path(prog).is_absolute() or os.path.isabs(prog)
+        if len(prog) >= 2 and prog[1] == ":":
+            abs_here = True
+        if prog.startswith("\\\\"):
+            abs_here = True
+        if not abs_here:
+            fixed_argv[0] = str(cwd_path / prog)
+    base_id = _new_id(jobs_dir, tag)
     payload = {
-        "argv": list(argv),
-        "cwd": None if cwd is None else str(cwd),
+        "argv": fixed_argv,
+        "cwd": str(cwd_path),
         "started": time.time(),
     }
-    with open(jobs_dir / (job_id + ".json"), "w", encoding="utf-8") as handle:
-        json.dump(payload, handle)
+    job_id = base_id
+    for attempt in range(100):
+        candidate = base_id if attempt == 0 else "%s-%d" % (base_id, attempt + 1)
+        try:
+            with open(jobs_dir / (candidate + ".json"), "x", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+        except FileExistsError:
+            continue
+        job_id = candidate
+        break
+    else:
+        raise JobError("no free job id")
     parent = str(Path(__file__).resolve().parent.parent)
     env = dict(os.environ)
     old_pythonpath = env.get("PYTHONPATH")
@@ -129,7 +158,10 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0) -> str:
         if time.time() >= deadline:
             break
         time.sleep(0.1)
-    stop(root, job_id)
+    try:
+        stop(root, job_id)
+    except JobError:
+        pass
     raise JobError("job did not start: no %s.out" % job_id)
 
 
@@ -204,6 +236,11 @@ def state(root, job_id: str) -> JobState:
         return JobState("DIED", None, "no process")
     if pid_alive(pid):
         return JobState("RUNNING", None, "")
+    if (jobs_dir / (job_id + ".done")).exists():
+        present, value = _read_int_file(jobs_dir / (job_id + ".rc"))
+        if present and value is not None:
+            return JobState("DONE", value, "")
+        return JobState("DIED", None, "bad rc file")
     return JobState("DIED", None, "no process")
 
 
@@ -226,12 +263,30 @@ def stop(root, job_id: str) -> bool:
             )
         except OSError:
             pass
-        return True
-    try:
-        os.killpg(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    return True
+    else:
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            raise JobError(
+                "could not stop job %s: pid %d still running" % (job_id, pid)
+            )
+    deadline = time.monotonic() + 5.0
+    while True:
+        if os.name != "nt":
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                pass
+        if not pid_alive(pid):
+            return True
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.1)
+    raise JobError(
+        "could not stop job %s: pid %d still running" % (job_id, pid)
+    )
 
 
 def _read_out(jobs_dir: Path, job_id: str):
@@ -243,6 +298,25 @@ def _read_out(jobs_dir: Path, job_id: str):
     return (data.decode("utf-8", errors="replace"), len(data))
 
 
+def _started_at(jobs_dir: Path, job_id: str) -> float:
+    data = _read_json(jobs_dir, job_id)
+    try:
+        return float(data.get("started", 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _report_present(root_path: Path, report, started: float) -> bool:
+    path = root_path / str(report)
+    try:
+        st = path.stat()
+    except OSError:
+        return False
+    if not path.exists():
+        return False
+    return st.st_mtime >= started - 1.0
+
+
 def _signature(root_path: Path, out_size: int, report, activity):
     parts: list = [out_size]
     globs: list = []
@@ -250,14 +324,38 @@ def _signature(root_path: Path, out_size: int, report, activity):
         globs.append(str(report))
     globs.extend(activity or ())
     for pattern in globs:
-        for match in sorted(root_path.glob(pattern), key=str):
+        if not pattern:
+            continue
+        if Path(pattern).is_absolute():
+            path = Path(pattern)
+            try:
+                if not path.is_file():
+                    continue
+                st = path.stat()
+            except OSError:
+                continue
+            try:
+                rel = str(path.relative_to(root_path))
+            except ValueError:
+                rel = str(path)
+            parts.append((rel, st.st_size, st.st_mtime))
+            continue
+        try:
+            matches = sorted(root_path.glob(pattern), key=str)
+        except (ValueError, NotImplementedError):
+            continue
+        for match in matches:
             try:
                 if not match.is_file():
                     continue
                 st = match.stat()
             except OSError:
                 continue
-            parts.append((str(match.relative_to(root_path)), st.st_size, st.st_mtime))
+            try:
+                rel = str(match.relative_to(root_path))
+            except ValueError:
+                rel = str(match)
+            parts.append((rel, st.st_size, st.st_mtime))
     return (parts[0], tuple(parts[1:]))
 
 
@@ -310,17 +408,25 @@ def watch(
                 )
                 return
         if current.name == "DONE":
-            if report is not None and not (root_path / report).exists():
-                detail = "ended without %s" % report
-                yield Event("DIED", "DIED %s %s" % (_now_hhmm(), detail))
-                return
-            detail = "rc=%s" % current.rc
-            yield Event("DONE", "DONE %s %s" % (_now_hhmm(), detail))
+            if report is not None:
+                started = _started_at(jobs_dir, job_id)
+                if not _report_present(root_path, report, started):
+                    detail = "ended without %s" % report
+                    yield Event("DIED", "DIED %s %s" % (_now_hhmm(), detail))
+                    return
+            if current.rc == 0:
+                detail = "rc=%s" % current.rc
+                yield Event("DONE", "DONE %s %s" % (_now_hhmm(), detail))
+            else:
+                detail = "rc=%s" % current.rc
+                yield Event("FAILED", "FAILED %s %s" % (_now_hhmm(), detail))
             return
         if current.name == "DIED":
-            if report is not None and (root_path / report).exists():
-                yield Event("DONE", "DONE %s (no process)" % _now_hhmm())
-                return
+            if report is not None:
+                started = _started_at(jobs_dir, job_id)
+                if _report_present(root_path, report, started):
+                    yield Event("DONE", "DONE %s (no process)" % _now_hhmm())
+                    return
             yield Event("DIED", "DIED %s %s" % (_now_hhmm(), current.detail))
             return
         sig = _signature(root_path, size, report, activity or ())

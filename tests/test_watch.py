@@ -195,5 +195,77 @@ class WatchSilentTest(unittest.TestCase):
             )
 
 
+class B2T12WatchFixesTest(unittest.TestCase):
+    def test_b2_t12_rc_stale_pattern(self):
+        import os
+        with tempfile.TemporaryDirectory(prefix="pl-test-b2t12-") as tmp:
+            job_id = _mk_job(tmp, "j-b2t12-rc3", out=b"ok\n")
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DONE", 3, ""),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, job_id, poll_s=60.0,
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "FAILED")
+            self.assertIn("rc=3", events[0].line)
+            self.assertEqual(jobs.EXIT_CODES[events[0].kind], 1)
+
+            stale_id = _mk_job(tmp, "j-b2t12-stale", out=b"ok\n")
+            started = json.loads(
+                (Path(tmp) / ".packleader" / "jobs" / (stale_id + ".json")).read_text(
+                    encoding="utf-8"
+                )
+            )["started"]
+            report_path = Path(tmp) / "r.md"
+            report_path.write_text("done\n", encoding="utf-8")
+            os.utime(report_path, (started - 100, started - 100))
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DONE", 0, ""),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, stale_id, poll_s=60.0, report="r.md",
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "DIED")
+            self.assertIn("ended without", events[0].line)
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DIED", None, "no process"),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, stale_id, poll_s=60.0, report="r.md",
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "DIED")
+            self.assertNotIn("(no process)", events[0].line)
+
+            report_path.write_text("done\n", encoding="utf-8")
+            abs_report = str(Path(tmp) / "r.md")
+            alive_id = _mk_job(tmp, "j-b2t12-alive", out=b"ok\n")
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("RUNNING", None, ""),
+            ):
+                gen = jobs.watch(
+                    tmp, alive_id, poll_s=60.0, report=abs_report,
+                    activity=("",), sleep=lambda s: None,
+                )
+                first = next(gen)
+                gen.close()
+            self.assertEqual(first.kind, "ALIVE")
+
+
 if __name__ == "__main__":
     unittest.main()

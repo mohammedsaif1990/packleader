@@ -87,12 +87,13 @@ class LocksTest(unittest.TestCase):
                         gate.release()
 
                 real_open = locks.os.open
-                calls = {"n": 0}
+                calls = {}
 
                 def _race(path, *args, **kwargs):
-                    calls["n"] += 1
-                    if calls["n"] == 2:
-                        raise FileExistsError("race")
+                    if str(path).endswith("ghost.lock"):
+                        calls[str(path)] = calls.get(str(path), 0) + 1
+                        if calls[str(path)] == 2:
+                            raise FileExistsError("race")
                     return real_open(path, *args, **kwargs)
 
                 ghost = Path(tmp) / "ghost.lock"
@@ -101,6 +102,84 @@ class LocksTest(unittest.TestCase):
                 with mock.patch.object(locks.os, "open", side_effect=_race):
                     with self.assertRaises(locks.LockBusy):
                         locks.acquire("ghost")
+
+
+class B2T13TakeoverGuardTest(unittest.TestCase):
+    def test_b2_t13_guard_peer_missing(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-b2t13-") as tmp:
+            with mock.patch.dict(os.environ, {"PACKLEADER_LOCK_DIR": tmp}):
+                proc = subprocess.Popen([sys.executable, "-c", "pass"])
+                proc.wait()
+                dead_pid = proc.pid
+
+                young_lock = Path(tmp) / "b2t13young.lock"
+                young_lock.write_text(
+                    json.dumps({"pid": dead_pid, "started": time.time()}),
+                    encoding="utf-8",
+                )
+                young_take = Path(tmp) / "b2t13young.lock.take"
+                young_take.write_bytes(b"guard")
+                with self.assertRaises(locks.LockBusy):
+                    locks.acquire("b2t13young")
+                self.assertTrue(young_take.exists())
+                young_take.unlink()
+                young_lock.unlink()
+
+                old_lock = Path(tmp) / "b2t13old.lock"
+                old_lock.write_text(
+                    json.dumps({"pid": dead_pid, "started": time.time()}),
+                    encoding="utf-8",
+                )
+                old_take = Path(tmp) / "b2t13old.lock.take"
+                old_take.write_bytes(b"guard")
+                old_time = time.time() - 15
+                os.utime(old_take, (old_time, old_time))
+                taken = locks.acquire("b2t13old")
+                self.assertEqual(taken.pid, os.getpid())
+                self.assertFalse(old_take.exists())
+                taken.release()
+
+                re_lock = Path(tmp) / "b2t13reread.lock"
+                re_lock.write_text(
+                    json.dumps({"pid": dead_pid, "started": time.time()}),
+                    encoding="utf-8",
+                )
+                with mock.patch.object(
+                    locks, "_read_entry",
+                    side_effect=[("pid", dead_pid), ("pid", os.getpid())],
+                ):
+                    with self.assertRaises(locks.LockBusy):
+                        locks.acquire("b2t13reread")
+                self.assertTrue(re_lock.exists())
+                re_lock.unlink()
+                re_take = Path(tmp) / "b2t13reread.lock.take"
+                if re_take.exists():
+                    re_take.unlink()
+
+                with tempfile.TemporaryDirectory(prefix="pl-test-wt-b2t13-") as wt:
+                    key = locks.worktree_key(wt)
+                    impl_lock = Path(tmp) / ("implementer-%s.lock" % key)
+                    impl_lock.write_bytes(b"not json")
+                    with self.assertRaises(locks.LockBusy):
+                        locks.gate_lock(wt)
+                    impl_lock.unlink()
+
+                with tempfile.TemporaryDirectory(prefix="pl-test-wt-b2t13b-") as wt:
+                    key = locks.worktree_key(wt)
+                    with mock.patch.object(
+                        locks, "_held_by_live", side_effect=[False, True]
+                    ):
+                        with self.assertRaises(locks.LockBusy):
+                            locks.gate_lock(wt)
+                    self.assertFalse(
+                        (Path(tmp) / ("gate-%s.lock" % key)).exists()
+                    )
+
+                with mock.patch.object(
+                    locks.os, "open", side_effect=FileExistsError("race")
+                ):
+                    with self.assertRaises(locks.LockBusy):
+                        locks.acquire("b2t13miss")
 
 
 if __name__ == "__main__":
