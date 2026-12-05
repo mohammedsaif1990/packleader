@@ -1,0 +1,265 @@
+"""Load and validate ``.packleader/product.toml`` (schema 1)."""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+PACK_DIR = ".packleader"
+PACK_FILE = "product.toml"
+SCHEMA = 1
+
+_PRODUCT_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+_OS_VALUES = ("windows", "linux", "macos")
+_SHELL_VALUES = ("powershell", "posix")
+_FORGE_VALUES = ("gitlab", "github", "none")
+_REVIEWER_VALUES = ("radarhound", "none")
+
+_ROLE_NAMES = ("judge", "inventory", "implementer")
+
+_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members")
+_ROLE_FIELDS = ("agent", "model", "effort", "fallback")
+_HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths")
+_MEMBER_FIELDS = ("role", "base", "path", "remote", "forge", "host")
+
+
+@dataclass
+class Loaded:
+    path: Path
+    data: dict
+    errors: list[str]
+    warnings: list[str]
+
+
+def _type_name(value):
+    """Short type name used in messages (``table`` for a dict)."""
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, str):
+        return "str"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, list):
+        return "list"
+    if isinstance(value, dict):
+        return "table"
+    return type(value).__name__
+
+
+def _check_opt_str(table, key, dotted, errors):
+    if key in table and not isinstance(table[key], str):
+        errors.append(
+            "%s.%s: expected str, got %s" % (dotted, key, _type_name(table[key]))
+        )
+
+
+def _check_one_of(value, dotted, allowed, errors):
+    if not isinstance(value, str):
+        errors.append("%s: expected str, got %s" % (dotted, _type_name(value)))
+    elif value not in allowed:
+        errors.append("%s: must be one of %s" % (dotted, ", ".join(allowed)))
+
+
+def _check_str_list(value, dotted, errors):
+    if not isinstance(value, list):
+        errors.append("%s: expected list, got %s" % (dotted, _type_name(value)))
+        return
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            errors.append(
+                "%s[%d]: expected str, got %s" % (dotted, index, _type_name(item))
+            )
+
+
+def _check_role(table, dotted, errors, warnings):
+    if not isinstance(table, dict):
+        errors.append("%s: expected table, got %s" % (dotted, _type_name(table)))
+        return
+    for key in table:
+        if key not in _ROLE_FIELDS:
+            warnings.append("unknown key '%s.%s' ignored" % (dotted, key))
+    if "agent" not in table:
+        errors.append("%s.agent: required" % dotted)
+    elif not isinstance(table["agent"], str):
+        errors.append(
+            "%s.agent: expected str, got %s" % (dotted, _type_name(table["agent"]))
+        )
+    _check_opt_str(table, "model", dotted, errors)
+    _check_opt_str(table, "effort", dotted, errors)
+    if "fallback" in table:
+        _check_str_list(table["fallback"], dotted + ".fallback", errors)
+
+
+def load(root) -> Loaded:
+    """Read ``<root>/.packleader/product.toml`` and validate it."""
+    path = Path(root) / PACK_DIR / PACK_FILE
+    try:
+        with open(path, "rb") as handle:
+            data = tomllib.load(handle)
+    except FileNotFoundError:
+        return Loaded(
+            path=path,
+            data={},
+            errors=["%s: not found (run pl setup)" % path],
+            warnings=[],
+        )
+    except tomllib.TOMLDecodeError as exc:
+        return Loaded(
+            path=path,
+            data={},
+            errors=["%s: invalid TOML: %s" % (path, exc)],
+            warnings=[],
+        )
+    errors, warnings = validate(data)
+    return Loaded(path=path, data=data, errors=errors, warnings=warnings)
+
+
+def validate(data) -> tuple[list[str], list[str]]:
+    """Check ``data`` against schema 1; return ``(errors, warnings)``.
+
+    Pure: never raises on a dict. Both lists are sorted by message text.
+    """
+    errors: list[str] = []
+    warnings: list[str] = []
+    if not isinstance(data, dict):
+        return (["expected table, got %s" % _type_name(data)], [])
+    for key in data:
+        if key not in _TOP_FIELDS:
+            warnings.append("unknown key '%s' ignored" % key)
+    if "version" not in data:
+        errors.append("version: required")
+    elif not isinstance(data["version"], str):
+        errors.append(
+            "version: expected str, got %s" % _type_name(data["version"])
+        )
+    if "schema" not in data:
+        errors.append("schema: required")
+    elif isinstance(data["schema"], bool) or not isinstance(data["schema"], int):
+        errors.append(
+            "schema: expected int, got %s" % _type_name(data["schema"])
+        )
+    elif data["schema"] != SCHEMA:
+        errors.append(
+            "schema: unsupported schema %s (this Packleader reads schema 1)"
+            % data["schema"]
+        )
+    if "product" not in data:
+        errors.append("product: required")
+    elif not isinstance(data["product"], str):
+        errors.append(
+            "product: expected str, got %s" % _type_name(data["product"])
+        )
+    elif not _PRODUCT_RE.match(data["product"]):
+        errors.append("product: must match ^[a-z0-9][a-z0-9-]*$")
+    if "roles" in data:
+        roles = data["roles"]
+        if not isinstance(roles, dict):
+            errors.append("roles: expected table, got %s" % _type_name(roles))
+        else:
+            for key in roles:
+                if key not in _ROLE_NAMES and key != "reviewer":
+                    warnings.append("unknown key 'roles.%s' ignored" % key)
+            for name in _ROLE_NAMES:
+                if name in roles:
+                    _check_role(roles[name], "roles." + name, errors, warnings)
+            if "reviewer" in roles:
+                _check_one_of(
+                    roles["reviewer"], "roles.reviewer", _REVIEWER_VALUES, errors
+                )
+    host_names: set[str] = set()
+    if "hosts" in data:
+        hosts = data["hosts"]
+        if not isinstance(hosts, dict):
+            errors.append("hosts: expected table, got %s" % _type_name(hosts))
+        else:
+            for name, table in hosts.items():
+                host_names.add(name)
+                dotted = "hosts.%s" % name
+                if not _NAME_RE.match(name):
+                    errors.append(
+                        "%s: must match ^[a-z0-9][a-z0-9_-]*$" % dotted
+                    )
+                if not isinstance(table, dict):
+                    errors.append(
+                        "%s: expected table, got %s" % (dotted, _type_name(table))
+                    )
+                    continue
+                for key in table:
+                    if key not in _HOST_FIELDS:
+                        warnings.append("unknown key '%s.%s' ignored" % (dotted, key))
+                is_local = name == "local"
+                for key in ("ssh", "work_root"):
+                    if key in table:
+                        if not isinstance(table[key], str):
+                            errors.append(
+                                "%s.%s: expected str, got %s"
+                                % (dotted, key, _type_name(table[key]))
+                            )
+                    elif not is_local:
+                        errors.append("%s.%s: required" % (dotted, key))
+                if "os" in table:
+                    _check_one_of(table["os"], dotted + ".os", _OS_VALUES, errors)
+                elif not is_local:
+                    errors.append("%s.os: required" % dotted)
+                if "shell" in table:
+                    _check_one_of(
+                        table["shell"], dotted + ".shell", _SHELL_VALUES, errors
+                    )
+                if "live_paths" in table:
+                    _check_str_list(
+                        table["live_paths"], dotted + ".live_paths", errors
+                    )
+    if "members" not in data:
+        errors.append("members: at least one member is required")
+    elif not isinstance(data["members"], dict):
+        errors.append(
+            "members: expected table, got %s" % _type_name(data["members"])
+        )
+    elif not data["members"]:
+        errors.append("members: at least one member is required")
+    else:
+        for member_id, table in data["members"].items():
+            dotted = "members.%s" % member_id
+            if not _NAME_RE.match(member_id):
+                errors.append(
+                    "%s: must match ^[a-z0-9][a-z0-9_-]*$" % dotted
+                )
+            if not isinstance(table, dict):
+                errors.append(
+                    "%s: expected table, got %s" % (dotted, _type_name(table))
+                )
+                continue
+            for key in table:
+                if key not in _MEMBER_FIELDS:
+                    warnings.append("unknown key '%s.%s' ignored" % (dotted, key))
+            for key in ("role", "base"):
+                if key not in table:
+                    errors.append("%s.%s: required" % (dotted, key))
+                elif not isinstance(table[key], str):
+                    errors.append(
+                        "%s.%s: expected str, got %s"
+                        % (dotted, key, _type_name(table[key]))
+                    )
+            _check_opt_str(table, "path", dotted, errors)
+            _check_opt_str(table, "remote", dotted, errors)
+            if "forge" in table:
+                _check_one_of(
+                    table["forge"], dotted + ".forge", _FORGE_VALUES, errors
+                )
+            if "host" in table:
+                if not isinstance(table["host"], str):
+                    errors.append(
+                        "%s.host: expected str, got %s"
+                        % (dotted, _type_name(table["host"]))
+                    )
+                elif table["host"] != "local" and table["host"] not in host_names:
+                    errors.append(
+                        "%s.host: unknown host '%s'" % (dotted, table["host"])
+                    )
+    errors.sort()
+    warnings.sort()
+    return (errors, warnings)

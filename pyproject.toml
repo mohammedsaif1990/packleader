@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "packleader"
+version = "0.0.1"
+description = "Packleader: a delivery pipeline for Claude Code"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+pl = "packleader.cli:main"
+packleader = "packleader.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["packleader*"]

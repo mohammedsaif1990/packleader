@@ -1,0 +1,151 @@
+"""Config load and validate (Do 3)."""
+
+import contextlib
+import io
+import os
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from packleader import config
+
+
+def _write_pack(root, text):
+    pack_dir = Path(root) / ".packleader"
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    path = pack_dir / "product.toml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+MINIMAL_TOML = """\
+version = "0.0.1"
+schema = 1
+product = "acme"
+
+[members.api]
+role = "api"
+base = "main"
+"""
+
+
+def _minimal_data():
+    return tomllib.loads(MINIMAL_TOML)
+
+
+class MinimalPackTest(unittest.TestCase):
+    def test_t5_minimal_pack_is_valid(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-config-") as tmp:
+            _write_pack(tmp, MINIMAL_TOML)
+            loaded = config.load(tmp)
+        self.assertEqual(loaded.errors, [])
+        self.assertEqual(loaded.warnings, [])
+
+
+class LoadErrorsTest(unittest.TestCase):
+    def test_t6_load_missing_or_invalid_file(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-config-") as tmp:
+            loaded = config.load(tmp)
+        self.assertEqual(len(loaded.errors), 1)
+        self.assertTrue(loaded.errors[0].endswith(": not found (run pl setup)"))
+        with tempfile.TemporaryDirectory(prefix="pl-test-config-") as tmp:
+            _write_pack(tmp, "x = = 1\n")
+            loaded = config.load(tmp)
+        self.assertEqual(len(loaded.errors), 1)
+        self.assertIn("invalid TOML:", loaded.errors[0])
+
+
+class ConfigErrorsTest(unittest.TestCase):
+    def test_t7_config_error_messages(self):
+        data = _minimal_data()
+        data["schema"] = True
+        errors, _warnings = config.validate(data)
+        self.assertIn("schema: expected int, got bool", errors)
+        data = _minimal_data()
+        data["schema"] = 2
+        errors, _warnings = config.validate(data)
+        self.assertIn(
+            "schema: unsupported schema 2 (this Packleader reads schema 1)", errors
+        )
+        data = _minimal_data()
+        data["members"]["api"]["host"] = "build"
+        errors, _warnings = config.validate(data)
+        self.assertIn("members.api.host: unknown host 'build'", errors)
+        data = _minimal_data()
+        data["hosts"] = {"build": {"ssh": "build-box"}}
+        errors, _warnings = config.validate(data)
+        self.assertIn("hosts.build.os: required", errors)
+        self.assertIn("hosts.build.work_root: required", errors)
+        data = _minimal_data()
+        data["members"]["api"]["forge"] = "svn"
+        errors, _warnings = config.validate(data)
+        self.assertIn(
+            "members.api.forge: must be one of gitlab, github, none", errors
+        )
+        data = _minimal_data()
+        del data["members"]
+        errors, _warnings = config.validate(data)
+        self.assertIn("members: at least one member is required", errors)
+
+
+class UnknownKeyTest(unittest.TestCase):
+    def test_t8_unknown_member_key_warns(self):
+        data = _minimal_data()
+        data["members"]["api"]["colour"] = "red"
+        errors, warnings = config.validate(data)
+        self.assertEqual(errors, [])
+        self.assertIn("unknown key 'members.api.colour' ignored", warnings)
+
+
+class TableErrorsTest(unittest.TestCase):
+    def test_t13_non_table_members(self):
+        data = _minimal_data()
+        data["members"] = 3
+        errors, _warnings = config.validate(data)
+        self.assertEqual(errors, ["members: expected table, got int"])
+        data = _minimal_data()
+        data["members"]["api"] = "x"
+        errors, warnings = config.validate(data)
+        self.assertIn("members.api: expected table, got str", errors)
+        for warning in warnings:
+            self.assertNotIn("members.api.", warning)
+
+
+class ListErrorsTest(unittest.TestCase):
+    def test_t15_list_element_and_type_errors(self):
+        data = _minimal_data()
+        data["roles"] = {"judge": {"agent": "claude", "fallback": ["muse", 3]}}
+        errors, _warnings = config.validate(data)
+        self.assertIn(
+            "roles.judge.fallback[1]: expected str, got int", errors
+        )
+        data = _minimal_data()
+        data["hosts"] = {
+            "build": {
+                "ssh": "build-box",
+                "os": "linux",
+                "work_root": "/srv/acme",
+                "live_paths": "/srv/live",
+            }
+        }
+        errors, _warnings = config.validate(data)
+        self.assertIn("hosts.build.live_paths: expected list, got str", errors)
+
+
+class NamesAndTopLevelTest(unittest.TestCase):
+    def test_t17_product_name_and_top_level_key(self):
+        data = _minimal_data()
+        data["product"] = "Acme!"
+        errors, _warnings = config.validate(data)
+        self.assertIn("product: must match ^[a-z0-9][a-z0-9-]*$", errors)
+        data = _minimal_data()
+        data["colour"] = 1
+        errors, warnings = config.validate(data)
+        self.assertEqual(errors, [])
+        self.assertIn("unknown key 'colour' ignored", warnings)
+
+
+if __name__ == "__main__":
+    unittest.main()
