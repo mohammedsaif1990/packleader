@@ -172,6 +172,19 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _print_tail(root, job_id) -> None:
+    try:
+        text = jobs.output(root, job_id)
+    except OSError:
+        return
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return
+    print("--- last lines of %s output ---" % job_id, file=sys.stderr)
+    for line in lines[-20:]:
+        print(line, file=sys.stderr)
+
+
 def main(argv=None) -> int:
     """Run the CLI; return the process exit code."""
     parser = _build_parser()
@@ -246,6 +259,8 @@ def main(argv=None) -> int:
                 last = event
             if last is None:
                 return 0
+            if last.kind in ("FAILED", "DIED"):
+                _print_tail(args.root, args.job_id)
             return jobs.EXIT_CODES[last.kind]
         except jobs.JobError as exc:
             print("packleader: error: %s" % exc, file=sys.stderr)
@@ -261,6 +276,8 @@ def main(argv=None) -> int:
             if last is None:
                 return 0
             print(last.line, flush=True)
+            if last.kind in ("FAILED", "DIED"):
+                _print_tail(args.root, args.job_id)
             return jobs.EXIT_CODES[last.kind]
         except jobs.JobError as exc:
             print("packleader: error: %s" % exc, file=sys.stderr)

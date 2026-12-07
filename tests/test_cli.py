@@ -114,7 +114,7 @@ class MissingFileCliTest(unittest.TestCase):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = cli.main(["config", "check", "--root", tmp])
         self.assertEqual(code, 1)
-        self.assertTrue(err.getvalue().endswith(": not found (run pl setup)\n"))
+        self.assertTrue(err.getvalue().endswith(": not found (create .packleader/product.toml first)\n"))
 
 
 class InstallWarningTest(unittest.TestCase):

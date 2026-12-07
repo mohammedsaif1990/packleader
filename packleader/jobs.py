@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -48,6 +49,12 @@ _STARTING_WINDOW_S = 30.0
 def _jobs_dir(root) -> Path:
     path = Path(os.path.abspath(str(root))) / ".packleader" / "jobs"
     path.mkdir(parents=True, exist_ok=True)
+    try:
+        ignore = path / ".gitignore"
+        if not ignore.exists():
+            ignore.write_text("*\n", encoding="utf-8")
+    except OSError:
+        pass
     return path
 
 
@@ -64,6 +71,13 @@ def _new_id(jobs_dir: Path, tag: str) -> str:
         suffix += 1
         candidate = "%s-%d" % (stamp, suffix)
     return candidate
+
+
+def _resolve_bare(prog, path):
+    if "/" in prog or "\\" in prog:
+        return prog
+    found = shutil.which(prog, path=path)
+    return found if found is not None else prog
 
 
 def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None) -> str:
@@ -91,6 +105,20 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None) -> str:
         if not abs_here:
             fixed_argv[0] = str(cwd_path / prog)
     base_id = _new_id(jobs_dir, tag)
+    parent = str(Path(__file__).resolve().parent.parent)
+    run_env = dict(os.environ)
+    if env is not None:
+        for key, value in dict(env).items():
+            if os.name == "nt":
+                key = str(key).upper()
+            run_env[key] = value
+    old_pythonpath = run_env.get("PYTHONPATH")
+    if old_pythonpath:
+        run_env["PYTHONPATH"] = parent + os.pathsep + old_pythonpath
+    else:
+        run_env["PYTHONPATH"] = parent
+    if os.name == "nt":
+        fixed_argv[0] = _resolve_bare(str(fixed_argv[0]), run_env.get("PATH"))
     payload = {
         "argv": fixed_argv,
         "cwd": str(cwd_path),
@@ -108,18 +136,6 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None) -> str:
         break
     else:
         raise JobError("no free job id")
-    parent = str(Path(__file__).resolve().parent.parent)
-    run_env = dict(os.environ)
-    if env is not None:
-        for key, value in dict(env).items():
-            if os.name == "nt":
-                key = str(key).upper()
-            run_env[key] = value
-    old_pythonpath = run_env.get("PYTHONPATH")
-    if old_pythonpath:
-        run_env["PYTHONPATH"] = parent + os.pathsep + old_pythonpath
-    else:
-        run_env["PYTHONPATH"] = parent
     cmd = [sys.executable, "-m", "packleader._jobrun", str(jobs_dir), job_id]
     popen_kwargs: dict = {
         "stdin": subprocess.DEVNULL,

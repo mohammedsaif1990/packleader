@@ -141,7 +141,7 @@ def load(root) -> Loaded:
         return Loaded(
             path=path,
             data={},
-            errors=["%s: not found (run pl setup)" % path],
+            errors=["%s: not found (create .packleader/product.toml first)" % path],
             warnings=[],
         )
     except (OSError, UnicodeDecodeError) as exc:
