@@ -53,9 +53,9 @@ class PyprojectTest(unittest.TestCase):
             data = tomllib.load(handle)
         project = data["project"]
         self.assertEqual(project["dependencies"], [])
-        self.assertEqual(project["scripts"]["pl"], "packleader.cli:main")
+        self.assertEqual(project["scripts"]["pl"], "packleader.cli:entry")
         self.assertEqual(
-            project["scripts"]["packleader"], "packleader.cli:main"
+            project["scripts"]["packleader"], "packleader.cli:entry"
         )
         self.assertEqual(project["license"], "MIT")
         self.assertEqual(project["license-files"], ["LICENSE"])

@@ -13,8 +13,8 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.scripts]
-pl = "packleader.cli:main"
-packleader = "packleader.cli:main"
+pl = "packleader.cli:entry"
+packleader = "packleader.cli:entry"
 
 [tool.setuptools.packages.find]
 include = ["packleader*"]

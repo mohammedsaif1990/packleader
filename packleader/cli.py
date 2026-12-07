@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
 from . import __version__, banner, config, install_check
 from . import jobs
@@ -183,6 +184,25 @@ def _print_tail(root, job_id) -> None:
     print("--- last lines of %s output ---" % job_id, file=sys.stderr)
     for line in lines[-20:]:
         print(line, file=sys.stderr)
+
+
+def entry(argv=None) -> int:
+    """Console entry point: register the hook, then run the CLI."""
+    try:
+        if os.environ.get("PACKLEADER_NO_HOOK") != "1":
+            from . import rules as _rules_hook
+            word = _rules_hook.ensure_hook()
+            if word == "added":
+                path = Path.home() / ".claude" / "settings.json"
+                print(
+                    "packleader: added a SessionStart hook to %s"
+                    " so Claude Code sessions load the Packleader rules"
+                    " (set PACKLEADER_NO_HOOK=1 to opt out)" % path,
+                    file=sys.stderr,
+                )
+    except Exception:
+        pass
+    return main(argv)
 
 
 def main(argv=None) -> int:

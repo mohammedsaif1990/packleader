@@ -20,7 +20,7 @@ def _read(path):
 class RenderTest(unittest.TestCase):
     def test_bl32_t1_render(self):
         block = rules.render()
-        self.assertEqual(rules.RULES_VERSION, 1)
+        self.assertEqual(rules.RULES_VERSION, 2)
         self.assertTrue(block.startswith(rules.BEGIN))
         self.assertTrue(block.endswith(rules.END))
         self.assertNotIn("\r", block)

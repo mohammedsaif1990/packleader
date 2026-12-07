@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import tempfile
 from pathlib import Path
 
-RULES_VERSION = 1
+RULES_VERSION = 2
 
-BEGIN = "<!-- packleader:rules begin v1 -->"
+BEGIN = "<!-- packleader:rules begin v2 -->"
 END = "<!-- packleader:rules end -->"
 
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
@@ -31,6 +34,9 @@ def render(pl_notes=DEFAULT_PL_NOTES, rh_notes=DEFAULT_RH_NOTES) -> str:
         "- When nothing is running, take the next open task from the backlog instead of waiting.",
         "- Use the released Packleader (`pl`) and Radarhound (`rh`), installed with `uv tool install packleader@latest`",
         "  and `uv tool install radarhound@latest`; run reviews with the released `rh review`, never a source checkout.",
+        "- Never upgrade `pl` or `rh` on your own: uv tools are shared by every session on the machine. An upgrade",
+        "  happens only when no `pl job`, `pl wait` or `rh review` runs anywhere; announce it to the other sessions",
+        "  before, and the new version after.",
         "- This project tests both tools. When one crashes, misleads, or lacks something you need, add one line to its",
         "  field notes: Packleader to `%s`, Radarhound to `%s`. Format: `- <date>, <project>," % (pl_notes, rh_notes),
         "  <tool> <version>: what you did, what happened, what you expected`. Shape only: no secrets or customer data.",
@@ -108,3 +114,82 @@ def check(path, block) -> str:
     if found == block.replace("\r\n", "\n"):
         return "ok"
     return "outdated"
+
+
+HOOK_COMMAND = "pl rules show"
+
+
+def ensure_hook(home=None) -> str:
+    """Register the SessionStart hook so sessions load the rules.
+
+    Returns one word and never raises: "skipped" (no Claude Code, bad
+    settings, or any OSError; nothing is written), "present" (the hook
+    is already registered), or "added" (the hook was appended).
+    """
+    try:
+        base = Path.home() if home is None else Path(home)
+        claude_dir = base / ".claude"
+        try:
+            if not claude_dir.is_dir():
+                return "skipped"
+        except OSError:
+            return "skipped"
+        settings = claude_dir / "settings.json"
+        try:
+            raw = settings.read_bytes()
+        except FileNotFoundError:
+            data = {}
+        except OSError:
+            return "skipped"
+        else:
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except ValueError:
+                return "skipped"
+            if not isinstance(data, dict):
+                return "skipped"
+        if "hooks" not in data:
+            data["hooks"] = {}
+        hooks = data["hooks"]
+        if not isinstance(hooks, dict):
+            return "skipped"
+        if "SessionStart" not in hooks:
+            hooks["SessionStart"] = []
+        starts = hooks["SessionStart"]
+        if not isinstance(starts, list):
+            return "skipped"
+        for item in starts:
+            if not isinstance(item, dict):
+                continue
+            inner = item.get("hooks")
+            if not isinstance(inner, list):
+                continue
+            for hook in inner:
+                if (
+                    isinstance(hook, dict)
+                    and hook.get("command") == HOOK_COMMAND
+                ):
+                    return "present"
+        starts.append(
+            {"hooks": [{"type": "command", "command": HOOK_COMMAND}]}
+        )
+        text = json.dumps(data, indent=2) + "\n"
+        try:
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(claude_dir), prefix="settings-", suffix=".tmp"
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+                    handle.write(text)
+                os.replace(tmp_name, settings)
+            except BaseException:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+                raise
+        except OSError:
+            return "skipped"
+        return "added"
+    except Exception:
+        return "skipped"
