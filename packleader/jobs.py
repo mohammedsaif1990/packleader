@@ -303,6 +303,10 @@ def _read_out(jobs_dir: Path, job_id: str):
     return (data.decode("utf-8", errors="replace"), len(data))
 
 
+def output(root, job_id: str) -> str:
+    return _read_out(_jobs_dir(root), job_id)[0]
+
+
 def _started_at(jobs_dir: Path, job_id: str) -> float:
     data = _read_json(jobs_dir, job_id)
     try:
