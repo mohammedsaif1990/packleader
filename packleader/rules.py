@@ -16,6 +16,23 @@ END = "<!-- packleader:rules end -->"
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
 DEFAULT_RH_NOTES = ".radarhound/field-notes.md"
 
+
+def notes_paths(pl_notes=None, rh_notes=None, environ=None) -> tuple[str, str]:
+    if environ is None:
+        environ = os.environ
+    if pl_notes is not None:
+        resolved_pl = pl_notes
+    else:
+        value = environ.get("PACKLEADER_PL_NOTES", "")
+        resolved_pl = value.strip() if value.strip() else DEFAULT_PL_NOTES
+    if rh_notes is not None:
+        resolved_rh = rh_notes
+    else:
+        value = environ.get("PACKLEADER_RH_NOTES", "")
+        resolved_rh = value.strip() if value.strip() else DEFAULT_RH_NOTES
+    return (resolved_pl, resolved_rh)
+
+
 _BEGIN_RE = re.compile(r"^<!-- packleader:rules begin v\d+ -->(?=\r?$)", re.MULTILINE)
 _END_RE = re.compile(r"^<!-- packleader:rules end -->(?=\r?$)", re.MULTILINE)
 

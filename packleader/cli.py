@@ -122,26 +122,26 @@ def _build_parser() -> argparse.ArgumentParser:
     rules_show = rules_sub.add_parser("show", help="print the rules block")
     rules_show.add_argument(
         "--pl-notes",
-        default=_rules_defaults.DEFAULT_PL_NOTES,
-        help="Packleader field notes path",
+        default=None,
+        help="Packleader field notes path (default: $PACKLEADER_PL_NOTES or .packleader/field-notes.md)",
     )
     rules_show.add_argument(
         "--rh-notes",
-        default=_rules_defaults.DEFAULT_RH_NOTES,
-        help="Radarhound field notes path",
+        default=None,
+        help="Radarhound field notes path (default: $PACKLEADER_RH_NOTES or .radarhound/field-notes.md)",
     )
     rules_install = rules_sub.add_parser(
         "install", help="install the rules block into CLAUDE.md"
     )
     rules_install.add_argument(
         "--pl-notes",
-        default=_rules_defaults.DEFAULT_PL_NOTES,
-        help="Packleader field notes path",
+        default=None,
+        help="Packleader field notes path (default: $PACKLEADER_PL_NOTES or .packleader/field-notes.md)",
     )
     rules_install.add_argument(
         "--rh-notes",
-        default=_rules_defaults.DEFAULT_RH_NOTES,
-        help="Radarhound field notes path",
+        default=None,
+        help="Radarhound field notes path (default: $PACKLEADER_RH_NOTES or .radarhound/field-notes.md)",
     )
     rules_install_group = rules_install.add_mutually_exclusive_group()
     rules_install_group.add_argument(
@@ -155,13 +155,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     rules_check.add_argument(
         "--pl-notes",
-        default=_rules_defaults.DEFAULT_PL_NOTES,
-        help="Packleader field notes path",
+        default=None,
+        help="Packleader field notes path (default: $PACKLEADER_PL_NOTES or .packleader/field-notes.md)",
     )
     rules_check.add_argument(
         "--rh-notes",
-        default=_rules_defaults.DEFAULT_RH_NOTES,
-        help="Radarhound field notes path",
+        default=None,
+        help="Radarhound field notes path (default: $PACKLEADER_RH_NOTES or .radarhound/field-notes.md)",
     )
     rules_check_group = rules_check.add_mutually_exclusive_group()
     rules_check_group.add_argument(
@@ -395,7 +395,8 @@ def main(argv=None) -> int:
             return 0 if result.passed else 1
     if args.command == "rules":
         from . import rules as _rules
-        block = _rules.render(pl_notes=args.pl_notes, rh_notes=args.rh_notes)
+        pl_notes, rh_notes = _rules.notes_paths(args.pl_notes, args.rh_notes)
+        block = _rules.render(pl_notes=pl_notes, rh_notes=rh_notes)
         if args.rules_command == "show":
             print(block)
             return 0

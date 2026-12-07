@@ -140,38 +140,41 @@ class MalformedAndCheckTest(unittest.TestCase):
 
 class RulesCliTest(unittest.TestCase):
     def test_bl32_t6_cli(self):
-        block = rules.render()
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = cli.main(["rules", "show"])
-        self.assertEqual(code, 0)
-        self.assertEqual(out.getvalue(), block + "\n")
-        with temp_dir(prefix="pl-test-rules-t6-") as tmp:
-            out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = cli.main(["rules", "install", "--root", tmp])
+        with mock.patch.dict(os.environ):
+            os.environ.pop("PACKLEADER_PL_NOTES", None)
+            os.environ.pop("PACKLEADER_RH_NOTES", None)
+            block = rules.render()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = cli.main(["rules", "show"])
             self.assertEqual(code, 0)
-            self.assertEqual(
-                out.getvalue().strip(),
-                "created: %s" % (Path(tmp) / "CLAUDE.md"),
-            )
-            out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = cli.main(["rules", "check", "--root", tmp])
-            self.assertEqual(code, 0)
-            self.assertIn("ok:", out.getvalue())
-            (Path(tmp) / "CLAUDE.md").write_text("", encoding="utf-8")
-            out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = cli.main(["rules", "check", "--root", tmp])
-            self.assertEqual(code, 1)
-            self.assertIn("missing:", err.getvalue())
-            self.assertIn("run pl rules install", err.getvalue())
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err):
-                with self.assertRaises(SystemExit) as raised:
-                    cli.main(["rules", "install", "--root", tmp, "--user"])
-            self.assertEqual(raised.exception.code, 2)
+            self.assertEqual(out.getvalue(), block + "\n")
+            with temp_dir(prefix="pl-test-rules-t6-") as tmp:
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = cli.main(["rules", "install", "--root", tmp])
+                self.assertEqual(code, 0)
+                self.assertEqual(
+                    out.getvalue().strip(),
+                    "created: %s" % (Path(tmp) / "CLAUDE.md"),
+                )
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = cli.main(["rules", "check", "--root", tmp])
+                self.assertEqual(code, 0)
+                self.assertIn("ok:", out.getvalue())
+                (Path(tmp) / "CLAUDE.md").write_text("", encoding="utf-8")
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = cli.main(["rules", "check", "--root", tmp])
+                self.assertEqual(code, 1)
+                self.assertIn("missing:", err.getvalue())
+                self.assertIn("run pl rules install", err.getvalue())
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    with self.assertRaises(SystemExit) as raised:
+                        cli.main(["rules", "install", "--root", tmp, "--user"])
+                self.assertEqual(raised.exception.code, 2)
 
 
 class RulesUserTargetTest(unittest.TestCase):
