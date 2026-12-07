@@ -58,6 +58,7 @@ class Attempt:
     agent: str
     model: str | None
     verdict: str
+    job_id: str
 
 
 @dataclass(frozen=True)
@@ -100,19 +101,19 @@ def run_role(
             poll_s=poll_s,
         )
         if res.timed_out:
-            attempts.append(Attempt(name, model, "timeout"))
+            attempts.append(Attempt(name, model, "timeout", res.job_id))
             return RoleResult(
                 "FAILED", name, model, "%s timed out" % name, tuple(attempts)
             )
         if res.state == "DONE" and res.rc == 0:
-            attempts.append(Attempt(name, model, "done"))
+            attempts.append(Attempt(name, model, "done", res.job_id))
             detail = "done by %s" % name
             if index > 0:
                 detail += " after fallback"
             return RoleResult("DONE", name, model, detail, tuple(attempts))
         verdict = classify(jobs.output(root, res.job_id), tpl.fallback_patterns)
         if verdict == "stop":
-            attempts.append(Attempt(name, model, "stop"))
+            attempts.append(Attempt(name, model, "stop", res.job_id))
             return RoleResult(
                 "FAILED",
                 name,
@@ -121,7 +122,7 @@ def run_role(
                 tuple(attempts),
             )
         if verdict is None:
-            attempts.append(Attempt(name, model, "failed"))
+            attempts.append(Attempt(name, model, "failed", res.job_id))
             return RoleResult(
                 "FAILED",
                 name,
@@ -129,7 +130,7 @@ def run_role(
                 "%s failed (state %s, rc %s)" % (name, res.state, res.rc),
                 tuple(attempts),
             )
-        attempts.append(Attempt(name, model, "fallback"))
+        attempts.append(Attempt(name, model, "fallback", res.job_id))
     last_name, last_model, _ = items[-1]
     return RoleResult(
         "FAILED",

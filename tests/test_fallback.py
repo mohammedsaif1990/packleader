@@ -8,6 +8,7 @@ import unittest
 
 from packleader import jobs
 from packleader.agents import fallback, template
+from tests.support import temp_dir
 
 
 FAKE_SCRIPT = """\
@@ -66,7 +67,7 @@ def _wait_done(root, job_id, timeout=60.0):
 
 class B3c2T1OutputTest(unittest.TestCase):
     def test_b3c2_t1_output(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3c2-t1-") as tmp:
+        with temp_dir(prefix="pl-test-b3c2-t1-") as tmp:
             script = _write_fake(tmp)
             root = os.path.join(tmp, "root")
             os.mkdir(root)
@@ -116,7 +117,7 @@ class B3c2T2ClassifyChainTest(unittest.TestCase):
 
 class B3c2T3FallbackDoneTest(unittest.TestCase):
     def test_b3c2_t3_fallback_done(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3c2-t3-") as tmp:
+        with temp_dir(prefix="pl-test-b3c2-t3-") as tmp:
             script = _write_fake(tmp)
             root = os.path.join(tmp, "root")
             os.mkdir(root)
@@ -138,10 +139,40 @@ class B3c2T3FallbackDoneTest(unittest.TestCase):
             self.assertTrue(res.detail.endswith("after fallback"))
             self.assertTrue(os.path.exists(os.path.join(workdir, "ran-b")))
 
+    def test_bl26_t3_attempt_job_ids(self):
+        with temp_dir(prefix="pl-test-b3c2-t3-") as tmp:
+            script = _write_fake(tmp)
+            root = os.path.join(tmp, "root")
+            os.mkdir(root)
+            workdir = os.path.join(tmp, "work")
+            os.mkdir(workdir)
+            data = {
+                "agents": {
+                    "a": _agent(script, "a", out="rate limit reached", rc="1"),
+                    "b": _agent(script, "b"),
+                },
+                "roles": {"implementer": {"agent": "a", "fallback": ["b"]}},
+            }
+            res = fallback.run_role(
+                root, data, "implementer", "rw", workdir=workdir, prompt="hi", poll_s=0.1
+            )
+            self.assertEqual([a.verdict for a in res.attempts], ["fallback", "done"])
+            ids = [a.job_id for a in res.attempts]
+            self.assertEqual(len(ids), 2)
+            for job_id in ids:
+                self.assertIsInstance(job_id, str)
+                self.assertTrue(job_id)
+                self.assertTrue(
+                    os.path.exists(
+                        os.path.join(root, ".packleader", "jobs", job_id + ".json")
+                    )
+                )
+            self.assertNotEqual(ids[0], ids[1])
+
 
 class B3c2T4StopFailedExhaustedTimeoutTest(unittest.TestCase):
     def test_b3c2_t4_stop_failed_exhausted_timeout(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3c2-t4-") as tmp:
+        with temp_dir(prefix="pl-test-b3c2-t4-") as tmp:
             script = _write_fake(tmp)
 
             def _run(agents, roles, **kwargs):
@@ -195,7 +226,7 @@ class B3c2T4StopFailedExhaustedTimeoutTest(unittest.TestCase):
 
 class B3c2T5UnknownAgentModelTest(unittest.TestCase):
     def test_b3c2_t5_unknown_agent_model(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3c2-t5-") as tmp:
+        with temp_dir(prefix="pl-test-b3c2-t5-") as tmp:
             script = _write_fake(tmp)
             root = os.path.join(tmp, "root")
             os.mkdir(root)

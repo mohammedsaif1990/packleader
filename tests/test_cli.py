@@ -5,7 +5,6 @@ import io
 import json
 import os
 import sys
-import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -14,6 +13,7 @@ from unittest import mock
 import packleader
 from packleader import cli
 from packleader import jobs
+from tests.support import temp_dir
 
 
 def _write_pack(root, text):
@@ -63,7 +63,7 @@ class PyprojectTest(unittest.TestCase):
 
 class ConfigCheckTest(unittest.TestCase):
     def test_t11_config_check(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-cli-") as tmp:
+        with temp_dir(prefix="pl-test-cli-") as tmp:
             _write_pack(tmp, MINIMAL_TOML)
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -72,7 +72,7 @@ class ConfigCheckTest(unittest.TestCase):
         self.assertEqual(
             out.getvalue(), "ok: product acme, 1 member(s), 1 host(s)\n"
         )
-        with tempfile.TemporaryDirectory(prefix="pl-test-cli-") as tmp:
+        with temp_dir(prefix="pl-test-cli-") as tmp:
             _write_pack(tmp, MINIMAL_TOML.replace("schema = 1", "schema = 2"))
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -84,7 +84,7 @@ class ConfigCheckTest(unittest.TestCase):
         extra = MINIMAL_TOML.replace(
             'base = "main"', 'base = "main"\ncolour = "red"'
         )
-        with tempfile.TemporaryDirectory(prefix="pl-test-cli-") as tmp:
+        with temp_dir(prefix="pl-test-cli-") as tmp:
             _write_pack(tmp, extra)
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -109,7 +109,7 @@ class NoCommandTest(unittest.TestCase):
 
 class MissingFileCliTest(unittest.TestCase):
     def test_t17_missing_file_cli(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-cli-") as tmp:
+        with temp_dir(prefix="pl-test-cli-") as tmp:
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = cli.main(["config", "check", "--root", tmp])
@@ -120,7 +120,7 @@ class MissingFileCliTest(unittest.TestCase):
 class InstallWarningTest(unittest.TestCase):
     def test_b1b_t13_config_check_pin_warning(self):
         text = MINIMAL_TOML.replace('version = "0.0.1"', 'version = "0.9.9"')
-        with tempfile.TemporaryDirectory(prefix="pl-test-cli-") as tmp:
+        with temp_dir(prefix="pl-test-cli-") as tmp:
             _write_pack(tmp, text)
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -153,7 +153,7 @@ class VersionMatchTest(unittest.TestCase):
 
 class JobCliTest(unittest.TestCase):
     def test_b2_t8_job_cli_roundtrip(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-cli-t8-") as tmp:
+        with temp_dir(prefix="pl-test-cli-t8-") as tmp:
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = cli.main(
@@ -226,7 +226,7 @@ class JobCliTest(unittest.TestCase):
 class B3aT12CliRootTest(unittest.TestCase):
     def test_b3a_t12_cli_root(self):
         text = MINIMAL_TOML + '\n[agents.muse]\nmodel = "m2"\n'
-        with tempfile.TemporaryDirectory(prefix="pl-test-cli-t12-") as tmp:
+        with temp_dir(prefix="pl-test-cli-t12-") as tmp:
             _write_pack(tmp, text)
             prev = os.getcwd()
             os.chdir(tmp)
@@ -284,7 +284,7 @@ class B3aAgentCliTest(unittest.TestCase):
             code = cli.main(["agent", "show", "opencode", "--form", "ro"])
         self.assertEqual(code, 2)
         self.assertIn("has no read-only form", err.getvalue())
-        with tempfile.TemporaryDirectory(prefix="pl-test-cli-t8a-") as tmp:
+        with temp_dir(prefix="pl-test-cli-t8a-") as tmp:
             _write_pack(
                 tmp, MINIMAL_TOML + '\n[agents.mine]\nrw = ["mine", "{prompt}"]\n'
             )

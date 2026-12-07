@@ -4,13 +4,13 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from packleader import jobs
+from tests.support import temp_dir
 
 
 def _wait_state(root, job_id, names, timeout=20.0):
@@ -43,7 +43,7 @@ def _write_json(root, job_id, started=None, argv=None):
 
 class StartStateTest(unittest.TestCase):
     def test_b2_t1_start_reaches_done(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-jobs-t1-") as tmp:
+        with temp_dir(prefix="pl-test-jobs-t1-") as tmp:
             job_id = jobs.start(
                 tmp, [sys.executable, "-c", "print('hi')"], tag="t1ok"
             )
@@ -95,7 +95,7 @@ class StartStateTest(unittest.TestCase):
 
 class StopStateTest(unittest.TestCase):
     def test_b2_t2_stop_and_handmade_states(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-jobs-t2-") as tmp:
+        with temp_dir(prefix="pl-test-jobs-t2-") as tmp:
             job_id = jobs.start(
                 tmp,
                 [sys.executable, "-c", "import time; time.sleep(60)"],
@@ -108,7 +108,7 @@ class StopStateTest(unittest.TestCase):
             self.assertEqual(current.name, "DIED")
             self.assertFalse(jobs.stop(tmp, job_id))
 
-        with tempfile.TemporaryDirectory(prefix="pl-test-jobs-t2m-") as tmp:
+        with temp_dir(prefix="pl-test-jobs-t2m-") as tmp:
             _write_json(tmp, "j-manual-now", started=time.time())
             current = jobs.state(tmp, "j-manual-now")
             self.assertEqual(current.name, "RUNNING")
@@ -144,7 +144,7 @@ class StopStateTest(unittest.TestCase):
 
 class GraceAndDetachTest(unittest.TestCase):
     def test_b2_t3_no_out_and_breakaway_retry(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-jobs-t3-") as tmp:
+        with temp_dir(prefix="pl-test-jobs-t3-") as tmp:
             real_popen = jobs.subprocess.Popen
 
             def _never_out(cmd, **kwargs):
@@ -166,7 +166,7 @@ class GraceAndDetachTest(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows detach flags")
     def test_b2_t3_windows_breakaway_retry(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-jobs-t3w-") as tmp:
+        with temp_dir(prefix="pl-test-jobs-t3w-") as tmp:
             real_popen = jobs.subprocess.Popen
             seen = []
             calls = {"n": 0}
@@ -194,7 +194,7 @@ class GraceAndDetachTest(unittest.TestCase):
 
 class B2T10CwdArgvTest(unittest.TestCase):
     def test_b2_t10_cwd_resolved_and_argv(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b2t10-") as tmp:
+        with temp_dir(prefix="pl-test-b2t10-") as tmp:
             root_resolved = str(Path(tmp).resolve())
             job_id = jobs.start(
                 tmp,
@@ -244,7 +244,7 @@ class B2T10CwdArgvTest(unittest.TestCase):
 
 class B2T11IdStopRecheckTest(unittest.TestCase):
     def test_b2_t11_id_race_stop_proof_recheck(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b2t11-") as tmp:
+        with temp_dir(prefix="pl-test-b2t11-") as tmp:
             with mock.patch.object(jobs, "_new_id", return_value="jb2t11fixed"):
                 first = jobs.start(
                     tmp, [sys.executable, "-c", "pass"], tag="b2t11"
@@ -261,7 +261,7 @@ class B2T11IdStopRecheckTest(unittest.TestCase):
             _wait_state(tmp, first, ("DONE", "DIED"))
             _wait_state(tmp, second, ("DONE", "DIED"))
 
-        with tempfile.TemporaryDirectory(prefix="pl-test-b2t11stop-") as tmp:
+        with temp_dir(prefix="pl-test-b2t11stop-") as tmp:
             _write_json(tmp, "j-hand", started=time.time())
             (Path(tmp) / ".packleader" / "jobs" / "j-hand.pid").write_text(
                 "999999\n", encoding="utf-8"
@@ -304,7 +304,7 @@ class B2T11IdStopRecheckTest(unittest.TestCase):
                     patcher.stop()
             self.assertIn("could not stop", str(raised.exception))
 
-        with tempfile.TemporaryDirectory(prefix="pl-test-b2t11real-") as tmp:
+        with temp_dir(prefix="pl-test-b2t11real-") as tmp:
             job_id = jobs.start(
                 tmp,
                 [sys.executable, "-c", "import time; time.sleep(60)"],
@@ -314,7 +314,7 @@ class B2T11IdStopRecheckTest(unittest.TestCase):
             self.assertEqual(current.name, "RUNNING")
             self.assertTrue(jobs.stop(tmp, job_id))
 
-        with tempfile.TemporaryDirectory(prefix="pl-test-b2t11re-") as tmp:
+        with temp_dir(prefix="pl-test-b2t11re-") as tmp:
             jobs_dir = _write_json(tmp, "j-re", started=time.time())
             (jobs_dir / "j-re.pid").write_text("12345\n", encoding="utf-8")
 
@@ -331,7 +331,7 @@ class B2T11IdStopRecheckTest(unittest.TestCase):
 
 class B3aEnvTest(unittest.TestCase):
     def test_b3a_t7_env_overlay(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-jobs-t7-") as tmp:
+        with temp_dir(prefix="pl-test-jobs-t7-") as tmp:
             job_id = jobs.start(
                 tmp,
                 [sys.executable, "-c", "import os; print(os.environ['PL_T7'])"],
@@ -359,7 +359,7 @@ class B3aEnvTest(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows env key casing")
     def test_b3a_t7_env_windows_path_key(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-jobs-t7w-") as tmp:
+        with temp_dir(prefix="pl-test-jobs-t7w-") as tmp:
             job_id = jobs.start(
                 tmp,
                 [sys.executable, "-c", "import os; print(os.environ['PATH'])"],

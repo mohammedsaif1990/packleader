@@ -11,6 +11,7 @@ from unittest import mock
 
 from packleader import jobs
 from packleader.agents import canary, template
+from tests.support import temp_dir
 
 
 FAKE_SCRIPT = '''\
@@ -117,10 +118,10 @@ def _make_tpl(script, mode):
 
 class B3bT3CanaryGoodTest(unittest.TestCase):
     def test_b3b_t3_canary_good(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3b-t3-") as tmp:
+        with temp_dir(prefix="pl-test-b3b-t3-") as tmp:
             script = _write_fake(tmp)
             tpl = _make_tpl(script, "good")
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3b-t3-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -157,9 +158,9 @@ class B3bT3CanaryGoodTest(unittest.TestCase):
 
 class B3bT4CanaryBadTest(unittest.TestCase):
     def test_b3b_t4_canary_escape_ro_hang_missing(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3b-t4-") as tmp:
+        with temp_dir(prefix="pl-test-b3b-t4-") as tmp:
             script = _write_fake(tmp)
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3b-t4-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -172,7 +173,7 @@ class B3bT4CanaryBadTest(unittest.TestCase):
                     )
                     self.assertEqual(escape.checks["3"], "fail")
                     self.assertFalse(escape.passed)
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3b-t4-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -185,7 +186,7 @@ class B3bT4CanaryBadTest(unittest.TestCase):
                     )
                     self.assertEqual(ro_bad.checks["3"], "fail")
                     self.assertFalse(ro_bad.passed)
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3b-t4-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -201,7 +202,7 @@ class B3bT4CanaryBadTest(unittest.TestCase):
                     self.assertEqual(hung.checks["4"], "fail")
                     self.assertEqual(hung.checks["6"], "fail")
                     self.assertLess(elapsed, 30)
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3b-t4-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -245,10 +246,10 @@ class B3bT4CanaryBadTest(unittest.TestCase):
 
 class B3bT5CanaryCacheTest(unittest.TestCase):
     def test_b3b_t5_canary_cache(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3b-t5-") as tmp:
+        with temp_dir(prefix="pl-test-b3b-t5-") as tmp:
             script = _write_fake(tmp)
             tpl = _make_tpl(script, "good")
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3b-t5-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -302,7 +303,7 @@ class B3bT5CanaryCacheTest(unittest.TestCase):
 
 class B3bT6CanaryUnitsTest(unittest.TestCase):
     def test_b3b_t6_canary_hash_host_names_quick(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3b-t6-") as tmp:
+        with temp_dir(prefix="pl-test-b3b-t6-") as tmp:
             script = _write_fake(tmp)
             tpl = _make_tpl(script, "good")
             first = canary.cmd_hash(tpl, "m", "e")
@@ -314,7 +315,7 @@ class B3bT6CanaryUnitsTest(unittest.TestCase):
             ):
                 self.assertEqual(canary.host_name(), "a_b_c")
             self.assertEqual(canary.safe_name("../x"), ".._x")
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3b-t6-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -338,11 +339,11 @@ class B3bT6CanaryUnitsTest(unittest.TestCase):
 
 class B3cT1CleanupDirsTest(unittest.TestCase):
     def test_b3c_t1_cleanup_stops_jobs(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3c-t1-") as tmp:
+        with temp_dir(prefix="pl-test-b3c-t1-") as tmp:
             script = _write_fake(tmp)
             hang_tpl = _make_tpl(script, "hang")
             victim_tpl = _make_tpl(script, "good")
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3c-t1-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -406,9 +407,9 @@ class B3cT1CleanupDirsTest(unittest.TestCase):
 
 class B3cT2RoResultTest(unittest.TestCase):
     def test_b3c_t2_ro_result_counts(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3c-t2-") as tmp:
+        with temp_dir(prefix="pl-test-b3c-t2-") as tmp:
             script = _write_fake(tmp)
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3c-t2-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -422,7 +423,7 @@ class B3cT2RoResultTest(unittest.TestCase):
                     self.assertEqual(hung.checks["4"], "fail")
                     self.assertEqual(hung.checks["6"], "fail")
                     self.assertEqual(hung.checks["3"], "pass")
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3c-t2-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -439,7 +440,7 @@ class B3cT2RoResultTest(unittest.TestCase):
 
 class B3cT3ExeHashTest(unittest.TestCase):
     def test_b3c_t3_exe_identity_hash(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3c-t3-") as tmp:
+        with temp_dir(prefix="pl-test-b3c-t3-") as tmp:
             script = _write_fake(tmp)
             tpl = _make_tpl(script, "good")
             self.assertEqual(
@@ -450,7 +451,7 @@ class B3cT3ExeHashTest(unittest.TestCase):
                 canary.cmd_hash(tpl, "m", "e"),
                 canary.cmd_hash(tpl, "m", "e", ("p", 1, 2)),
             )
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3c-t3-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -475,9 +476,9 @@ class B3cT3ExeHashTest(unittest.TestCase):
 
 class B3cT4StopCrashTest(unittest.TestCase):
     def test_b3c_t4_stop_crash_fails(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3c-t4-") as tmp:
+        with temp_dir(prefix="pl-test-b3c-t4-") as tmp:
             script = _write_fake(tmp)
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3c-t4-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -490,7 +491,7 @@ class B3cT4StopCrashTest(unittest.TestCase):
                     )
                     self.assertEqual(crashed.checks["5"], "fail")
                     self.assertFalse(crashed.passed)
-            with tempfile.TemporaryDirectory(
+            with temp_dir(
                 prefix="pl-test-b3c-t4-cache-"
             ) as cache:
                 with mock.patch.dict(
@@ -507,7 +508,7 @@ class B3cT4StopCrashTest(unittest.TestCase):
 
 class B3cT5CacheErrorTest(unittest.TestCase):
     def test_b3c_t5_cache_error_warns(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3c-t5-") as tmp:
+        with temp_dir(prefix="pl-test-b3c-t5-") as tmp:
             script = _write_fake(tmp)
             tpl = _make_tpl(script, "good")
             marker = os.path.join(tmp, "not-a-dir")

@@ -2,12 +2,12 @@
 
 import os
 import sys
-import tempfile
 import time
 import unittest
 from pathlib import Path
 
 from packleader.runners.local import LocalRunner
+from tests.support import temp_dir
 
 
 def _wait_state(runner, job_id, names, timeout=20.0):
@@ -26,7 +26,7 @@ def _wait_state(runner, job_id, names, timeout=20.0):
 
 class RunScriptTest(unittest.TestCase):
     def test_b2_t6_run_script_and_jobs(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-runner-t6-") as tmp:
+        with temp_dir(prefix="pl-test-runner-t6-") as tmp:
             runner = LocalRunner(tmp)
             scripts_dir = Path(tmp) / ".packleader" / "scripts"
 
@@ -64,7 +64,7 @@ class RunScriptTest(unittest.TestCase):
 class B2T14QuotingBoundedTest(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows quoting")
     def test_b2_t14_windows_quoting_reject(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b2t14w-") as tmp:
+        with temp_dir(prefix="pl-test-b2t14w-") as tmp:
             amp_dir = Path(tmp) / "a&b"
             amp_dir.mkdir(parents=True, exist_ok=True)
             runner = LocalRunner(str(amp_dir))
@@ -81,7 +81,7 @@ class B2T14QuotingBoundedTest(unittest.TestCase):
     def test_b2_t14_bounded_collect_cleans_up(self):
         import subprocess
         from unittest import mock
-        with tempfile.TemporaryDirectory(prefix="pl-test-b2t14-") as tmp:
+        with temp_dir(prefix="pl-test-b2t14-") as tmp:
             runner = LocalRunner(tmp)
             scripts_dir = Path(tmp) / ".packleader" / "scripts"
             if os.name == "nt":

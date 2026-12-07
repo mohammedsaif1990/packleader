@@ -1,13 +1,13 @@
 """Watch events (B2 item A2, tests T4-T5)."""
 
 import json
-import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from packleader import jobs
+from tests.support import temp_dir
 
 
 def _mk_job(tmp, job_id="j-watch-1", out=b""):
@@ -29,7 +29,7 @@ def _mk_job(tmp, job_id="j-watch-1", out=b""):
 
 class WatchBranchesTest(unittest.TestCase):
     def test_b2_t4_watch_branches(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-watch-t4-") as tmp:
+        with temp_dir(prefix="pl-test-watch-t4-") as tmp:
             job_id = _mk_job(tmp, out=b"Error: usage limit reached\n")
             sleeps = []
             with mock.patch.object(
@@ -136,7 +136,7 @@ class WatchBranchesTest(unittest.TestCase):
 
 class WatchSilentTest(unittest.TestCase):
     def test_b2_t5_silent_and_activity(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-watch-t5-") as tmp:
+        with temp_dir(prefix="pl-test-watch-t5-") as tmp:
             job_id = _mk_job(tmp, out=b"")
             sleeps = []
             with mock.patch.object(
@@ -198,7 +198,7 @@ class WatchSilentTest(unittest.TestCase):
 class B2T12WatchFixesTest(unittest.TestCase):
     def test_b2_t12_rc_stale_pattern(self):
         import os
-        with tempfile.TemporaryDirectory(prefix="pl-test-b2t12-") as tmp:
+        with temp_dir(prefix="pl-test-b2t12-") as tmp:
             job_id = _mk_job(tmp, "j-b2t12-rc3", out=b"ok\n")
             with mock.patch.object(
                 jobs, "state",

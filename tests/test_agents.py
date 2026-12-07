@@ -1,11 +1,11 @@
 """Agent templates, shipped agents and run_agent (B3a, tests T1-T4, T6)."""
 
 import os
-import tempfile
 import unittest
 from unittest import mock
 
 from packleader.agents import shipped, template
+from tests.support import temp_dir
 
 
 def _basic_tpl(**overrides):
@@ -58,7 +58,7 @@ class B3aT1RenderTest(unittest.TestCase):
             literal, "rw", workdir="/w", prompt="go", resolve_exe=False
         )
         self.assertEqual(argv, ["x", "--setting-sources", "", "go"])
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3a-t1-") as work:
+        with temp_dir(prefix="pl-test-b3a-t1-") as work:
             task = os.path.join(work, ".packleader", "run", "t.md")
             task_tpl = _basic_tpl(rw=("x", "{task_rel}", "{prompt}"))
             argv = template.render(
@@ -70,7 +70,7 @@ class B3aT1RenderTest(unittest.TestCase):
                 resolve_exe=False,
             )
             self.assertEqual(argv, ["x", ".packleader/run/t.md", "go"])
-            with tempfile.TemporaryDirectory(prefix="pl-test-b3a-t1o-") as other:
+            with temp_dir(prefix="pl-test-b3a-t1o-") as other:
                 outside = os.path.join(other, "t.md")
                 with self.assertRaises(template.AgentError) as raised:
                     template.render(
@@ -181,7 +181,7 @@ class B3aT4RunAgentTest(unittest.TestCase):
 
 class B3aT9RenderTest(unittest.TestCase):
     def test_b3a_t9_single_pass_workdir_and_cmd_refusal(self):
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3a-t9-") as work:
+        with temp_dir(prefix="pl-test-b3a-t9-") as work:
             task = os.path.join(work, "t.md")
             tpl = _basic_tpl(rw=("x", "{prompt}"))
             argv = template.render(
@@ -305,7 +305,7 @@ class B3bT1ExeOnJobPathTest(unittest.TestCase):
                     "root", tpl2, "rw", workdir="/w", prompt="go"
                 )
         self.assertEqual(which.call_args, (("x",), {"path": "/p"}))
-        with tempfile.TemporaryDirectory(prefix="pl-test-b3b-t1-") as tmp:
+        with temp_dir(prefix="pl-test-b3b-t1-") as tmp:
             tpl3 = _basic_tpl(rw=("./bin/x", "{prompt}"))
             with mock.patch.object(
                 template.shutil, "which", return_value="<which>"
