@@ -107,7 +107,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="rerun even when cached"
     )
     agent_canary.add_argument(
-        "--timeout", type=int, default=600, help="timeout in seconds"
+        "--timeout",
+        type=int,
+        default=None,
+        help="seconds per run; default: the agent's timeout_s",
     )
     return parser
 
@@ -260,7 +263,7 @@ def main(argv=None) -> int:
             print(json.dumps(argv))
             return 0
         if args.agent_command == "canary":
-            if args.timeout <= 0:
+            if args.timeout is not None and args.timeout <= 0:
                 print(
                     "packleader: error: timeout must be positive",
                     file=sys.stderr,
@@ -271,7 +274,7 @@ def main(argv=None) -> int:
                 result = canary.run_canary(
                     found, timeout_s=args.timeout, force=args.force
                 )
-            except template.AgentError as exc:
+            except (template.AgentError, jobs.JobError, OSError) as exc:
                 print("packleader: error: %s" % exc, file=sys.stderr)
                 return 2
             labels = {
@@ -284,6 +287,12 @@ def main(argv=None) -> int:
             }
             for num in ("1", "2", "3", "4", "5", "6"):
                 print("%s %s %s" % (num, labels[num], result.checks[num]))
+            if result.cache_error:
+                print(
+                    "packleader: warning: canary result not cached: %s"
+                    % result.cache_error,
+                    file=sys.stderr,
+                )
             suffix = " (cached)" if result.cached else ""
             print(
                 "canary %s %s%s"

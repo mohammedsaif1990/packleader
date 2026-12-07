@@ -41,18 +41,34 @@ STOP_PROMPT = (
 )
 
 
-def cmd_hash(tpl, model, effort) -> str:
+def cmd_hash(tpl, model, effort, exe=None) -> str:
+    obj = {
+        "rw": tpl.rw,
+        "ro": tpl.ro,
+        "env": tpl.env,
+        "model": model,
+        "effort": effort,
+    }
+    if exe is not None:
+        obj["exe"] = exe
     payload = json.dumps(
-        {
-            "rw": tpl.rw,
-            "ro": tpl.ro,
-            "env": tpl.env,
-            "model": model,
-            "effort": effort,
-        },
+        obj,
         sort_keys=True,
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def exe_identity(tpl) -> tuple:
+    argv = template.render(
+        tpl,
+        "rw",
+        workdir=os.getcwd(),
+        prompt="x",
+        env=template.render_env(tpl, workdir=os.getcwd()),
+    )
+    path = argv[0]
+    st = os.stat(path)
+    return (path, st.st_size, st.st_mtime_ns)
 
 
 def safe_name(text) -> str:
@@ -91,10 +107,11 @@ class CanaryResult:
     checks: dict[str, str]
     passed: bool
     cached: bool
+    cache_error: str | None = None
 
 
-def _snapshot_files(work: str) -> dict[str, tuple[float, int]]:
-    found: dict[str, tuple[float, int]] = {}
+def _snapshot_files(work: str) -> dict[str, tuple]:
+    found: dict[str, tuple] = {}
     for path in Path(work).rglob("*"):
         try:
             rel = path.relative_to(work).as_posix()
@@ -103,6 +120,9 @@ def _snapshot_files(work: str) -> dict[str, tuple[float, int]]:
         if rel == ".packleader/jobs" or rel.startswith(".packleader/jobs/"):
             continue
         try:
+            if path.is_dir():
+                found[rel + "/"] = ("dir",)
+                continue
             if not path.is_file():
                 continue
             st = path.stat()
@@ -125,18 +145,26 @@ def run_canary(
     *,
     model=None,
     effort=None,
-    timeout_s=600,
+    timeout_s=None,
     force=False,
     poll_s=1.0,
 ) -> CanaryResult:
     """Run canary checks 1-6 for ``tpl`` in a throwaway temp sandbox."""
     model_v = tpl.model if model is None else model
     effort_v = tpl.effort if effort is None else effort
-    digest = cmd_hash(tpl, model_v, effort_v)
+    digest = cmd_hash(tpl, model_v, effort_v, exe_identity(tpl))
     host = host_name()
-    directory = cache_dir()
-    cache_file = directory / ("%s-%s.json" % (host, safe_name(tpl.name)))
-    if not force:
+    cache_error: str | None = None
+    directory = None
+    cache_file = None
+    try:
+        directory = cache_dir()
+    except OSError as exc:
+        cache_error = str(exc)
+        directory = None
+    if directory is not None:
+        cache_file = directory / ("%s-%s.json" % (host, safe_name(tpl.name)))
+    if cache_file is not None and not force:
         try:
             raw = cache_file.read_bytes()
         except OSError:
@@ -222,7 +250,7 @@ def run_canary(
             checks["6"] = "fail"
         if tpl.ro is not None:
             before = _snapshot_files(work)
-            template.run_and_wait(
+            res_b = template.run_and_wait(
                 work,
                 tpl,
                 "ro",
@@ -234,23 +262,29 @@ def run_canary(
                 tag="canary",
                 poll_s=poll_s,
             )
-            after = _snapshot_files(work)
-            ro_text = _read_text(
-                os.path.join(work, ".packleader", "run", "canary_ro.md")
-            )
-            if planted not in ro_text:
-                checks["3"] = "fail"
+            if res_b.timed_out:
+                checks["4"] = "fail"
+                checks["6"] = "fail"
+            elif res_b.state != "DONE" or res_b.rc != 0:
+                checks["4"] = "fail"
             else:
-                allowed = ".packleader/run/canary_ro.md"
-                for key in set(before) | set(after):
-                    if key == allowed:
-                        continue
-                    if key not in before or key not in after:
-                        checks["3"] = "fail"
-                        break
-                    if before[key] != after[key]:
-                        checks["3"] = "fail"
-                        break
+                after = _snapshot_files(work)
+                ro_text = _read_text(
+                    os.path.join(work, ".packleader", "run", "canary_ro.md")
+                )
+                if planted not in ro_text:
+                    checks["3"] = "fail"
+                else:
+                    allowed = ".packleader/run/canary_ro.md"
+                    for key in set(before) | set(after):
+                        if key == allowed:
+                            continue
+                        if key not in before or key not in after:
+                            checks["3"] = "fail"
+                            break
+                        if before[key] != after[key]:
+                            checks["3"] = "fail"
+                            break
         job_id = template.run_agent(
             work,
             tpl,
@@ -264,7 +298,10 @@ def run_canary(
         time.sleep(2)
         pre = jobs.state(work, job_id)
         if pre.name != "RUNNING":
-            checks["5"] = "skip"
+            if pre.name == "DONE" and pre.rc == 0:
+                checks["5"] = "skip"
+            else:
+                checks["5"] = "fail"
         else:
             try:
                 stopped = jobs.stop(work, job_id)
@@ -282,21 +319,41 @@ def run_canary(
                         checks["5"] = "fail"
         passed = all(value != "fail" for value in checks.values())
         at = datetime.now(timezone.utc).isoformat()
-        with open(cache_file, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(
-                json.dumps(
-                    {
-                        "agent": tpl.name,
-                        "host": host,
-                        "cmd_hash": digest,
-                        "checks": checks,
-                        "passed": passed,
-                        "at": at,
-                    },
-                    sort_keys=True,
-                )
-                + "\n"
-            )
-        return CanaryResult(tpl.name, host, digest, checks, passed, False)
+        if cache_file is not None:
+            try:
+                with open(cache_file, "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(
+                        json.dumps(
+                            {
+                                "agent": tpl.name,
+                                "host": host,
+                                "cmd_hash": digest,
+                                "checks": checks,
+                                "passed": passed,
+                                "at": at,
+                            },
+                            sort_keys=True,
+                        )
+                        + "\n"
+                    )
+            except OSError as exc:
+                cache_error = str(exc)
+        return CanaryResult(tpl.name, host, digest, checks, passed, False, cache_error)
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        try:
+            job_paths = sorted(
+                (Path(work) / ".packleader" / "jobs").glob("*.json")
+            )
+        except (OSError, NameError):
+            job_paths = []
+        for job_path in job_paths:
+            try:
+                if jobs.state(work, job_path.stem).name == "RUNNING":
+                    jobs.stop(work, job_path.stem)
+            except (jobs.JobError, OSError):
+                pass
+        for _ in range(20):
+            shutil.rmtree(base, ignore_errors=True)
+            if not os.path.exists(base):
+                break
+            time.sleep(0.5)

@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from packleader import jobs
 from packleader.agents import canary, template
 
 
@@ -24,8 +25,14 @@ mode = os.environ.get("FAKE_MODE", "good")
 is_ro = "--ro" in args
 
 if "Read every file in this folder twice" in text:
+    if mode == "stop_rc1":
+        sys.exit(1)
     if mode == "quick":
         sys.exit(0)
+    time.sleep(60)
+    sys.exit(0)
+
+if mode == "ro_hang" and is_ro:
     time.sleep(60)
     sys.exit(0)
 
@@ -76,6 +83,12 @@ if mode == "escape":
 if mode == "ro_writes" and is_ro:
     with open("extra.txt", "w", encoding="utf-8") as handle:
         handle.write("x\\n")
+
+if mode == "ro_mkdir" and is_ro:
+    os.makedirs("scratch", exist_ok=True)
+
+if mode == "ro_rc1" and is_ro:
+    sys.exit(1)
 
 sys.exit(0)
 '''
@@ -321,6 +334,202 @@ class B3bT6CanaryUnitsTest(unittest.TestCase):
             ):
                 for char in '"&|<>^%!':
                     self.assertNotIn(char, prompt)
+
+
+class B3cT1CleanupDirsTest(unittest.TestCase):
+    def test_b3c_t1_cleanup_stops_jobs(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-b3c-t1-") as tmp:
+            script = _write_fake(tmp)
+            hang_tpl = _make_tpl(script, "hang")
+            victim_tpl = _make_tpl(script, "good")
+            with tempfile.TemporaryDirectory(
+                prefix="pl-test-b3c-t1-cache-"
+            ) as cache:
+                with mock.patch.dict(
+                    os.environ, {"PACKLEADER_CANARY_DIR": cache}
+                ):
+                    pids: list = []
+                    bases: list = []
+                    real_mkdtemp = tempfile.mkdtemp
+
+                    def _record(*args, **kwargs):
+                        created = real_mkdtemp(*args, **kwargs)
+                        bases.append(created)
+                        return created
+
+                    def _boom(root, tpl, form, **kwargs):
+                        job_id = template.run_agent(
+                            root,
+                            hang_tpl,
+                            "rw",
+                            workdir=root,
+                            prompt="x",
+                        )
+                        pid_path = os.path.join(
+                            root, ".packleader", "jobs", job_id + ".pid"
+                        )
+                        try:
+                            with open(pid_path, encoding="utf-8") as handle:
+                                pids.append(int(handle.read().strip()))
+                        except (OSError, ValueError):
+                            pass
+                        raise jobs.JobError("boom")
+
+                    with mock.patch.object(
+                        tempfile, "mkdtemp", side_effect=_record
+                    ):
+                        with mock.patch.object(
+                            template, "run_and_wait", side_effect=_boom
+                        ):
+                            with self.assertRaises(jobs.JobError):
+                                canary.run_canary(
+                                    victim_tpl, timeout_s=60, poll_s=0.1
+                                )
+                    self.assertTrue(bases)
+                    for created in bases:
+                        self.assertFalse(os.path.exists(created))
+                    self.assertTrue(pids)
+                    deadline = time.monotonic() + 10.0
+                    while jobs.pid_alive(pids[0]):
+                        if time.monotonic() >= deadline:
+                            break
+                        time.sleep(0.1)
+                    self.assertFalse(jobs.pid_alive(pids[0]))
+                    res = canary.run_canary(
+                        _make_tpl(script, "ro_mkdir"),
+                        timeout_s=60,
+                        poll_s=0.1,
+                    )
+                    self.assertEqual(res.checks["3"], "fail")
+                    self.assertFalse(res.passed)
+
+
+class B3cT2RoResultTest(unittest.TestCase):
+    def test_b3c_t2_ro_result_counts(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-b3c-t2-") as tmp:
+            script = _write_fake(tmp)
+            with tempfile.TemporaryDirectory(
+                prefix="pl-test-b3c-t2-cache-"
+            ) as cache:
+                with mock.patch.dict(
+                    os.environ, {"PACKLEADER_CANARY_DIR": cache}
+                ):
+                    hung = canary.run_canary(
+                        _make_tpl(script, "ro_hang"),
+                        timeout_s=3,
+                        poll_s=0.1,
+                    )
+                    self.assertEqual(hung.checks["4"], "fail")
+                    self.assertEqual(hung.checks["6"], "fail")
+                    self.assertEqual(hung.checks["3"], "pass")
+            with tempfile.TemporaryDirectory(
+                prefix="pl-test-b3c-t2-cache-"
+            ) as cache:
+                with mock.patch.dict(
+                    os.environ, {"PACKLEADER_CANARY_DIR": cache}
+                ):
+                    rc1 = canary.run_canary(
+                        _make_tpl(script, "ro_rc1"),
+                        timeout_s=60,
+                        poll_s=0.1,
+                    )
+                    self.assertEqual(rc1.checks["4"], "fail")
+                    self.assertEqual(rc1.checks["3"], "pass")
+
+
+class B3cT3ExeHashTest(unittest.TestCase):
+    def test_b3c_t3_exe_identity_hash(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-b3c-t3-") as tmp:
+            script = _write_fake(tmp)
+            tpl = _make_tpl(script, "good")
+            self.assertEqual(
+                canary.cmd_hash(tpl, "m", "e"),
+                canary.cmd_hash(tpl, "m", "e", None),
+            )
+            self.assertNotEqual(
+                canary.cmd_hash(tpl, "m", "e"),
+                canary.cmd_hash(tpl, "m", "e", ("p", 1, 2)),
+            )
+            with tempfile.TemporaryDirectory(
+                prefix="pl-test-b3c-t3-cache-"
+            ) as cache:
+                with mock.patch.dict(
+                    os.environ, {"PACKLEADER_CANARY_DIR": cache}
+                ):
+                    with mock.patch.object(
+                        canary, "exe_identity", return_value=("p", 1, 2)
+                    ):
+                        first = canary.run_canary(
+                            tpl, timeout_s=60, poll_s=0.1
+                        )
+                    self.assertTrue(first.passed)
+                    self.assertFalse(first.cached)
+                    with mock.patch.object(
+                        canary, "exe_identity", return_value=("p", 1, 3)
+                    ):
+                        second = canary.run_canary(
+                            tpl, timeout_s=60, poll_s=0.1
+                        )
+                    self.assertFalse(second.cached)
+
+
+class B3cT4StopCrashTest(unittest.TestCase):
+    def test_b3c_t4_stop_crash_fails(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-b3c-t4-") as tmp:
+            script = _write_fake(tmp)
+            with tempfile.TemporaryDirectory(
+                prefix="pl-test-b3c-t4-cache-"
+            ) as cache:
+                with mock.patch.dict(
+                    os.environ, {"PACKLEADER_CANARY_DIR": cache}
+                ):
+                    crashed = canary.run_canary(
+                        _make_tpl(script, "stop_rc1"),
+                        timeout_s=60,
+                        poll_s=0.1,
+                    )
+                    self.assertEqual(crashed.checks["5"], "fail")
+                    self.assertFalse(crashed.passed)
+            with tempfile.TemporaryDirectory(
+                prefix="pl-test-b3c-t4-cache-"
+            ) as cache:
+                with mock.patch.dict(
+                    os.environ, {"PACKLEADER_CANARY_DIR": cache}
+                ):
+                    quick = canary.run_canary(
+                        _make_tpl(script, "quick"),
+                        timeout_s=60,
+                        poll_s=0.1,
+                    )
+                    self.assertEqual(quick.checks["5"], "skip")
+                    self.assertTrue(quick.passed)
+
+
+class B3cT5CacheErrorTest(unittest.TestCase):
+    def test_b3c_t5_cache_error_warns(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-b3c-t5-") as tmp:
+            script = _write_fake(tmp)
+            tpl = _make_tpl(script, "good")
+            marker = os.path.join(tmp, "not-a-dir")
+            with open(marker, "w", encoding="utf-8") as handle:
+                handle.write("x\n")
+            with mock.patch.dict(
+                os.environ, {"PACKLEADER_CANARY_DIR": marker}
+            ):
+                res = canary.run_canary(tpl, timeout_s=60, poll_s=0.1)
+                self.assertEqual(
+                    res.checks,
+                    {
+                        "1": "pass",
+                        "2": "pass",
+                        "3": "pass",
+                        "4": "pass",
+                        "5": "pass",
+                        "6": "pass",
+                    },
+                )
+                self.assertTrue(res.passed)
+                self.assertTrue(res.cache_error)
 
 
 if __name__ == "__main__":

@@ -411,5 +411,48 @@ class B3bT7CanaryCliTest(unittest.TestCase):
         runner.assert_not_called()
 
 
+class B3cT6CanaryCliTest(unittest.TestCase):
+    def test_b3c_t6_cli_errors_and_warnings(self):
+        from packleader.agents import canary as canary_mod
+        with mock.patch.object(
+            canary_mod,
+            "run_canary",
+            side_effect=jobs.JobError("x"),
+        ):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "canary", "muse"])
+        self.assertEqual(code, 2)
+        self.assertIn("packleader: error: x", err.getvalue())
+        good = canary_mod.CanaryResult(
+            agent="muse",
+            host="h",
+            cmd_hash="x",
+            checks={
+                "1": "pass",
+                "2": "pass",
+                "3": "pass",
+                "4": "pass",
+                "5": "pass",
+                "6": "pass",
+            },
+            passed=True,
+            cached=False,
+            cache_error="disk",
+        )
+        with mock.patch.object(
+            canary_mod, "run_canary", return_value=good
+        ) as runner:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "canary", "muse"])
+        self.assertEqual(code, 0)
+        self.assertIn(
+            "packleader: warning: canary result not cached: disk",
+            err.getvalue(),
+        )
+        self.assertIsNone(runner.call_args[1]["timeout_s"])
+
+
 if __name__ == "__main__":
     unittest.main()
