@@ -208,6 +208,8 @@ def _check_prompt_path(value):
     text = str(value) if value is not None else ""
     if not text:
         raise AgentError("prompt paths must be relative to the worktree")
+    if text[0] in "/\\":
+        raise AgentError("prompt paths must be relative to the worktree")
     if os.path.isabs(text) or _DRIVE_RE.match(text):
         raise AgentError("prompt paths must be relative to the worktree")
     if ".." in re.split(r"[\\/]", text):

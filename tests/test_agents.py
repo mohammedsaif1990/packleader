@@ -130,6 +130,26 @@ class B3aT2PromptsTest(unittest.TestCase):
         self.assertEqual(argv, ["x", "say {x} now"])
 
 
+class BL29T1RootedPathsTest(unittest.TestCase):
+    def test_bl29_t1_rooted_paths(self):
+        with mock.patch.object(
+            template.os.path, "isabs", return_value=False
+        ):
+            for p in ("/x.md", r"\x.md", r"\\server\share\x.md"):
+                with self.assertRaises(template.AgentError) as raised:
+                    template.implementer_prompt(p, "r.md")
+                self.assertIn(
+                    "relative to the worktree", str(raised.exception)
+                )
+            self.assertEqual(
+                template.implementer_prompt("run/b.md", "r.md"),
+                template.IMPLEMENTER_PROMPT.format(
+                    brief_rel="run/b.md",
+                    report_rel="r.md",
+                ),
+            )
+
+
 class B3aT3ShippedTest(unittest.TestCase):
     def test_b3a_t3_shipped_agents(self):
         self.assertEqual(shipped.SHIPPED["claude"].status, "stable")
