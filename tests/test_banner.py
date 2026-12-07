@@ -32,9 +32,9 @@ class BannerRenderTest(unittest.TestCase):
             self.assertTrue(row.strip())
             self.assertTrue(set(row) <= set("# "))
         self.assertEqual(lines[5], "")
-        self.assertIn("v0.0.4  plan. judge. build. prove.", lines[6])
+        self.assertIn("v0.0.5  plan. judge. build. prove.", lines[6])
         self.assertTrue(lines[0].startswith("  #### "))
-        self.assertIn("v0.0.4  plan. judge. build. prove.", text)
+        self.assertIn("v0.0.5  plan. judge. build. prove.", text)
         self.assertNotIn("\033", text)
 
 
