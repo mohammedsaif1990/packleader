@@ -1,0 +1,32 @@
+{
+  "name": "packleader",
+  "version": "0.0.3",
+  "description": "Packleader: a delivery pipeline for Claude Code",
+  "bin": {
+    "pl": "bin/packleader.js",
+    "packleader": "bin/packleader.js"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/mohammedsaif1990/packleader",
+  "bugs": {
+    "url": "https://github.com/mohammedsaif1990/packleader/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mohammedsaif1990/packleader.git",
+    "directory": "npm"
+  },
+  "keywords": [
+    "claude-code",
+    "pipeline",
+    "cli"
+  ]
+}

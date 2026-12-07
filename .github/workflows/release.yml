@@ -51,8 +51,33 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
-  github-release:
+  npm:
     needs: publish
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - working-directory: npm
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match npm version v$version"
+            exit 1
+          fi
+          if npm view "packleader@$version" version >/dev/null 2>&1; then
+            echo "packleader@$version is already on npm"
+          else
+            npm publish --access public
+          fi
+  github-release:
+    needs: npm
     runs-on: ubuntu-latest
     permissions:
       contents: write
