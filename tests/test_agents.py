@@ -387,5 +387,36 @@ class B3bT2RunAndWaitTest(unittest.TestCase):
         started.assert_not_called()
 
 
+class BL27T5StopFailureTest(unittest.TestCase):
+    def test_bl27_t5_stop_failure_returns_running(self):
+        tpl = _basic_tpl()
+        running = template.jobs.JobState("RUNNING", None, "")
+        times = iter([0, 5, 15, 16])
+        with mock.patch.object(
+            template, "run_agent", return_value="j1"
+        ):
+            with mock.patch.object(
+                template.jobs, "state", return_value=running
+            ):
+                with mock.patch.object(
+                    template.jobs,
+                    "stop",
+                    side_effect=template.jobs.JobError("could not stop"),
+                ):
+                    res = template.run_and_wait(
+                        "root",
+                        tpl,
+                        "rw",
+                        workdir="/w",
+                        prompt="go",
+                        timeout_s=10,
+                        clock=lambda: next(times),
+                        sleep=lambda s: None,
+                    )
+        self.assertTrue(res.timed_out)
+        self.assertEqual(res.state, "RUNNING")
+        self.assertIsNone(res.rc)
+
+
 if __name__ == "__main__":
     unittest.main()

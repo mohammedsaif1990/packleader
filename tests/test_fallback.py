@@ -5,9 +5,11 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from packleader import jobs
 from packleader.agents import fallback, template
+from packleader.agents.shipped import DEFAULT_FALLBACK_PATTERNS
 from tests.support import temp_dir
 
 
@@ -94,7 +96,7 @@ class B3c2T2ClassifyChainTest(unittest.TestCase):
         self.assertIsNone(fallback.classify("ok", ("429",)))
         self.assertEqual(
             fallback.classify("rate limit, please login later", ("rate limit",)),
-            "stop",
+            "fallback",
         )
         self.assertIsNone(fallback.classify("x", ("",)))
         data = {
@@ -258,6 +260,209 @@ class B3c2T5UnknownAgentModelTest(unittest.TestCase):
             self.assertEqual(res.outcome, "DONE")
             with open(os.path.join(workdir2, "ran-a"), encoding="utf-8") as handle:
                 self.assertIn("m9", handle.read())
+
+
+class BL27T1ClassifyWindowTest(unittest.TestCase):
+    def test_bl27_t1_window_and_patterns(self):
+        self.assertEqual(
+            fallback.classify(
+                "fatal: not a git repository\n"
+                "fixing the login handler\n"
+                "Error: usage limit reached",
+                DEFAULT_FALLBACK_PATTERNS,
+            ),
+            "fallback",
+        )
+        pats = ("429",)
+        self.assertIsNone(
+            fallback.classify('File "app", line 429, in run', pats)
+        )
+        self.assertIsNone(
+            fallback.classify("main" + chr(58) + "429: error", pats)
+        )
+        self.assertIsNone(fallback.classify("used 14290 tokens", pats))
+        self.assertEqual(
+            fallback.classify("HTTP 429 Too Many", pats), "fallback"
+        )
+        self.assertEqual(fallback.classify("status 429", pats), "fallback")
+        head_stop = "\n".join(["Unauthorized"] + ["ok"] * 41 + ["rate limit"])
+        self.assertEqual(
+            fallback.classify(head_stop, ("rate limit",)), "fallback"
+        )
+        tail_ok = "\n".join(["rate limit"] + ["ok"] * 41)
+        self.assertIsNone(fallback.classify(tail_ok, ("rate limit",)))
+
+
+class BL27T2ExitZeroTest(unittest.TestCase):
+    def test_bl27_t2_exit_zero_checked(self):
+        with temp_dir(prefix="pl-test-bl27-t2-") as tmp:
+            script = _write_fake(tmp)
+            root = os.path.join(tmp, "root")
+            os.mkdir(root)
+            workdir = os.path.join(tmp, "work")
+            os.mkdir(workdir)
+            data = {
+                "agents": {
+                    "a": _agent(
+                        script,
+                        "a",
+                        out="working\nError: usage limit reached",
+                        rc="0",
+                    ),
+                    "b": _agent(script, "b"),
+                },
+                "roles": {"implementer": {"agent": "a", "fallback": ["b"]}},
+            }
+            res = fallback.run_role(
+                root, data, "implementer", "rw", workdir=workdir, prompt="hi", poll_s=0.1
+            )
+            self.assertEqual(res.outcome, "DONE")
+            self.assertEqual([a.verdict for a in res.attempts], ["fallback", "done"])
+            self.assertTrue(os.path.exists(os.path.join(workdir, "ran-b")))
+            root2 = os.path.join(tmp, "root2")
+            os.mkdir(root2)
+            workdir2 = os.path.join(tmp, "work2")
+            os.mkdir(workdir2)
+            out2 = "hit a rate limit earlier\n" + "\n".join(["step"] * 8)
+            data2 = {
+                "agents": {
+                    "a": _agent(script, "a", out=out2, rc="0"),
+                    "b": _agent(script, "b"),
+                },
+                "roles": {"implementer": {"agent": "a", "fallback": ["b"]}},
+            }
+            res2 = fallback.run_role(
+                root2,
+                data2,
+                "implementer",
+                "rw",
+                workdir=workdir2,
+                prompt="hi",
+                poll_s=0.1,
+            )
+            self.assertEqual(res2.outcome, "DONE")
+            self.assertEqual([a.verdict for a in res2.attempts], ["done"])
+            self.assertFalse(os.path.exists(os.path.join(workdir2, "ran-b")))
+
+
+class BL27T3ResolveUpFrontTest(unittest.TestCase):
+    def test_bl27_t3_resolve_up_front(self):
+        with temp_dir(prefix="pl-test-bl27-t3-") as tmp:
+            script = _write_fake(tmp)
+            for fb in (["nosuch"], [":m"]):
+                root = tempfile.mkdtemp(prefix="pl-test-bl27-t3-root-", dir=tmp)
+                workdir = tempfile.mkdtemp(prefix="pl-test-bl27-t3-work-", dir=tmp)
+                data = {
+                    "agents": {"a": _agent(script, "a", out="429", rc="1")},
+                    "roles": {"implementer": {"agent": "a", "fallback": fb}},
+                }
+                with self.assertRaises(template.AgentError):
+                    fallback.run_role(
+                        root,
+                        data,
+                        "implementer",
+                        "rw",
+                        workdir=workdir,
+                        prompt="hi",
+                        poll_s=0.1,
+                    )
+                self.assertFalse(os.path.exists(os.path.join(workdir, "ran-a")))
+                jobs_dir = os.path.join(root, ".packleader", "jobs")
+                if os.path.isdir(jobs_dir):
+                    leftovers = [
+                        name
+                        for name in os.listdir(jobs_dir)
+                        if name.endswith(".json")
+                    ]
+                    self.assertEqual(leftovers, [])
+
+
+class BL27T4ErrorsKeptTest(unittest.TestCase):
+    def test_bl27_t4_errors_kept(self):
+        with temp_dir(prefix="pl-test-bl27-t4-") as tmp:
+            script = _write_fake(tmp)
+            root = tempfile.mkdtemp(prefix="pl-test-bl27-t4-root-", dir=tmp)
+            workdir = tempfile.mkdtemp(prefix="pl-test-bl27-t4-work-", dir=tmp)
+            data = {
+                "agents": {
+                    "a": _agent(script, "a", out="429", rc="1"),
+                    "b": _agent(script, "b"),
+                },
+                "roles": {"implementer": {"agent": "a", "fallback": ["b"]}},
+            }
+            real = template.run_and_wait
+            calls = {"n": 0}
+
+            def _se(*args, **kwargs):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return real(*args, **kwargs)
+                raise jobs.JobError("cannot start")
+
+            with mock.patch.object(template, "run_and_wait", side_effect=_se):
+                res = fallback.run_role(
+                    root,
+                    data,
+                    "implementer",
+                    "rw",
+                    workdir=workdir,
+                    prompt="hi",
+                    poll_s=0.1,
+                )
+            self.assertEqual(res.outcome, "FAILED")
+            self.assertEqual([a.verdict for a in res.attempts], ["fallback", "error"])
+            self.assertTrue(res.attempts[0].job_id)
+            self.assertEqual(res.attempts[1].job_id, "")
+            self.assertIn("cannot start", res.detail)
+            root2 = tempfile.mkdtemp(prefix="pl-test-bl27-t4-root2-", dir=tmp)
+            workdir2 = tempfile.mkdtemp(prefix="pl-test-bl27-t4-work2-", dir=tmp)
+            data2 = {
+                "agents": {"a": _agent(script, "a", out="429", rc="1")},
+                "roles": {"implementer": {"agent": "a"}},
+            }
+            with mock.patch.object(
+                fallback.jobs, "output", side_effect=OSError("gone")
+            ):
+                res2 = fallback.run_role(
+                    root2,
+                    data2,
+                    "implementer",
+                    "rw",
+                    workdir=workdir2,
+                    prompt="hi",
+                    poll_s=0.1,
+                )
+            self.assertEqual(res2.outcome, "FAILED")
+            self.assertEqual([a.verdict for a in res2.attempts], ["error"])
+            self.assertTrue(res2.attempts[0].job_id)
+
+
+class BL27T5TimeoutDetailTest(unittest.TestCase):
+    def test_bl27_t5_timeout_unstoppable_detail(self):
+        with temp_dir(prefix="pl-test-bl27-t5-") as tmp:
+            script = _write_fake(tmp)
+            root = os.path.join(tmp, "root")
+            os.mkdir(root)
+            workdir = os.path.join(tmp, "work")
+            os.mkdir(workdir)
+            data = {
+                "agents": {"a": _agent(script, "a")},
+                "roles": {"implementer": {"agent": "a"}},
+            }
+            running = template.RunResult("j9", "RUNNING", None, 3.0, True)
+            with mock.patch.object(template, "run_and_wait", return_value=running):
+                res = fallback.run_role(
+                    root,
+                    data,
+                    "implementer",
+                    "rw",
+                    workdir=workdir,
+                    prompt="hi",
+                    poll_s=0.1,
+                )
+            self.assertEqual(res.outcome, "FAILED")
+            self.assertEqual([a.verdict for a in res.attempts], ["timeout"])
+            self.assertIn("could not be stopped (job j9)", res.detail)
 
 
 if __name__ == "__main__":

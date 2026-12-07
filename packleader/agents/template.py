@@ -361,7 +361,10 @@ def run_and_wait(
                 job_id, current.name, current.rc, clock() - t0, False
             )
         if clock() - t0 >= limit:
-            jobs.stop(root, job_id)
+            try:
+                jobs.stop(root, job_id)
+            except jobs.JobError:
+                return RunResult(job_id, "RUNNING", None, clock() - t0, True)
             fresh = jobs.state(root, job_id)
             return RunResult(
                 job_id, fresh.name, fresh.rc, clock() - t0, True

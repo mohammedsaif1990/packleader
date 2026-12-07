@@ -4,22 +4,42 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import re
+
 from .. import jobs
 from . import template
 
 
-STOP_PATTERNS = ("unauthorized", "not logged in", "login", "panicked", "fatal:")
+STOP_PATTERNS = (
+    "unauthorized",
+    "not logged in",
+    "please log in",
+    "invalid api key",
+    "authentication failed",
+    "panicked",
+)
+
+TAIL_LINES = 40
+DONE_TAIL = 5
 
 
-def classify(text, patterns) -> str | None:
-    lowered = str(text).lower()
+def classify(text, patterns, tail=TAIL_LINES) -> str | None:
+    lines = [line for line in str(text).splitlines() if line.strip()]
+    window = "\n".join(lines[-tail:]).lower()
     for stop in STOP_PATTERNS:
-        if stop in lowered:
+        if stop in window:
             return "stop"
     for pattern in patterns or ():
         if not pattern:
             continue
-        if str(pattern).lower() in lowered:
+        token = str(pattern)
+        if token.isdigit():
+            if re.search(
+                r"(?<!\d)(?<!line )(?<!:)" + re.escape(token) + r"(?!\d)",
+                window,
+            ):
+                return "fallback"
+        elif token.lower() in window:
             return "fallback"
     return None
 
@@ -84,34 +104,73 @@ def run_role(
     poll_s=1.0,
 ) -> RoleResult:
     items = chain(data, role)
+    tpls = [template.resolve(name, data) for name, _, _ in items]
     attempts: list[Attempt] = []
     for index, (name, model, effort) in enumerate(items):
-        tpl = template.resolve(name, data)
-        res = template.run_and_wait(
-            root,
-            tpl,
-            form,
-            workdir=workdir,
-            prompt=prompt,
-            model=model,
-            effort=effort,
-            task_file=task_file,
-            tag=tag,
-            timeout_s=timeout_s,
-            poll_s=poll_s,
-        )
+        tpl = tpls[index]
+        try:
+            res = template.run_and_wait(
+                root,
+                tpl,
+                form,
+                workdir=workdir,
+                prompt=prompt,
+                model=model,
+                effort=effort,
+                task_file=task_file,
+                tag=tag,
+                timeout_s=timeout_s,
+                poll_s=poll_s,
+            )
+        except (template.AgentError, jobs.JobError, OSError) as exc:
+            attempts.append(Attempt(name, model, "error", ""))
+            return RoleResult(
+                "FAILED", name, model, "%s: %s" % (name, exc), tuple(attempts)
+            )
         if res.timed_out:
             attempts.append(Attempt(name, model, "timeout", res.job_id))
-            return RoleResult(
-                "FAILED", name, model, "%s timed out" % name, tuple(attempts)
-            )
+            if res.state == "RUNNING":
+                detail = "%s timed out and could not be stopped (job %s)" % (
+                    name,
+                    res.job_id,
+                )
+            else:
+                detail = "%s timed out" % name
+            return RoleResult("FAILED", name, model, detail, tuple(attempts))
         if res.state == "DONE" and res.rc == 0:
+            try:
+                out = jobs.output(root, res.job_id)
+            except (template.AgentError, jobs.JobError, OSError) as exc:
+                attempts.append(Attempt(name, model, "error", res.job_id))
+                return RoleResult(
+                    "FAILED", name, model, "%s: %s" % (name, exc), tuple(attempts)
+                )
+            verdict0 = classify(out, tpl.fallback_patterns, tail=DONE_TAIL)
+            if verdict0 == "stop":
+                attempts.append(Attempt(name, model, "stop", res.job_id))
+                return RoleResult(
+                    "FAILED",
+                    name,
+                    model,
+                    "%s: auth or crash in output; owner must act" % name,
+                    tuple(attempts),
+                )
+            if verdict0 == "fallback":
+                attempts.append(Attempt(name, model, "fallback", res.job_id))
+                continue
             attempts.append(Attempt(name, model, "done", res.job_id))
             detail = "done by %s" % name
             if index > 0:
                 detail += " after fallback"
             return RoleResult("DONE", name, model, detail, tuple(attempts))
-        verdict = classify(jobs.output(root, res.job_id), tpl.fallback_patterns)
+        try:
+            out = jobs.output(root, res.job_id)
+        except (template.AgentError, jobs.JobError, OSError) as exc:
+            attempts.append(Attempt(name, model, "error", res.job_id))
+            return RoleResult(
+                "FAILED", name, model, "%s: %s" % (name, exc), tuple(attempts)
+            )
+        verdict = classify(out, tpl.fallback_patterns)
         if verdict == "stop":
             attempts.append(Attempt(name, model, "stop", res.job_id))
             return RoleResult(
