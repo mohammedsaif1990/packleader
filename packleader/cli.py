@@ -112,6 +112,63 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="seconds per run; default: the agent's timeout_s",
     )
+    rules_parser = sub.add_parser(
+        "rules", help="manage Packleader working rules in CLAUDE.md"
+    )
+    rules_sub = rules_parser.add_subparsers(dest="rules_command")
+    rules_sub.required = True
+    from . import rules as _rules_defaults
+    rules_show = rules_sub.add_parser("show", help="print the rules block")
+    rules_show.add_argument(
+        "--pl-notes",
+        default=_rules_defaults.DEFAULT_PL_NOTES,
+        help="Packleader field notes path",
+    )
+    rules_show.add_argument(
+        "--rh-notes",
+        default=_rules_defaults.DEFAULT_RH_NOTES,
+        help="Radarhound field notes path",
+    )
+    rules_install = rules_sub.add_parser(
+        "install", help="install the rules block into CLAUDE.md"
+    )
+    rules_install.add_argument(
+        "--pl-notes",
+        default=_rules_defaults.DEFAULT_PL_NOTES,
+        help="Packleader field notes path",
+    )
+    rules_install.add_argument(
+        "--rh-notes",
+        default=_rules_defaults.DEFAULT_RH_NOTES,
+        help="Radarhound field notes path",
+    )
+    rules_install_group = rules_install.add_mutually_exclusive_group()
+    rules_install_group.add_argument(
+        "--root", default=".", help="project root holding CLAUDE.md"
+    )
+    rules_install_group.add_argument(
+        "--user", action="store_true", help="write user CLAUDE.md"
+    )
+    rules_check = rules_sub.add_parser(
+        "check", help="check the rules block in CLAUDE.md"
+    )
+    rules_check.add_argument(
+        "--pl-notes",
+        default=_rules_defaults.DEFAULT_PL_NOTES,
+        help="Packleader field notes path",
+    )
+    rules_check.add_argument(
+        "--rh-notes",
+        default=_rules_defaults.DEFAULT_RH_NOTES,
+        help="Radarhound field notes path",
+    )
+    rules_check_group = rules_check.add_mutually_exclusive_group()
+    rules_check_group.add_argument(
+        "--root", default=".", help="project root holding CLAUDE.md"
+    )
+    rules_check_group.add_argument(
+        "--user", action="store_true", help="check user CLAUDE.md"
+    )
     return parser
 
 
@@ -299,5 +356,34 @@ def main(argv=None) -> int:
                 % (args.name, "pass" if result.passed else "fail", suffix)
             )
             return 0 if result.passed else 1
+    if args.command == "rules":
+        from . import rules as _rules
+        block = _rules.render(pl_notes=args.pl_notes, rh_notes=args.rh_notes)
+        if args.rules_command == "show":
+            print(block)
+            return 0
+        path = _rules.target(root=args.root, user=args.user)
+        if args.rules_command == "install":
+            try:
+                word = _rules.install(path, block)
+            except (_rules.RulesError, OSError) as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 1
+            print("%s: %s" % (word, path))
+            return 0
+        if args.rules_command == "check":
+            try:
+                word = _rules.check(path, block)
+            except OSError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 1
+            if word == "ok":
+                print("ok: %s" % path)
+                return 0
+            print(
+                "%s: %s (run pl rules install)" % (word, path),
+                file=sys.stderr,
+            )
+            return 1
     parser.print_help(sys.stdout)
     return 0
