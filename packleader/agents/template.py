@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import time
 from dataclasses import dataclass
 
 from .. import jobs
@@ -111,6 +112,7 @@ def render(
     effort=None,
     task_file=None,
     resolve_exe=True,
+    env=None,
 ) -> list[str]:
     """Render ``tpl`` in ``form`` to an argv list."""
     if form != "rw" and form != "ro":
@@ -137,7 +139,28 @@ def render(
             continue
         out.append(rendered)
     if resolve_exe and out:
-        found = shutil.which(out[0])
+        exe0 = out[0]
+        if (
+            ("/" in exe0 or "\\" in exe0)
+            and not os.path.isabs(exe0)
+            and not exe0.startswith("/")
+            and not exe0.startswith("\\")
+            and not _DRIVE_RE.match(exe0)
+        ):
+            out[0] = os.path.join(_abs_workdir(workdir), exe0)
+        path_val = None
+        if env:
+            if os.name == "nt":
+                for _k, _v in env.items():
+                    if str(_k).upper() == "PATH":
+                        path_val = _v
+                        break
+            elif "PATH" in env:
+                path_val = env["PATH"]
+        if path_val is not None:
+            found = shutil.which(out[0], path=path_val)
+        else:
+            found = shutil.which(out[0])
         if found is None:
             raise AgentError(
                 "agent %s: %s not found on PATH" % (tpl.name, out[0])
@@ -275,6 +298,7 @@ def run_agent(
 ) -> str:
     """Render ``tpl`` and start it as a job; return the job id."""
     workdir_abs = _abs_workdir(workdir)
+    env = render_env(tpl, workdir=workdir_abs)
     argv = render(
         tpl,
         form,
@@ -284,6 +308,62 @@ def run_agent(
         effort=effort,
         task_file=task_file,
         resolve_exe=True,
+        env=env,
     )
-    env = render_env(tpl, workdir=workdir_abs)
     return jobs.start(root, argv, cwd=workdir_abs, tag=tag, env=env)
+
+
+@dataclass(frozen=True)
+class RunResult:
+    job_id: str
+    state: str
+    rc: int | None
+    elapsed_s: float
+    timed_out: bool
+
+
+def run_and_wait(
+    root,
+    tpl,
+    form,
+    *,
+    workdir,
+    prompt,
+    model=None,
+    effort=None,
+    task_file=None,
+    tag="agent",
+    timeout_s=None,
+    poll_s=1.0,
+    clock=time.monotonic,
+    sleep=time.sleep,
+) -> RunResult:
+    """Render ``tpl``, start it and poll until it ends or ``timeout_s`` kills it."""
+    limit = tpl.timeout_s if timeout_s is None else timeout_s
+    if limit <= 0:
+        raise AgentError("timeout must be positive")
+    t0 = clock()
+    job_id = run_agent(
+        root,
+        tpl,
+        form,
+        workdir=workdir,
+        prompt=prompt,
+        model=model,
+        effort=effort,
+        task_file=task_file,
+        tag=tag,
+    )
+    while True:
+        current = jobs.state(root, job_id)
+        if current.name != "RUNNING":
+            return RunResult(
+                job_id, current.name, current.rc, clock() - t0, False
+            )
+        if clock() - t0 >= limit:
+            jobs.stop(root, job_id)
+            fresh = jobs.state(root, job_id)
+            return RunResult(
+                job_id, fresh.name, fresh.rc, clock() - t0, True
+            )
+        sleep(poll_s)

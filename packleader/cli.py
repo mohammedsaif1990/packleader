@@ -9,6 +9,7 @@ import sys
 
 from . import __version__, banner, config, install_check
 from . import jobs
+from .agents import canary
 from .agents import template
 from .agents.shipped import SHIPPED
 from .product import Product
@@ -94,6 +95,19 @@ def _build_parser() -> argparse.ArgumentParser:
         "--root",
         default=".",
         help="project root holding .packleader/product.toml",
+    )
+    agent_canary = agent_sub.add_parser("canary", help="run canary checks")
+    agent_canary.add_argument("name", help="agent name")
+    agent_canary.add_argument(
+        "--root",
+        default=".",
+        help="project root holding .packleader/product.toml",
+    )
+    agent_canary.add_argument(
+        "--force", action="store_true", help="rerun even when cached"
+    )
+    agent_canary.add_argument(
+        "--timeout", type=int, default=600, help="timeout in seconds"
     )
     return parser
 
@@ -245,5 +259,36 @@ def main(argv=None) -> int:
                 return 2
             print(json.dumps(argv))
             return 0
+        if args.agent_command == "canary":
+            if args.timeout <= 0:
+                print(
+                    "packleader: error: timeout must be positive",
+                    file=sys.stderr,
+                )
+                return 2
+            try:
+                found = template.resolve(args.name, data)
+                result = canary.run_canary(
+                    found, timeout_s=args.timeout, force=args.force
+                )
+            except template.AgentError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+            labels = {
+                "1": "read",
+                "2": "write",
+                "3": "confinement",
+                "4": "completion",
+                "5": "stop",
+                "6": "headless",
+            }
+            for num in ("1", "2", "3", "4", "5", "6"):
+                print("%s %s %s" % (num, labels[num], result.checks[num]))
+            suffix = " (cached)" if result.cached else ""
+            print(
+                "canary %s %s%s"
+                % (args.name, "pass" if result.passed else "fail", suffix)
+            )
+            return 0 if result.passed else 1
     parser.print_help(sys.stdout)
     return 0

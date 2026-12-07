@@ -263,5 +263,129 @@ class B3aT6ResolveTest(unittest.TestCase):
         self.assertIn("unknown agent ghost", str(raised.exception))
 
 
+class B3bT1ExeOnJobPathTest(unittest.TestCase):
+    def test_b3b_t1_exe_on_job_path(self):
+        tpl = _basic_tpl()
+        with mock.patch.object(
+            template.shutil, "which", return_value="<which>"
+        ) as which:
+            template.render(
+                tpl,
+                "rw",
+                workdir="/w",
+                prompt="go",
+                env={"PATH": "/p"},
+            )
+        self.assertEqual(which.call_args, (("x",), {"path": "/p"}))
+        with mock.patch.object(
+            template.shutil, "which", return_value="<which>"
+        ) as which:
+            template.render(tpl, "rw", workdir="/w", prompt="go", env=None)
+        self.assertEqual(which.call_args, (("x",), {}))
+        with mock.patch.object(template.os, "name", "nt"):
+            with mock.patch.object(
+                template.shutil, "which", return_value="<which>"
+            ) as which:
+                template.render(
+                    tpl,
+                    "rw",
+                    workdir="/w",
+                    prompt="go",
+                    env={"Path": "/p"},
+                )
+            self.assertEqual(which.call_args, (("x",), {"path": "/p"}))
+        tpl2 = _basic_tpl(env=(("PATH", "/p"),))
+        with mock.patch.object(
+            template.shutil, "which", return_value="<which>"
+        ) as which:
+            with mock.patch.object(
+                template.jobs, "start", return_value="job1"
+            ):
+                template.run_agent(
+                    "root", tpl2, "rw", workdir="/w", prompt="go"
+                )
+        self.assertEqual(which.call_args, (("x",), {"path": "/p"}))
+        with tempfile.TemporaryDirectory(prefix="pl-test-b3b-t1-") as tmp:
+            tpl3 = _basic_tpl(rw=("./bin/x", "{prompt}"))
+            with mock.patch.object(
+                template.shutil, "which", return_value="<which>"
+            ) as which:
+                template.render(tpl3, "rw", workdir=tmp, prompt="go")
+            self.assertEqual(
+                which.call_args[0][0], os.path.join(tmp, "./bin/x")
+            )
+
+
+class B3bT2RunAndWaitTest(unittest.TestCase):
+    def test_b3b_t2_run_and_wait_timeout_kill(self):
+        tpl = _basic_tpl()
+        running = template.jobs.JobState("RUNNING", None, "")
+        times = iter([0, 5, 10, 15, 20, 25, 30])
+        with mock.patch.object(
+            template, "run_agent", return_value="j1"
+        ):
+            with mock.patch.object(
+                template.jobs, "state", return_value=running
+            ):
+                with mock.patch.object(
+                    template.jobs, "stop", return_value=True
+                ) as stopped:
+                    res = template.run_and_wait(
+                        "root",
+                        tpl,
+                        "rw",
+                        workdir="/w",
+                        prompt="go",
+                        timeout_s=10,
+                        clock=lambda: next(times),
+                        sleep=lambda s: None,
+                    )
+        self.assertTrue(res.timed_out)
+        self.assertEqual(stopped.call_count, 1)
+        calls = {"n": 0}
+
+        def _fake_state(root, job_id):
+            calls["n"] += 1
+            if calls["n"] < 2:
+                return template.jobs.JobState("RUNNING", None, "")
+            return template.jobs.JobState("DONE", 0, "")
+
+        times2 = iter([0, 5, 6, 7, 8])
+        with mock.patch.object(
+            template, "run_agent", return_value="j2"
+        ):
+            with mock.patch.object(
+                template.jobs, "state", side_effect=_fake_state
+            ):
+                with mock.patch.object(
+                    template.jobs, "stop", return_value=True
+                ) as stopped2:
+                    res2 = template.run_and_wait(
+                        "root",
+                        tpl,
+                        "rw",
+                        workdir="/w",
+                        prompt="go",
+                        timeout_s=10,
+                        clock=lambda: next(times2),
+                        sleep=lambda s: None,
+                    )
+        self.assertFalse(res2.timed_out)
+        self.assertEqual(res2.rc, 0)
+        self.assertEqual(stopped2.call_count, 0)
+        with mock.patch.object(template, "run_agent") as started:
+            with self.assertRaises(template.AgentError) as raised:
+                template.run_and_wait(
+                    "root",
+                    tpl,
+                    "rw",
+                    workdir="/w",
+                    prompt="go",
+                    timeout_s=0,
+                )
+        self.assertIn("timeout must be positive", str(raised.exception))
+        started.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

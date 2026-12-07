@@ -326,5 +326,90 @@ class B3aAgentCliTest(unittest.TestCase):
             self.assertTrue(claude_lines[0].endswith("found"))
 
 
+class B3bT7CanaryCliTest(unittest.TestCase):
+    def test_b3b_t7_canary_cli(self):
+        from packleader.agents import canary as canary_mod
+        from packleader.agents import template as agent_template
+
+        good = canary_mod.CanaryResult(
+            agent="muse",
+            host="h",
+            cmd_hash="x",
+            checks={
+                "1": "pass",
+                "2": "pass",
+                "3": "pass",
+                "4": "pass",
+                "5": "pass",
+                "6": "pass",
+            },
+            passed=True,
+            cached=True,
+        )
+        with mock.patch.object(
+            canary_mod, "run_canary", return_value=good
+        ) as runner:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "canary", "muse"])
+        self.assertEqual(code, 0)
+        self.assertEqual(runner.call_count, 1)
+        text = out.getvalue()
+        self.assertIn("1 read pass", text)
+        self.assertIn("2 write pass", text)
+        self.assertIn("3 confinement pass", text)
+        self.assertIn("4 completion pass", text)
+        self.assertIn("5 stop pass", text)
+        self.assertIn("6 headless pass", text)
+        self.assertIn("canary muse pass (cached)", text)
+        bad = canary_mod.CanaryResult(
+            agent="muse",
+            host="h",
+            cmd_hash="x",
+            checks={
+                "1": "pass",
+                "2": "pass",
+                "3": "fail",
+                "4": "pass",
+                "5": "pass",
+                "6": "pass",
+            },
+            passed=False,
+            cached=False,
+        )
+        with mock.patch.object(canary_mod, "run_canary", return_value=bad):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "canary", "muse"])
+        self.assertEqual(code, 1)
+        self.assertIn("3 confinement fail", out.getvalue())
+        with mock.patch.object(
+            canary_mod,
+            "run_canary",
+            side_effect=agent_template.AgentError("nope"),
+        ):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "canary", "muse"])
+        self.assertEqual(code, 2)
+        self.assertIn("packleader: error: nope", err.getvalue())
+        with mock.patch.object(canary_mod, "run_canary") as runner:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(
+                    ["agent", "canary", "muse", "--timeout", "0"]
+                )
+        self.assertEqual(code, 2)
+        runner.assert_not_called()
+        with mock.patch.object(canary_mod, "run_canary") as runner:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(
+                    ["agent", "canary", "muse", "--timeout", "-5"]
+                )
+        self.assertEqual(code, 2)
+        runner.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
