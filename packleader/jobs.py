@@ -213,7 +213,7 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None) ->
     proc = None
     if os.name == "nt":
         flags = (
-            getattr(subprocess, "DETACHED_PROCESS", 0)
+            getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
         )

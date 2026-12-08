@@ -168,7 +168,8 @@ def start(alias, job_id, argv, cwd) -> int:
         '$outPath = Join-Path $d "%s.out"' % job_id,
         "[IO.File]::WriteAllText($bodyPath, $body, [Text.Encoding]::ASCII)",
         "[IO.File]::WriteAllText($outPath, '')",
-        '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine="cmd /v:off /c ""$d\\%s.cmd"""; CurrentDirectory=$d}' % job_id,
+        "$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow = [uint16]0}",
+        '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine="cmd /v:off /c ""$d\\%s.cmd"""; CurrentDirectory=$d; ProcessStartupInformation=$si}' % job_id,
         'if ($r.ReturnValue -eq 0) { Write-Output ("PID=" + $r.ProcessId) } else { Write-Output ("ERR=" + $r.ReturnValue) }',
     ]
     out = run_ps(alias, "\n".join(script_lines))
@@ -187,13 +188,13 @@ def state(alias, job_id, pid):
     from packleader.jobs import JobState
     script = "\n".join(
         [
+            "$alive = 0",
+            "if (Get-Process -Id %d -ErrorAction SilentlyContinue) { $alive = 1 }" % pid,
             '$donePath = Join-Path $d "%s.done"' % job_id,
             '$rcPath = Join-Path $d "%s.rc"' % job_id,
             "if (Test-Path -LiteralPath $donePath) { $done = 1 } else { $done = 0 }",
             '$rc = "-"',
             'if (Test-Path -LiteralPath $rcPath) { $t = ([IO.File]::ReadAllText($rcPath)).Trim(); if ($t -ne "") { $rc = $t } }',
-            "$alive = 0",
-            "if (Get-Process -Id %d -ErrorAction SilentlyContinue) { $alive = 1 }" % pid,
             'Write-Output ("STATE {0} {1} {2}" -f $done, $rc, $alive)',
         ]
     )
