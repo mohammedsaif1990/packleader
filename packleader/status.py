@@ -158,6 +158,8 @@ def render(data: dict) -> str:
             )
             if item["host"] is not None:
                 line += " host %s" % item["host"]
+            if item["detail"]:
+                line += " %s" % item["detail"]
             lines.append("  " + line)
     else:
         lines.append("  none")
