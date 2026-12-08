@@ -52,8 +52,9 @@ class Bl36Test(unittest.TestCase):
     def test_bl36_t2_startup_object(self):
         recorded = []
 
-        def _fake_run_ps(alias, text):
+        def _fake_run_ps(alias, text, host_dir=None):
             recorded.append(text)
+            self.assertIsNone(host_dir)
             return "PID=4242"
 
         with mock.patch.object(remote_win, "run_ps", side_effect=_fake_run_ps):
@@ -69,8 +70,9 @@ class Bl36Test(unittest.TestCase):
     def test_bl36_t3_state_order(self):
         recorded = []
 
-        def _fake_run_ps(alias, text):
+        def _fake_run_ps(alias, text, host_dir=None):
             recorded.append(text)
+            self.assertIsNone(host_dir)
             return "STATE 1 0 0"
 
         with mock.patch.object(remote_win, "run_ps", side_effect=_fake_run_ps):
