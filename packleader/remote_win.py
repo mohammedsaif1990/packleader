@@ -128,11 +128,18 @@ def fetch(alias: str, name: str, local_path) -> None:
     _run(alias, argv)
 
 
+def _cmd_arg(arg: str) -> str:
+    if arg == "" or any(ch in arg for ch in " \t&|^<>!()"):
+        extra = len(arg) - len(arg.rstrip("\\"))
+        return '"' + arg + "\\" * extra + '"'
+    return arg
+
+
 def start(alias, job_id, argv, cwd) -> int:
     """Start a remote job body and return the remote pid (D3)."""
     for element in argv:
         for ch in element:
-            if ch in '"&|^<>!' or ch == "\n" or ch == "\r" or ord(ch) > 127:
+            if ch == '"' or ch == "\n" or ch == "\r" or ord(ch) > 127:
                 raise JobError("unsupported character in remote command: %s" % ch)
     if len(argv) > 0 and argv[0].startswith("'"):
         raise JobError("unsupported character in remote command: '")
@@ -140,7 +147,7 @@ def start(alias, job_id, argv, cwd) -> int:
         for ch in cwd:
             if ch in '"%' or ch == "\n" or ch == "\r" or ord(ch) > 127:
                 raise JobError("unsupported character in remote command: %s" % ch)
-    cmdline = subprocess.list2cmdline(list(argv)).replace("%", "%%")
+    cmdline = " ".join(_cmd_arg(a) for a in argv).replace("%", "%%")
     if cwd is None:
         cd_line = 'cd /d "%USERPROFILE%"'
     else:
@@ -161,7 +168,7 @@ def start(alias, job_id, argv, cwd) -> int:
         '$outPath = Join-Path $d "%s.out"' % job_id,
         "[IO.File]::WriteAllText($bodyPath, $body, [Text.Encoding]::ASCII)",
         "[IO.File]::WriteAllText($outPath, '')",
-        '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine="cmd /c ""$d\\%s.cmd"""; CurrentDirectory=$d}' % job_id,
+        '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine="cmd /v:off /c ""$d\\%s.cmd"""; CurrentDirectory=$d}' % job_id,
         'if ($r.ReturnValue -eq 0) { Write-Output ("PID=" + $r.ProcessId) } else { Write-Output ("ERR=" + $r.ReturnValue) }',
     ]
     out = run_ps(alias, "\n".join(script_lines))

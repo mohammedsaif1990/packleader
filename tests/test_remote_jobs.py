@@ -136,9 +136,9 @@ class RemoteJobsTest(unittest.TestCase):
             with temp_dir() as root_err:
                 with self.assertRaises(jobs.JobError) as ctx:
                     jobs.start(
-                        root_err, ["cmd", "/c", "echo a&b"], tag="b6a1", host=FAKE_HOST
+                        root_err, ["cmd", "/c", 'echo a"b'], tag="b6a1", host=FAKE_HOST
                     )
-                self.assertIn("&", str(ctx.exception))
+                self.assertIn('"', str(ctx.exception))
                 self.assertEqual(
                     glob.glob(os.path.join(root_err, ".packleader", "jobs", "*.json")),
                     [],
@@ -170,6 +170,42 @@ class RemoteJobsTest(unittest.TestCase):
                     current2 = _wait_state(root2, job_id2)
                     self.assertEqual((current2.name, current2.rc), ("DONE", 0))
                     self.assertIn("its", jobs.output(root2, job_id2))
+
+    def test_b6a2c_t1_metachars_plain_text(self):
+        with _FakeCwd(self):
+            with temp_dir() as root:
+                job_id = jobs.start(
+                    root,
+                    [sys.executable, "-c", "print('a&b|c^d<e>f!g(h)')"],
+                    tag="b6a2c",
+                    host=FAKE_HOST,
+                )
+                current = _wait_state(root, job_id)
+                self.assertEqual((current.name, current.rc), ("DONE", 0))
+                self.assertIn("a&b|c^d<e>f!g(h)", jobs.output(root, job_id))
+
+    def test_b6a2c_t2_empty_space_backslash_args(self):
+        with _FakeCwd(self):
+            with temp_dir() as root:
+                job_id = jobs.start(
+                    root,
+                    [
+                        sys.executable,
+                        "-c",
+                        "import sys; print(sys.argv[1:])",
+                        "x&y",
+                        "",
+                        "p q\\",
+                        "plain",
+                    ],
+                    tag="b6a2c",
+                    host=FAKE_HOST,
+                )
+                current = _wait_state(root, job_id)
+                self.assertEqual((current.name, current.rc), ("DONE", 0))
+                self.assertIn(
+                    "['x&y', '', 'p q\\\\', 'plain']", jobs.output(root, job_id)
+                )
 
     def test_b6a1b_t6_env_rejected_cli_host(self):
         with _FakeCwd(self):

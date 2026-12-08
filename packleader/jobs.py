@@ -88,7 +88,7 @@ def _start_host(root, argv, cwd, tag, host, env) -> str:
         raise JobError("env is not supported for host jobs")
     for element in argv:
         for ch in element:
-            if ch in '"&|^<>!' or ch == "\n" or ch == "\r" or ord(ch) > 127:
+            if ch == '"' or ch == "\n" or ch == "\r" or ord(ch) > 127:
                 raise JobError("unsupported character in remote command: %s" % ch)
     if len(argv) > 0 and argv[0].startswith("'"):
         raise JobError("unsupported character in remote command: '")
