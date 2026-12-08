@@ -250,7 +250,7 @@ class NagHookTest(unittest.TestCase):
                     data["hooks"]["Stop"][0]["hooks"][0],
                     {
                         "type": "command",
-                        "command": "pl nag",
+                        "command": "pl nag || exit 0",
                         "timeout": 120,
                     },
                 )
@@ -292,7 +292,7 @@ class EntryTest(unittest.TestCase):
                     data["hooks"]["Stop"][0]["hooks"][0],
                     {
                         "type": "command",
-                        "command": "pl nag",
+                        "command": "pl nag || exit 0",
                         "timeout": 120,
                     },
                 )
@@ -354,6 +354,40 @@ class CliNagTest(unittest.TestCase):
                 self.assertEqual(code, 0)
                 payload = _block_payload(out.getvalue())
                 self.assertIn("- alpha", payload["reason"])
+
+
+class OldCommandTest(unittest.TestCase):
+    def test_bl38_t10_old_command_present(self):
+        with temp_dir(prefix="pl-test-nag-t10-") as tmp:
+            home = Path(tmp)
+            (home / ".claude").mkdir()
+            settings = home / ".claude" / "settings.json"
+            _write(
+                settings,
+                json.dumps(
+                    {
+                        "hooks": {
+                            "Stop": [
+                                {
+                                    "hooks": [
+                                        {
+                                            "type": "command",
+                                            "command": "pl nag",
+                                            "timeout": 120,
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    indent=2,
+                )
+                + "\n",
+            )
+            with mock.patch("pathlib.Path.home", return_value=home):
+                before = _read_bytes(settings)
+                self.assertEqual(rules.ensure_nag_hook(), "present")
+                self.assertEqual(_read_bytes(settings), before)
 
 
 if __name__ == "__main__":

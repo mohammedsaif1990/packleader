@@ -134,7 +134,7 @@ def check(path, block) -> str:
 
 
 HOOK_COMMAND = "pl rules show"
-NAG_COMMAND = "pl nag"
+NAG_COMMAND = "pl nag || exit 0"
 
 
 def _ensure_event_hook(event, entry_hook, home=None) -> str:
@@ -185,6 +185,8 @@ def _ensure_event_hook(event, entry_hook, home=None) -> str:
                     hook.get("command"), str
                 ):
                     wanted.add(hook["command"])
+        if NAG_COMMAND in wanted:
+            wanted.add("pl nag")
         for item in entries:
             if not isinstance(item, dict):
                 continue
