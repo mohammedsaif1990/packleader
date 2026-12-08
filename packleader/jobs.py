@@ -41,6 +41,8 @@ FAIL_REGEX = re.compile(
 
 EXIT_CODES = {"DONE": 0, "FAILED": 1, "DIED": 2, "SILENT": 3, "APPROVAL": 4}
 
+HOST_FAIL_LIMIT = 3
+
 _TAG_RE = re.compile(r"[A-Za-z0-9_.-]{1,40}\Z")
 
 _STARTING_WINDOW_S = 30.0
@@ -499,11 +501,25 @@ def watch(
     prev_sig = None
     streak = 0
     poll = 0
+    host_fails = 0
     while True:
         poll += 1
         if host_alias is not None:
-            current = state(root, job_id)
-            _remote_win.fetch_out(host_alias, job_id, jobs_dir / (job_id + ".out"))
+            try:
+                current = state(root, job_id)
+                _remote_win.fetch_out(host_alias, job_id, jobs_dir / (job_id + ".out"))
+            except JobError as exc:
+                host_fails += 1
+                if host_fails >= HOST_FAIL_LIMIT:
+                    yield Event(
+                        "DIED",
+                        "DIED %s ssh %s unreachable: %s"
+                        % (_now_hhmm(), host_alias, exc),
+                    )
+                    return
+                sleep(poll_s)
+                continue
+            host_fails = 0
         text, size = _read_out(jobs_dir, job_id)
         failed_detail = None
         for raw_line in text.splitlines():
