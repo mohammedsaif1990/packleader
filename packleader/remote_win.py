@@ -142,3 +142,108 @@ def fetch(alias: str, name: str, local_path) -> None:
         str(local_path),
     ]
     _run(alias, argv)
+
+
+def start(alias, job_id, argv, cwd) -> int:
+    """Start a remote job body and return the remote pid (D3)."""
+    for element in argv:
+        for ch in element:
+            if ch in '"&|^<>!' or ch == "\n" or ch == "\r" or ord(ch) > 127:
+                raise JobError("unsupported character in remote command: %s" % ch)
+    if len(argv) > 0 and argv[0].startswith("'"):
+        raise JobError("unsupported character in remote command: '")
+    if cwd is not None:
+        for ch in cwd:
+            if ch in '"%' or ch == "\n" or ch == "\r" or ord(ch) > 127:
+                raise JobError("unsupported character in remote command: %s" % ch)
+    cmdline = subprocess.list2cmdline(list(argv)).replace("%", "%%")
+    if cwd is None:
+        cd_line = 'cd /d "%USERPROFILE%"'
+    else:
+        cd_line = 'cd /d "%s"' % cwd
+    body_lines = [
+        "@echo off",
+        cd_line,
+        '%s > "%%~dp0%s.out" 2>&1' % (cmdline, job_id),
+        '> "%%~dp0%s.rc" echo %%ERRORLEVEL%%' % job_id,
+        '> "%%~dp0%s.done" echo done' % job_id,
+    ]
+    script_lines = ["$body = @'"] + body_lines + [
+        "'@",
+        '$bodyPath = Join-Path $PSScriptRoot "%s.cmd"' % job_id,
+        '$outPath = Join-Path $PSScriptRoot "%s.out"' % job_id,
+        "[IO.File]::WriteAllText($bodyPath, $body, [Text.Encoding]::ASCII)",
+        "[IO.File]::WriteAllText($outPath, '')",
+        '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine="cmd /c ""$PSScriptRoot\\%s.cmd"""; CurrentDirectory=$PSScriptRoot}' % job_id,
+        'if ($r.ReturnValue -eq 0) { Write-Output ("PID=" + $r.ProcessId) } else { Write-Output ("ERR=" + $r.ReturnValue) }',
+    ]
+    out = run_ps(alias, "\n".join(script_lines))
+    if out.startswith("PID="):
+        try:
+            return int(out[4:].strip())
+        except ValueError:
+            raise JobError("ssh %s: bad start reply" % alias)
+    if out.startswith("ERR="):
+        raise JobError("cannot start on %s: rc %s" % (alias, out[4:].strip()))
+    raise JobError("ssh %s: bad start reply" % alias)
+
+
+def state(alias, job_id, pid):
+    """Read the remote job state for *pid* (D4)."""
+    from packleader.jobs import JobState
+    script = "\n".join(
+        [
+            '$donePath = Join-Path $PSScriptRoot "%s.done"' % job_id,
+            '$rcPath = Join-Path $PSScriptRoot "%s.rc"' % job_id,
+            "if (Test-Path -LiteralPath $donePath) { $done = 1 } else { $done = 0 }",
+            '$rc = "-"',
+            'if (Test-Path -LiteralPath $rcPath) { $t = ([IO.File]::ReadAllText($rcPath)).Trim(); if ($t -ne "") { $rc = $t } }',
+            "$alive = 0",
+            "if (Get-Process -Id %d -ErrorAction SilentlyContinue) { $alive = 1 }" % pid,
+            'Write-Output ("STATE {0} {1} {2}" -f $done, $rc, $alive)',
+        ]
+    )
+    out = run_ps(alias, script)
+    parts = out.split()
+    if len(parts) != 4 or parts[0] != "STATE":
+        raise JobError("ssh %s: bad state reply" % alias)
+    _, done_s, rc_s, alive_s = parts
+    if done_s not in ("0", "1") or alive_s not in ("0", "1"):
+        raise JobError("ssh %s: bad state reply" % alias)
+    if done_s == "1":
+        try:
+            rc = int(rc_s)
+        except (TypeError, ValueError):
+            return JobState("DIED", None, "bad rc file")
+        return JobState("DONE", rc, "")
+    if alive_s == "1":
+        return JobState("RUNNING", None, "")
+    return JobState("DIED", None, "no process")
+
+
+def stop(alias, job_id, pid) -> bool:
+    """Kill the remote *pid* and wait up to 5 s for it to go (D5)."""
+    script = "\n".join(
+        [
+            "taskkill /T /F /PID %d | Out-Null" % pid,
+            "$deadline = (Get-Date) + (New-TimeSpan -Seconds 5)",
+            "while ((Get-Date) -lt $deadline) {",
+            "if (-not (Get-Process -Id %d -ErrorAction SilentlyContinue)) { break }" % pid,
+            "Start-Sleep -Milliseconds 200",
+            "}",
+            'if (Get-Process -Id %d -ErrorAction SilentlyContinue) { Write-Output "ALIVE" } else { Write-Output "STOPPED" }' % pid,
+        ]
+    )
+    out = run_ps(alias, script).strip()
+    if out == "STOPPED":
+        return True
+    if out == "ALIVE":
+        raise JobError(
+            "could not stop job %s on %s: pid %d still running" % (job_id, alias, pid)
+        )
+    raise JobError("ssh %s: bad stop reply" % alias)
+
+
+def fetch_out(alias, job_id, local_path) -> None:
+    """Copy the remote ``<id>.out`` over *local_path* (D6)."""
+    fetch(alias, job_id + ".out", local_path)

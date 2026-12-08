@@ -80,10 +80,74 @@ def _resolve_bare(prog, path):
     return found if found is not None else prog
 
 
-def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None) -> str:
+def _start_host(root, argv, cwd, tag, host, env) -> str:
+    from packleader import remote_win
+    if env is not None:
+        raise JobError("env is not supported for host jobs")
+    for element in argv:
+        for ch in element:
+            if ch in '"&|^<>!' or ch == "\n" or ch == "\r" or ord(ch) > 127:
+                raise JobError("unsupported character in remote command: %s" % ch)
+    if len(argv) > 0 and argv[0].startswith("'"):
+        raise JobError("unsupported character in remote command: '")
+    if cwd is not None:
+        for ch in cwd:
+            if ch in '"%' or ch == "\n" or ch == "\r" or ord(ch) > 127:
+                raise JobError("unsupported character in remote command: %s" % ch)
+    jobs_dir = _jobs_dir(root)
+    payload = {
+        "argv": list(argv),
+        "cwd": None if cwd is None else str(cwd),
+        "started": time.time(),
+        "host": host,
+    }
+    base_id = _new_id(jobs_dir, tag)
+    job_id = base_id
+    for attempt in range(100):
+        candidate = base_id if attempt == 0 else "%s-%d" % (base_id, attempt + 1)
+        try:
+            with open(jobs_dir / (candidate + ".json"), "x", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+        except FileExistsError:
+            continue
+        job_id = candidate
+        break
+    else:
+        raise JobError("no free job id")
+    try:
+        pid = remote_win.start(host, job_id, list(argv), None if cwd is None else str(cwd))
+    except Exception:
+        try:
+            (jobs_dir / (job_id + ".json")).unlink()
+        except OSError:
+            pass
+        raise
+    try:
+        with open(jobs_dir / (job_id + ".pid"), "w", encoding="utf-8") as handle:
+            handle.write("%d\n" % pid)
+    except Exception:
+        try:
+            remote_win.stop(host, job_id, pid)
+        except JobError:
+            pass
+        try:
+            (jobs_dir / (job_id + ".json")).unlink()
+        except OSError:
+            pass
+        try:
+            (jobs_dir / (job_id + ".pid")).unlink()
+        except OSError:
+            pass
+        raise
+    return job_id
+
+
+def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None) -> str:
     if not argv:
         raise JobError("empty command")
     _check_tag(tag)
+    if host is not None:
+        return _start_host(root, argv, cwd, tag, host, env)
     jobs_dir = _jobs_dir(root)
     root_resolved = Path(str(root)).resolve()
     if cwd is None:
@@ -238,6 +302,13 @@ def state(root, job_id: str) -> JobState:
     jobs_dir = _jobs_dir(root)
     if not (jobs_dir / (job_id + ".json")).exists():
         raise JobError("unknown job: %s" % job_id)
+    data = _read_json(jobs_dir, job_id)
+    if data.get("host") is not None:
+        from packleader import remote_win
+        present, pid = _read_int_file(jobs_dir / (job_id + ".pid"))
+        if not present or pid is None:
+            return JobState("DIED", None, "no pid")
+        return remote_win.state(data.get("host"), job_id, pid)
     if (jobs_dir / (job_id + ".done")).exists():
         present, value = _read_int_file(jobs_dir / (job_id + ".rc"))
         if present and value is not None:
@@ -270,6 +341,16 @@ def stop(root, job_id: str) -> bool:
     if current.name != "RUNNING":
         return False
     jobs_dir = _jobs_dir(root)
+    data = _read_json(jobs_dir, job_id)
+    if data.get("host") is not None:
+        from packleader import remote_win
+        pid_path = jobs_dir / (job_id + ".pid")
+        if not pid_path.exists():
+            return False
+        _, pid = _read_int_file(pid_path)
+        if pid is None:
+            return False
+        return remote_win.stop(data.get("host"), job_id, pid)
     pid_path = jobs_dir / (job_id + ".pid")
     if not pid_path.exists():
         return False
@@ -320,7 +401,12 @@ def _read_out(jobs_dir: Path, job_id: str):
 
 
 def output(root, job_id: str) -> str:
-    return _read_out(_jobs_dir(root), job_id)[0]
+    jobs_dir = _jobs_dir(root)
+    data = _read_json(jobs_dir, job_id)
+    if data.get("host") is not None:
+        from packleader import remote_win
+        remote_win.fetch_out(data.get("host"), job_id, jobs_dir / (job_id + ".out"))
+    return _read_out(jobs_dir, job_id)[0]
 
 
 def _started_at(jobs_dir: Path, job_id: str) -> float:
@@ -406,12 +492,18 @@ def watch(
     if finite:
         window = max(1, round(silent_min * 60 / poll_s))
     jobs_dir = _jobs_dir(root)
+    host_alias = _read_json(jobs_dir, job_id).get("host")
+    if host_alias is not None:
+        from packleader import remote_win as _remote_win
     root_path = Path(os.path.abspath(str(root)))
     prev_sig = None
     streak = 0
     poll = 0
     while True:
         poll += 1
+        if host_alias is not None:
+            current = state(root, job_id)
+            _remote_win.fetch_out(host_alias, job_id, jobs_dir / (job_id + ".out"))
         text, size = _read_out(jobs_dir, job_id)
         failed_detail = None
         for raw_line in text.splitlines():
@@ -421,7 +513,8 @@ def watch(
         if failed_detail is not None:
             yield Event("FAILED", "FAILED %s %s" % (_now_hhmm(), failed_detail))
             return
-        current = state(root, job_id)
+        if host_alias is None:
+            current = state(root, job_id)
         if approval is not None and current.name == "RUNNING":
             try:
                 approved = approval()
