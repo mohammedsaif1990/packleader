@@ -34,6 +34,27 @@ def _read_seen(seen_path: Path) -> set:
     return seen
 
 
+def read_left(backlog) -> list:
+    """Return the Left lines for a backlog file.
+
+    The first LEFT_LIMIT lines starting with LEFT_PREFIX, each cut to
+    100 characters after the prefix; unreadable -> a one-item
+    "left: cannot read ..." list. Never raises.
+    """
+    try:
+        with open(backlog, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return ["left: cannot read %s" % backlog]
+    left: list = []
+    for line in text.splitlines():
+        if line.startswith(LEFT_PREFIX):
+            left.append(line[len(LEFT_PREFIX):][:100])
+            if len(left) >= LEFT_LIMIT:
+                break
+    return left
+
+
 def collect(root, peek=False, backlog=None) -> dict:
     """Gather status data; never raises for unknown jobs or a bad backlog."""
     jobs_dir = jobs._jobs_dir(root)
@@ -108,17 +129,7 @@ def collect(root, peek=False, backlog=None) -> dict:
     show_left = backlog is not None
     left: list = []
     if backlog is not None:
-        try:
-            with open(backlog, encoding="utf-8") as handle:
-                text = handle.read()
-        except OSError:
-            left = ["left: cannot read %s" % backlog]
-        else:
-            for line in text.splitlines():
-                if line.startswith(LEFT_PREFIX):
-                    left.append(line[len(LEFT_PREFIX):][:100])
-                    if len(left) >= LEFT_LIMIT:
-                        break
+        left = read_left(backlog)
     return {
         "done": done,
         "ongoing": ongoing,

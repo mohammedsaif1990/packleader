@@ -134,14 +134,16 @@ def check(path, block) -> str:
 
 
 HOOK_COMMAND = "pl rules show"
+NAG_COMMAND = "pl nag"
 
 
-def ensure_hook(home=None) -> str:
-    """Register the SessionStart hook so sessions load the rules.
+def _ensure_event_hook(event, entry_hook, home=None) -> str:
+    """Register one hook entry under one event in settings.json.
 
     Returns one word and never raises: "skipped" (no Claude Code, bad
-    settings, or any OSError; nothing is written), "present" (the hook
-    is already registered), or "added" (the hook was appended).
+    settings, or any OSError; nothing is written), "present" (a hook
+    with the entry's command is already registered under the event),
+    or "added" (the entry was appended).
     """
     try:
         base = Path.home() if home is None else Path(home)
@@ -170,12 +172,20 @@ def ensure_hook(home=None) -> str:
         hooks = data["hooks"]
         if not isinstance(hooks, dict):
             return "skipped"
-        if "SessionStart" not in hooks:
-            hooks["SessionStart"] = []
-        starts = hooks["SessionStart"]
-        if not isinstance(starts, list):
+        if event not in hooks:
+            hooks[event] = []
+        entries = hooks[event]
+        if not isinstance(entries, list):
             return "skipped"
-        for item in starts:
+        wanted = set()
+        entry_inner = entry_hook.get("hooks")
+        if isinstance(entry_inner, list):
+            for hook in entry_inner:
+                if isinstance(hook, dict) and isinstance(
+                    hook.get("command"), str
+                ):
+                    wanted.add(hook["command"])
+        for item in entries:
             if not isinstance(item, dict):
                 continue
             inner = item.get("hooks")
@@ -184,12 +194,10 @@ def ensure_hook(home=None) -> str:
             for hook in inner:
                 if (
                     isinstance(hook, dict)
-                    and hook.get("command") == HOOK_COMMAND
+                    and hook.get("command") in wanted
                 ):
                     return "present"
-        starts.append(
-            {"hooks": [{"type": "command", "command": HOOK_COMMAND}]}
-        )
+        entries.append(entry_hook)
         text = json.dumps(data, indent=2) + "\n"
         try:
             fd, tmp_name = tempfile.mkstemp(
@@ -210,3 +218,31 @@ def ensure_hook(home=None) -> str:
         return "added"
     except Exception:
         return "skipped"
+
+
+def ensure_hook(home=None) -> str:
+    """Register the SessionStart hook so sessions load the rules.
+
+    Returns one word and never raises: "skipped" (no Claude Code, bad
+    settings, or any OSError; nothing is written), "present" (the hook
+    is already registered), or "added" (the hook was appended).
+    """
+    return _ensure_event_hook(
+        "SessionStart",
+        {"hooks": [{"type": "command", "command": HOOK_COMMAND}]},
+        home,
+    )
+
+
+def ensure_nag_hook(home=None) -> str:
+    """Register the Stop hook so idle sessions see open backlog items.
+
+    Returns one word and never raises: "skipped" (no Claude Code, bad
+    settings, or any OSError; nothing is written), "present" (the hook
+    is already registered), or "added" (the hook was appended).
+    """
+    return _ensure_event_hook(
+        "Stop",
+        {"hooks": [{"type": "command", "command": NAG_COMMAND, "timeout": 120}]},
+        home,
+    )

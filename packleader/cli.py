@@ -93,6 +93,7 @@ def _build_parser() -> argparse.ArgumentParser:
     status_parser.add_argument(
         "--backlog", default=None, help="backlog file"
     )
+    sub.add_parser("nag", help="Stop hook: point an idle session at the backlog")
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -234,6 +235,17 @@ def entry(argv=None) -> int:
                     " (set PACKLEADER_NO_HOOK=1 to opt out)" % path,
                     file=sys.stderr,
                 )
+            nag_word = _rules_hook.ensure_nag_hook()
+            if nag_word == "added":
+                nag_path = Path.home() / ".claude" / "settings.json"
+                print(
+                    "packleader: added a Stop hook to %s"
+                    " that points idle sessions at open backlog items"
+                    " (set PACKLEADER_NO_NAG=1 to silence it,"
+                    " PACKLEADER_NO_HOOK=1 to not register hooks)"
+                    % nag_path,
+                    file=sys.stderr,
+                )
     except Exception:
         pass
     return main(argv)
@@ -354,6 +366,9 @@ def main(argv=None) -> int:
         else:
             print(_status.render(data))
         return 0
+    if args.command == "nag":
+        from . import nag as _nag
+        return _nag.run(sys.stdin)
     if args.command == "agent":
         data: dict = {}
         pack_path = os.path.join(args.root, ".packleader", "product.toml")
