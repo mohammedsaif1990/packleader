@@ -226,6 +226,20 @@ class GateAlsoTest(unittest.TestCase):
             problems,
         )
         self.assertEqual(len(problems), 2)
+        open_q = (
+            "open question (TB-D / find out / if none-style wording): "
+            "settle it before judging"
+        )
+        # Red on base: round-1 pattern `if none\b,?` reported
+        # `if none-style wording`; the D2.7 pattern `if none,? ` does not.
+        hyphen = _clean_doc() + "A note on if none-style wording here.\n"
+        self.assertNotIn(open_q, gate.check(hyphen, ["."]))
+        period = _clean_doc() + "A note: if none.\n"
+        self.assertNotIn(open_q, gate.check(period, ["."]))
+        comma = _clean_doc() + "A note: if none, skip for now.\n"
+        self.assertIn(open_q, gate.check(comma, ["."]))
+        space = _clean_doc() + "A note: if none skip for now.\n"
+        self.assertIn(open_q, gate.check(space, ["."]))
 
 
 @unittest.skipIf(shutil.which("git") is None, "git is not available")

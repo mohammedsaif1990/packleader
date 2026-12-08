@@ -36,7 +36,7 @@ POINTER_RE = re.compile(
 )
 
 OPEN_QUESTION_RE = re.compile(
-    r"\b(TBD|find out which|not yet established|if none\b,?)",
+    r"\b(TBD|find out which|not yet established|if none,? )",
     re.IGNORECASE,
 )
 
