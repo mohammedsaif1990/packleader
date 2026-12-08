@@ -323,7 +323,7 @@ class B3aAgentCliTest(unittest.TestCase):
                 if line.startswith("claude ")
             ]
             self.assertEqual(len(claude_lines), 1)
-            self.assertTrue(claude_lines[0].endswith("found"))
+            self.assertTrue(claude_lines[0].endswith("found C:\\tools\\exe"))
 
 
 class B3bT7CanaryCliTest(unittest.TestCase):

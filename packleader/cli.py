@@ -322,12 +322,15 @@ def main(argv=None) -> int:
                     tpl = template.resolve(name, data)
                 except template.AgentError:
                     continue
+                if tpl.host is not None:
+                    print("%s %s remote %s" % (name, tpl.status, tpl.host))
+                    continue
                 exe = tpl.rw[0] if tpl.rw else ""
-                found = bool(exe) and template.shutil.which(exe) is not None
-                print(
-                    "%s %s %s"
-                    % (name, tpl.status, "found" if found else "missing")
-                )
+                found_path = template.shutil.which(exe) if exe else None
+                if found_path is not None:
+                    print("%s %s found %s" % (name, tpl.status, found_path))
+                else:
+                    print("%s %s missing" % (name, tpl.status))
             for name in sorted(agents_data):
                 if name in SHIPPED:
                     continue
@@ -335,12 +338,19 @@ def main(argv=None) -> int:
                     custom = template.resolve(name, data)
                 except template.AgentError:
                     continue
+                if custom.host is not None:
+                    print(
+                        "%s %s remote %s" % (name, custom.status, custom.host)
+                    )
+                    continue
                 exe = custom.rw[0] if custom.rw else ""
-                found = bool(exe) and template.shutil.which(exe) is not None
-                print(
-                    "%s %s %s"
-                    % (name, custom.status, "found" if found else "missing")
-                )
+                found_path = template.shutil.which(exe) if exe else None
+                if found_path is not None:
+                    print(
+                        "%s %s found %s" % (name, custom.status, found_path)
+                    )
+                else:
+                    print("%s %s missing" % (name, custom.status))
             return 0
         if args.agent_command == "show":
             try:

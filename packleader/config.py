@@ -96,7 +96,7 @@ def _check_role(table, dotted, errors, warnings):
         _check_str_list(table["fallback"], dotted + ".fallback", errors)
 
 
-_AGENT_KEYS = ("rw", "ro", "model", "effort", "env", "fallback_patterns", "timeout_s")
+_AGENT_KEYS = ("rw", "ro", "model", "effort", "env", "fallback_patterns", "timeout_s", "host")
 
 
 _AGENT_PLACEHOLDERS = ("model", "effort", "workdir", "prompt", "task_file", "task_rel")
@@ -400,6 +400,16 @@ def validate(data) -> tuple[list[str], list[str]]:
                         )
                     elif timeout <= 0:
                         errors.append("%s.timeout_s: must be > 0" % dotted)
+                if "host" in table:
+                    if not isinstance(table["host"], str):
+                        errors.append(
+                            "%s.host: expected str, got %s"
+                            % (dotted, _type_name(table["host"]))
+                        )
+                    elif table["host"] != "local" and table["host"] not in host_names:
+                        errors.append(
+                            "%s.host: unknown host '%s'" % (dotted, table["host"])
+                        )
     if isinstance(data.get("roles"), dict):
         known = set(SHIPPED) | set(agents_data)
         for role_name in _ROLE_NAMES:

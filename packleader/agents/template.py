@@ -26,6 +26,7 @@ class AgentTemplate:
     status: str
     fallback_patterns: tuple[str, ...]
     timeout_s: int
+    host: str | None = None
 
 
 _PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
@@ -258,6 +259,9 @@ def resolve(name, data) -> AgentTemplate:
             fallback = tuple(entry["fallback_patterns"])
         else:
             fallback = base.fallback_patterns
+        host = entry.get("host")
+        if host == "local":
+            host = None
         return AgentTemplate(
             name=name,
             rw=rw,
@@ -268,9 +272,13 @@ def resolve(name, data) -> AgentTemplate:
             status="experimental",
             fallback_patterns=fallback,
             timeout_s=entry.get("timeout_s", base.timeout_s),
+            host=host,
         )
     env_map = entry.get("env", {})
     env = tuple(env_map.items()) if isinstance(env_map, dict) else ()
+    host = entry.get("host")
+    if host == "local":
+        host = None
     return AgentTemplate(
         name=name,
         rw=tuple(entry.get("rw", ())),
@@ -283,6 +291,7 @@ def resolve(name, data) -> AgentTemplate:
             entry.get("fallback_patterns", DEFAULT_FALLBACK_PATTERNS)
         ),
         timeout_s=entry.get("timeout_s", 3600),
+        host=host,
     )
 
 
