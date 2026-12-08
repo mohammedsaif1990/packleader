@@ -1,3 +1,3 @@
 """Packleader: a delivery pipeline for Claude Code."""
 
-__version__ = "0.0.6"
+__version__ = "0.0.7"
