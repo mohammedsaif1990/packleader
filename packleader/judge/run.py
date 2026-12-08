@@ -1,0 +1,409 @@
+"""One judged try: pinned read, gate, prompt, agent, score, history (B4c)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .. import config
+from .. import jobs
+from ..agents import template
+from ..product import Product
+from . import gate as _gate
+from . import prompt as _prompt
+from . import score as _score
+
+MAX_TRIES = 3
+
+RUN_PROMPT = (
+    "Follow the judge prompt in .pl-judge-prompt.md exactly (read it first). "
+    "You are read-only. End with only the JSON line."
+)
+
+
+def _error(msg):
+    print("packleader: error: %s" % msg, file=sys.stderr)
+
+
+def _warn(msg):
+    print("packleader: warning: %s" % msg, file=sys.stderr)
+
+
+def _git(repo, *args):
+    """Run git; return (stdout stripped, "") or (None, message)."""
+    extra = {}
+    if os.name == "nt":
+        extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            encoding="utf-8",
+            errors="replace",
+            **extra,
+        )
+    except OSError as exc:
+        return (None, str(exc))
+    if proc.returncode != 0:
+        err = (proc.stderr or "").strip()
+        if not err:
+            err = "git %s exited %d" % (" ".join(args), proc.returncode)
+        return (None, err)
+    return ((proc.stdout or "").strip(), "")
+
+
+def _norm_path(path):
+    """Normalize for worktree comparison (D3)."""
+    text = str(Path(path).resolve()).replace("\\", "/")
+    if os.name == "nt":
+        text = text.lower()
+    return text
+
+
+def _entry_head(listing, wt_dir):
+    """Return the HEAD sha listed for wt_dir, or None when absent."""
+    want = _norm_path(wt_dir)
+    path = None
+    head = None
+    for line in listing.splitlines() + [""]:
+        if line.startswith("worktree "):
+            path = line[len("worktree "):]
+            head = None
+        elif line.startswith("HEAD "):
+            head = line[len("HEAD "):].strip()
+        elif line == "":
+            if path is not None and _norm_path(path) == want:
+                return head
+            path = None
+            head = None
+    return None
+
+
+def _utc_now():
+    return (
+        datetime.now(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def judge(
+    document,
+    source,
+    root=".",
+    member=None,
+    ref="HEAD",
+    timeout=None,
+    extra_try=False,
+):
+    """Run one judged try; return the process exit code."""
+    loaded = config.load(root)
+    for warning in loaded.warnings:
+        _warn(warning)
+    if loaded.errors:
+        for msg in loaded.errors:
+            _error(msg)
+        return 2
+    try:
+        product = Product.from_config(loaded.data)
+    except ValueError as exc:
+        _error(exc)
+        return 2
+    if member is not None:
+        if member not in product.members:
+            _error("unknown member %s" % member)
+            return 2
+        member_id = member
+    elif len(product.members) == 1:
+        member_id = next(iter(product.members))
+    else:
+        _error(
+            "--member is required (members: %s)"
+            % ", ".join(product.members)
+        )
+        return 2
+    entry = product.members[member_id]
+    if entry.path:
+        candidate = Path(entry.path)
+        if candidate.is_absolute():
+            repo_dir = str(candidate)
+        else:
+            repo_dir = str(Path(root) / candidate)
+    else:
+        repo_dir = str(root)
+    try:
+        doc_text = Path(document).read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        _error(exc)
+        return 2
+    sha, sha_err = _git(repo_dir, "rev-parse", "--verify", ref + "^{commit}")
+    if not sha:
+        _error(sha_err or ("cannot resolve ref %s" % ref))
+        return 2
+    short = sha[:12]
+    judge_dir = Path(root) / ".packleader" / "judge"
+    wt_dir = judge_dir / "wt" / ("%s-%s" % (member_id, short))
+    try:
+        ignore = judge_dir / ".gitignore"
+        if not ignore.exists():
+            ignore.parent.mkdir(parents=True, exist_ok=True)
+            ignore.write_text("*\n", encoding="utf-8")
+    except OSError:
+        pass
+    if wt_dir.exists():
+        listing, list_err = _git(repo_dir, "worktree", "list", "--porcelain")
+        if listing is None:
+            _error(list_err)
+            return 2
+        if _entry_head(listing, str(wt_dir)) != sha:
+            _error("worktree %s is not at %s" % (wt_dir, short))
+            return 2
+    else:
+        try:
+            wt_dir.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            _error(exc)
+            return 2
+        added, add_err = _git(
+            repo_dir, "worktree", "add", "--detach", str(wt_dir), sha
+        )
+        if added is None:
+            _error(add_err)
+            return 2
+    problems = _gate.check(_gate.document(doc_text), [str(wt_dir)])
+    if problems:
+        for problem in problems:
+            print("- %s" % problem)
+        print("GATE: fail %d problems" % len(problems))
+        return 1
+    print("GATE: ok")
+    stem = Path(document).stem
+    state_dir = judge_dir / stem
+    history_path = state_dir / "history.json"
+    if not history_path.exists():
+        history = []
+    else:
+        try:
+            history = json.loads(history_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, ValueError):
+            _error("bad history file %s" % history_path)
+            return 2
+        if not isinstance(history, list):
+            _error("bad history file %s" % history_path)
+            return 2
+    try:
+        source_text = Path(source).read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        _error(exc)
+        return 2
+    judge_table = loaded.data.get("judge")
+    if not isinstance(judge_table, dict):
+        judge_table = {}
+    rule_paths = judge_table.get("rules")
+    if not isinstance(rule_paths, list):
+        rule_paths = []
+    parts = []
+    for rel in rule_paths:
+        candidate = Path(rel)
+        if candidate.is_absolute():
+            full = candidate
+        else:
+            full = Path(root) / candidate
+        try:
+            parts.append(full.read_text(encoding="utf-8").strip())
+        except (OSError, UnicodeError) as exc:
+            _error(exc)
+            return 2
+    try:
+        built = _prompt.build(
+            document=doc_text,
+            source=source_text,
+            repo_path=str(wt_dir),
+            branch=ref,
+            sha=sha,
+            rules="; ".join(parts),
+        )
+    except _prompt.PromptError as exc:
+        _error(exc)
+        return 2
+    prompt_sha1 = hashlib.sha1(built.encode("utf-8")).hexdigest()
+    if history:
+        last = history[-1]
+        if isinstance(last, dict) and last.get("prompt_sha1") == prompt_sha1:
+            _error("unchanged prompt: revise the document before the next try")
+            return 2
+    n = len(history) + 1
+    if n > MAX_TRIES and not extra_try:
+        _error("3 tries used: the owner's go is needed (rerun with --extra-try)")
+        return 3
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / ("prompt_t%d.md" % n)).write_text(
+            built, encoding="utf-8", newline="\n"
+        )
+        (wt_dir / ".pl-judge-prompt.md").write_text(
+            built, encoding="utf-8", newline="\n"
+        )
+    except OSError as exc:
+        _error(exc)
+        return 2
+    role = product.roles["judge"]
+    try:
+        tpl = template.resolve(role.agent, loaded.data)
+    except template.AgentError as exc:
+        _error(exc)
+        return 2
+    if timeout is not None:
+        timeout_s = timeout * 60
+    else:
+        timeout_s = None
+    try:
+        result = template.run_and_wait(
+            root,
+            tpl,
+            "ro",
+            workdir=str(wt_dir),
+            prompt=RUN_PROMPT,
+            model=role.model,
+            effort=role.effort,
+            tag="judge-%s-t%d" % (stem, n),
+            timeout_s=timeout_s,
+        )
+    except template.AgentError as exc:
+        _error(exc)
+        return 2
+    print("judge try %d/%d: job %s" % (n, MAX_TRIES, result.job_id))
+    try:
+        raw_text = jobs.output(root, result.job_id)
+    except (OSError, jobs.JobError) as exc:
+        print("RESULT: fail unscorable (output: %s)" % exc)
+        history.append(
+            {
+                "try": n,
+                "at": _utc_now(),
+                "member": member_id,
+                "ref": ref,
+                "sha": sha,
+                "prompt_sha1": prompt_sha1,
+                "job": result.job_id,
+                "model_score": None,
+                "computed": None,
+                "result": "unscorable",
+            }
+        )
+        try:
+            history_path.write_text(
+                json.dumps(history, indent=2) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+        except OSError as exc:
+            _error(exc)
+            return 2
+        return 1
+    raw_path = state_dir / ("raw_t%d.md" % n)
+    try:
+        raw_path.write_text(raw_text, encoding="utf-8", newline="\n")
+    except OSError as exc:
+        _error(exc)
+        return 2
+    if result.state != "DONE":
+        print("RESULT: fail job %s" % result.state)
+        history.append(
+            {
+                "try": n,
+                "at": _utc_now(),
+                "member": member_id,
+                "ref": ref,
+                "sha": sha,
+                "prompt_sha1": prompt_sha1,
+                "job": result.job_id,
+                "model_score": None,
+                "computed": None,
+                "result": "job %s" % result.state,
+            }
+        )
+        try:
+            history_path.write_text(
+                json.dumps(history, indent=2) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+        except OSError as exc:
+            _error(exc)
+            return 2
+        return 1
+    try:
+        data = _score.parse(raw_text)
+    except _score.ScoreError as exc:
+        _error(exc)
+        print("RESULT: fail unscorable (%s)" % raw_path)
+        history.append(
+            {
+                "try": n,
+                "at": _utc_now(),
+                "member": member_id,
+                "ref": ref,
+                "sha": sha,
+                "prompt_sha1": prompt_sha1,
+                "job": result.job_id,
+                "model_score": None,
+                "computed": None,
+                "result": "unscorable",
+            }
+        )
+        try:
+            history_path.write_text(
+                json.dumps(history, indent=2) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+        except OSError as exc:
+            _error(exc)
+            return 2
+        return 1
+    computed, lines = _score.compute(data["defects"])
+    print("model score %s | %s" % (data["score"], data["reason"]))
+    for line in lines:
+        print(line)
+    print("COMPUTED %s" % computed)
+    if computed >= _score.PASS_MARK:
+        print("RESULT: ok %s" % computed)
+        word = "ok"
+        code = 0
+    else:
+        print("RESULT: fail judge %s" % computed)
+        word = "fail"
+        code = 1
+    history.append(
+        {
+            "try": n,
+            "at": _utc_now(),
+            "member": member_id,
+            "ref": ref,
+            "sha": sha,
+            "prompt_sha1": prompt_sha1,
+            "job": result.job_id,
+            "model_score": data["score"],
+            "computed": computed,
+            "result": word,
+        }
+    )
+    try:
+        history_path.write_text(
+            json.dumps(history, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+    except OSError as exc:
+        _error(exc)
+        return 2
+    return code

@@ -3,9 +3,21 @@
 import contextlib
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import time
+
+
+def _force(func, p, exc):
+    try:
+        os.chmod(p, stat.S_IWRITE)
+    except OSError:
+        return
+    try:
+        func(p)
+    except OSError:
+        pass
 
 
 @contextlib.contextmanager
@@ -15,7 +27,7 @@ def temp_dir(prefix="pl-test-", tries=40, delay=0.25):
         yield path
     finally:
         for _ in range(tries):
-            shutil.rmtree(path, ignore_errors=True)
+            shutil.rmtree(path, onexc=_force)
             if not os.path.exists(path):
                 break
             time.sleep(delay)

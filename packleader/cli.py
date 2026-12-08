@@ -138,6 +138,24 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="root directory (repeatable)",
     )
+    judge_run = judge_sub.add_parser("run", help="run a judged try")
+    judge_run.add_argument("document", help="document file (UTF-8)")
+    judge_run.add_argument(
+        "--source", required=True, help="source file (UTF-8)"
+    )
+    judge_run.add_argument("--root", default=".", help="project root")
+    judge_run.add_argument("--member", default=None, help="member id")
+    judge_run.add_argument(
+        "--ref", default="HEAD", help="ref to judge at"
+    )
+    judge_run.add_argument(
+        "--timeout", type=int, default=None, help="minutes per try"
+    )
+    judge_run.add_argument(
+        "--extra-try",
+        action="store_true",
+        help="allow a try past 3",
+    )
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -529,6 +547,17 @@ def main(argv=None) -> int:
             for _cites_problem in _cites_problems:
                 print("!! %s" % _cites_problem)
             return 1 if _cites_problems else 0
+        if args.judge_command == "run":
+            from .judge import run as _judge_run
+            return _judge_run.judge(
+                args.document,
+                source=args.source,
+                root=args.root,
+                member=args.member,
+                ref=args.ref,
+                timeout=args.timeout,
+                extra_try=args.extra_try,
+            )
     if args.command == "agent":
         data: dict = {}
         pack_path = os.path.join(args.root, ".packleader", "product.toml")

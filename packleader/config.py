@@ -21,7 +21,7 @@ _REVIEWER_VALUES = ("radarhound", "none")
 
 _ROLE_NAMES = ("judge", "inventory", "implementer")
 
-_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents")
+_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge")
 _ROLE_FIELDS = ("agent", "model", "effort", "fallback")
 _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths")
 _MEMBER_FIELDS = ("role", "base", "path", "remote", "forge", "host")
@@ -431,6 +431,29 @@ def validate(data) -> tuple[list[str], list[str]]:
                                 "roles.%s.fallback[%d]: unknown agent '%s'"
                                 % (role_name, index, part)
                             )
+    if "judge" in data:
+        _judge_table = data["judge"]
+        if not isinstance(_judge_table, dict):
+            errors.append(
+                "judge: expected table, got %s" % _type_name(_judge_table)
+            )
+        else:
+            for _judge_key in _judge_table:
+                if _judge_key != "rules":
+                    warnings.append(
+                        "unknown key 'judge.%s' ignored" % _judge_key
+                    )
+            if "rules" in _judge_table:
+                _judge_rules = _judge_table["rules"]
+                if not isinstance(_judge_rules, list) or any(
+                    not isinstance(_judge_item, str)
+                    for _judge_item in _judge_rules
+                ):
+                    errors.append("judge.rules: expected list of strings")
+                else:
+                    for _judge_item in _judge_rules:
+                        if not _judge_item:
+                            errors.append("judge.rules: empty path")
     errors.sort()
     warnings.sort()
     return (errors, warnings)
