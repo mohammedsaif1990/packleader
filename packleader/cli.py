@@ -171,6 +171,25 @@ def _build_parser() -> argparse.ArgumentParser:
     rules_check_group.add_argument(
         "--user", action="store_true", help="check user CLAUDE.md"
     )
+    upgrade_parser = sub.add_parser(
+        "upgrade", help="check whether it is safe to upgrade"
+    )
+    upgrade_sub = upgrade_parser.add_subparsers(dest="upgrade_command")
+    upgrade_sub.required = True
+    upgrade_check = upgrade_sub.add_parser(
+        "check", help="check whether it is safe to upgrade now"
+    )
+    upgrade_check.add_argument(
+        "--tool",
+        default="packleader",
+        choices=("packleader", "radarhound"),
+        help="tool to check",
+    )
+    upgrade_check.add_argument(
+        "--version",
+        default=None,
+        help="target version (default: latest on PyPI)",
+    )
     return parser
 
 
@@ -434,5 +453,73 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
             return 1
+    if args.command == "upgrade":
+        if args.upgrade_command == "check":
+            from . import upgrade as _upgrade
+            _tool = args.tool
+            _pypi = {"packleader": "packleader",
+                     "radarhound": "radarhound"}[_tool]
+            try:
+                if args.version:
+                    _target = args.version
+                else:
+                    _target = _upgrade.latest(_pypi)
+            except _upgrade.UpgradeError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+            if _tool == "packleader":
+                _installed = __version__
+            else:
+                _installed = "unknown"
+                try:
+                    import shutil as _shutil
+                    import subprocess as _subprocess
+                    _rh = _shutil.which("rh")
+                    if _rh is not None:
+                        if os.name == "nt":
+                            _vr = _subprocess.run(
+                                [_rh, "--version"],
+                                capture_output=True,
+                                text=True,
+                                creationflags=getattr(
+                                    _subprocess,
+                                    "CREATE_NO_WINDOW", 0x08000000),
+                            )
+                        else:
+                            _vr = _subprocess.run(
+                                [_rh, "--version"],
+                                capture_output=True,
+                                text=True,
+                            )
+                        if _vr.returncode == 0 and (_vr.stdout or "").strip():
+                            _installed = (_vr.stdout or "").strip().splitlines()[0].strip()
+                except OSError:
+                    _installed = "unknown"
+            print("tool: %s %s -> %s" % (_tool, _installed, _target))
+            _busy = _upgrade.busy({os.getpid(), os.getppid()})
+            if _busy:
+                print("busy:")
+                for _line in _busy:
+                    print("  %s" % _line)
+            else:
+                print("busy: none")
+            try:
+                _ready = _upgrade.in_index(_pypi, _target)
+            except _upgrade.UpgradeError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+            if _ready:
+                print("index: ready")
+            else:
+                print(
+                    "index: %s not in the PyPI index yet" % _target
+                )
+            if _installed == _target:
+                print("note: already at %s" % _target)
+            if _busy:
+                return 3
+            if not _ready:
+                return 4
+            return 0
     parser.print_help(sys.stdout)
     return 0
