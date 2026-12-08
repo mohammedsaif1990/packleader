@@ -96,6 +96,30 @@ def _build_parser() -> argparse.ArgumentParser:
         "--backlog", default=None, help="backlog file"
     )
     sub.add_parser("nag", help="Stop hook: point an idle session at the backlog")
+    judge_parser = sub.add_parser(
+        "judge", help="build judge prompts and score replies"
+    )
+    judge_sub = judge_parser.add_subparsers(dest="judge_command")
+    judge_sub.required = True
+    judge_prompt = judge_sub.add_parser("prompt", help="build a judge prompt")
+    judge_prompt.add_argument("document", help="document file (UTF-8)")
+    judge_prompt.add_argument(
+        "--source", required=True, help="source file (UTF-8)"
+    )
+    judge_prompt.add_argument("--repo", required=True, help="repository path")
+    judge_prompt.add_argument("--branch", required=True, help="branch name")
+    judge_prompt.add_argument("--sha", required=True, help="HEAD sha")
+    judge_prompt.add_argument("--out", required=True, help="output file (UTF-8)")
+    judge_prompt.add_argument(
+        "--rules", action="append", default=[], help="rules file (repeatable)"
+    )
+    judge_prompt.add_argument(
+        "--server-note", default="", help="server note text"
+    )
+    judge_score = judge_sub.add_parser(
+        "score", help="score a raw model reply"
+    )
+    judge_score.add_argument("raw", help="raw reply file (UTF-8)")
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -396,6 +420,63 @@ def main(argv=None) -> int:
     if args.command == "nag":
         from . import nag as _nag
         return _nag.run(sys.stdin)
+    if args.command == "judge":
+        if args.judge_command == "prompt":
+            from .judge import prompt as _judge_prompt
+            try:
+                _document = Path(args.document).read_text(encoding="utf-8")
+                _source = Path(args.source).read_text(encoding="utf-8")
+                _parts = []
+                for _rules_file in args.rules or []:
+                    _parts.append(
+                        Path(_rules_file).read_text(encoding="utf-8").strip()
+                    )
+                _rules_text = "; ".join(_parts)
+                _built = _judge_prompt.build(
+                    _document,
+                    _source,
+                    args.repo,
+                    args.branch,
+                    args.sha,
+                    rules=_rules_text,
+                    server_note=args.server_note,
+                )
+            except (OSError, _judge_prompt.PromptError) as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+            try:
+                Path(args.out).write_text(
+                    _built, encoding="utf-8", newline="\n"
+                )
+            except OSError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+            print("wrote %s" % args.out)
+            return 0
+        if args.judge_command == "score":
+            from .judge import score as _judge_score
+            try:
+                _raw_text = Path(args.raw).read_text(encoding="utf-8")
+            except OSError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                print("RESULT: fail unscorable")
+                return 2
+            try:
+                _data = _judge_score.parse(_raw_text)
+            except _judge_score.ScoreError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                print("RESULT: fail unscorable")
+                return 2
+            _computed, _lines = _judge_score.compute(_data["defects"])
+            print("model score %s | %s" % (_data["score"], _data["reason"]))
+            for _line in _lines:
+                print(_line)
+            print("COMPUTED %s" % _computed)
+            if _computed >= _judge_score.PASS_MARK:
+                print("RESULT: ok %s" % _computed)
+                return 0
+            print("RESULT: fail judge %s" % _computed)
+            return 1
     if args.command == "agent":
         data: dict = {}
         pack_path = os.path.join(args.root, ".packleader", "product.toml")
