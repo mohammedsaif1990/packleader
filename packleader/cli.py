@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
+import time
 from pathlib import Path
 
 from . import __version__, banner, config, install_check
@@ -204,6 +206,31 @@ def _build_parser() -> argparse.ArgumentParser:
         "--version",
         default=None,
         help="target version (default: latest on PyPI)",
+    )
+    upgrade_install = upgrade_sub.add_parser(
+        "install", help="install the target version when safe"
+    )
+    upgrade_install.add_argument(
+        "--tool",
+        default="packleader",
+        choices=("packleader", "radarhound"),
+        help="tool to install",
+    )
+    upgrade_install.add_argument(
+        "--version",
+        default=None,
+        help="target version (default: latest on PyPI)",
+    )
+    upgrade_install.add_argument(
+        "--wait",
+        type=int,
+        default=0,
+        help="minutes to wait for a free slot and the index",
+    )
+    upgrade_install.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print what would run without installing",
     )
     return parser
 
@@ -514,34 +541,7 @@ def main(argv=None) -> int:
             except _upgrade.UpgradeError as exc:
                 print("packleader: error: %s" % exc, file=sys.stderr)
                 return 2
-            if _tool == "packleader":
-                _installed = __version__
-            else:
-                _installed = "unknown"
-                try:
-                    import shutil as _shutil
-                    import subprocess as _subprocess
-                    _rh = _shutil.which("rh")
-                    if _rh is not None:
-                        if os.name == "nt":
-                            _vr = _subprocess.run(
-                                [_rh, "--version"],
-                                capture_output=True,
-                                text=True,
-                                creationflags=getattr(
-                                    _subprocess,
-                                    "CREATE_NO_WINDOW", 0x08000000),
-                            )
-                        else:
-                            _vr = _subprocess.run(
-                                [_rh, "--version"],
-                                capture_output=True,
-                                text=True,
-                            )
-                        if _vr.returncode == 0 and (_vr.stdout or "").strip():
-                            _installed = (_vr.stdout or "").strip().splitlines()[0].strip()
-                except OSError:
-                    _installed = "unknown"
+            _installed = _upgrade.installed(_tool)
             print("tool: %s %s -> %s" % (_tool, _installed, _target))
             _busy = _upgrade.busy({os.getpid(), os.getppid()})
             if _busy:
@@ -568,5 +568,133 @@ def main(argv=None) -> int:
             if not _ready:
                 return 4
             return 0
+        if args.upgrade_command == "install":
+            from . import upgrade as _upgrade
+            _tool = args.tool
+            _pypi = {"packleader": "packleader",
+                     "radarhound": "radarhound"}[_tool]
+            if args.wait < 0:
+                print(
+                    "packleader: error: --wait must be >= 0",
+                    file=sys.stderr,
+                )
+                return 2
+            try:
+                if args.version:
+                    _target = args.version
+                else:
+                    _target = _upgrade.latest(_pypi)
+            except _upgrade.UpgradeError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+            _installed = _upgrade.installed(_tool)
+            if _installed == _target:
+                print("already at %s" % _target)
+                return 0
+            if args.wait <= 0:
+                _busy = _upgrade.busy({os.getpid(), os.getppid()})
+                if _busy:
+                    print("busy:")
+                    for _line in _busy:
+                        print("  %s" % _line)
+                    return 3
+                try:
+                    _ready = _upgrade.in_index(_pypi, _target)
+                except _upgrade.UpgradeError as exc:
+                    print("packleader: error: %s" % exc, file=sys.stderr)
+                    return 2
+                if not _ready:
+                    print(
+                        "index: %s not in the PyPI index yet" % _target
+                    )
+                    return 4
+            else:
+                _prev = None
+                _start = time.monotonic()
+                while True:
+                    _busy = _upgrade.busy({os.getpid(), os.getppid()})
+                    if _busy:
+                        _state = "busy"
+                    else:
+                        try:
+                            _ready = _upgrade.in_index(_pypi, _target)
+                        except _upgrade.UpgradeError as exc:
+                            print(
+                                "packleader: error: %s" % exc,
+                                file=sys.stderr,
+                            )
+                            return 2
+                        _state = "go" if _ready else "index"
+                    if _state == "go":
+                        break
+                    if _prev is None or _state != _prev:
+                        print("waiting: %s" % _state)
+                    _prev = _state
+                    if time.monotonic() >= _start + args.wait * 60:
+                        if _state == "busy":
+                            print("busy:")
+                            for _line in _busy:
+                                print("  %s" % _line)
+                            return 3
+                        print(
+                            "index: %s not in the PyPI index yet" % _target
+                        )
+                        return 4
+                    time.sleep(_upgrade.POLL_S)
+            _uv = os.environ.get("PACKLEADER_UV") or shutil.which("uv")
+            if not _uv:
+                print("packleader: error: uv not found", file=sys.stderr)
+                return 2
+            _handoff = (os.name == "nt" and _tool == "packleader")
+            if args.dry_run:
+                if _handoff:
+                    _script_path, _log_path = _upgrade.handoff_paths()
+                    try:
+                        _text = _upgrade.handoff_script(
+                            _uv, _pypi, _target,
+                            sorted({os.getpid(), os.getppid()}), _log_path,
+                        )
+                    except _upgrade.UpgradeError as exc:
+                        print(
+                            "packleader: error: %s" % exc, file=sys.stderr)
+                        return 2
+                    print("would hand off: %s" % _script_path)
+                    print(_text)
+                    return 0
+                _argv = [_uv, "tool", "install", "--refresh",
+                         "%s==%s" % (_pypi, _target)]
+                print("would run: %s" % " ".join(_argv))
+                return 0
+            if _handoff:
+                _script_path, _log_path = _upgrade.handoff_paths()
+                try:
+                    _text = _upgrade.handoff_script(
+                        _uv, _pypi, _target,
+                        sorted({os.getpid(), os.getppid()}), _log_path,
+                    )
+                except _upgrade.UpgradeError as exc:
+                    print("packleader: error: %s" % exc, file=sys.stderr)
+                    return 2
+                try:
+                    _upgrade.start_handoff(_text, _script_path)
+                except OSError as exc:
+                    print("packleader: error: %s" % exc, file=sys.stderr)
+                    return 2
+                print(
+                    "installing %s==%s after this pl exits; log: %s"
+                    % (_pypi, _target, _log_path)
+                )
+                return 0
+            _rc, _tail = _upgrade.install(_uv, _pypi, _target)
+            for _line in _tail:
+                print(_line)
+            if _rc == 0:
+                print("installed: %s==%s" % (_pypi, _target))
+                return 0
+            print(
+                "packleader: error: install failed (exit %d)" % _rc,
+                file=sys.stderr,
+            )
+            return 5
     parser.print_help(sys.stdout)
     return 0

@@ -11,6 +11,8 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+import time
 import urllib.request
 
 BUSY_RE = re.compile(
@@ -161,3 +163,160 @@ def in_index(pkg: str, version: str) -> bool:
         if needle_mid in name or needle_end in name:
             return True
     return False
+
+
+POLL_S = 30
+
+
+def installed(tool: str) -> str:
+    """Return the installed version of tool, or "unknown" when not found."""
+    if tool == "packleader":
+        from . import __version__
+        return __version__
+    try:
+        rh = shutil.which("rh")
+        if rh is None:
+            return "unknown"
+        if os.name == "nt":
+            vr = subprocess.run(
+                [rh, "--version"],
+                capture_output=True,
+                text=True,
+                creationflags=getattr(
+                    subprocess, "CREATE_NO_WINDOW", 0x08000000),
+            )
+        else:
+            vr = subprocess.run(
+                [rh, "--version"],
+                capture_output=True,
+                text=True,
+            )
+        if vr.returncode == 0 and (vr.stdout or "").strip():
+            return (vr.stdout or "").strip().splitlines()[0].strip()
+    except OSError:
+        return "unknown"
+    return "unknown"
+
+
+def _uv_run(argv: list[str]):
+    """Run one uv argv, capturing output as text."""
+    if os.name == "nt":
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(
+                subprocess, "CREATE_NO_WINDOW", 0x08000000),
+        )
+    return subprocess.run(
+        argv,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+
+def install(uv: str, pkg: str, version: str) -> tuple[int, list[str]]:
+    """Run the foreground uv install with the pyvenv repair; print nothing."""
+    install_argv = [uv, "tool", "install", "--refresh", "%s==%s" % (pkg, version)]
+    result = _uv_run(install_argv)
+    combined = (result.stdout or "") + (result.stderr or "")
+    if result.returncode != 0 and "No pyvenv.cfg" in combined:
+        _uv_run([uv, "tool", "uninstall", pkg])
+        result = _uv_run(install_argv)
+    text = (result.stdout or "") + "\n" + (result.stderr or "")
+    tail = [line for line in text.splitlines() if line.strip()][-20:]
+    return (result.returncode, tail)
+
+
+def _quote_cmd_arg(value: str) -> str:
+    """Quote one cmd argv element; refuse values cmd cannot pass through."""
+    text = value if isinstance(value, str) else str(value)
+    for bad in ('"', "%", "\r", "\n"):
+        if bad in text:
+            raise UpgradeError("unsupported character in upgrade path")
+    return '"%s"' % text
+
+
+def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str) -> str:
+    """Build the Windows hand-off .cmd text (CRLF) that installs after exit."""
+    install_argv = [
+        uv, "tool", "install", "--refresh", "%s==%s" % (pkg, version)]
+    repair_argv = [uv, "tool", "uninstall", pkg]
+    install_cmd = " ".join(_quote_cmd_arg(arg) for arg in install_argv)
+    repair_cmd = " ".join(_quote_cmd_arg(arg) for arg in repair_argv)
+    log_q = _quote_cmd_arg(log_path)
+    lines = ["@echo off"]
+    for pid in pids:
+        tag = "%d" % int(pid)
+        lines.append("set PLW=0")
+        lines.append(":plwait_" + tag)
+        lines.append(
+            '"%SystemRoot%\\System32\\tasklist.exe" /fi "PID eq ' + tag
+            + '" /nh | "%SystemRoot%\\System32\\find.exe" " '
+            + tag + ' " >nul')
+        lines.append("if errorlevel 1 goto pldone_" + tag)
+        lines.append("if %PLW% GEQ 120 goto pldone_" + tag)
+        lines.append("set /a PLW+=1")
+        lines.append('"%SystemRoot%\\System32\\PING.EXE" -n 2 127.0.0.1 >nul')
+        lines.append("goto plwait_" + tag)
+        lines.append(":pldone_" + tag)
+    lines.append("call " + install_cmd + " >> " + log_q + " 2>&1")
+    lines.append("set PLRC=%errorlevel%")
+    lines.append("if %PLRC% NEQ 0 goto plpyvenv")
+    lines.append("goto plinstalled")
+    lines.append(":plpyvenv")
+    lines.append(
+        '"%SystemRoot%\\System32\\findstr.exe" /c:"No pyvenv.cfg" '
+        + log_q + " >nul")
+    lines.append("if errorlevel 1 goto plinstalled")
+    lines.append("call " + repair_cmd + " >> " + log_q + " 2>&1")
+    lines.append("call " + install_cmd + " >> " + log_q + " 2>&1")
+    lines.append("set PLRC=%errorlevel%")
+    lines.append(":plinstalled")
+    lines.append(">> " + log_q + " echo exit=%PLRC%")
+    lines.append(":plend")
+    return "\r\n".join(lines) + "\r\n"
+
+
+def handoff_paths() -> tuple[str, str]:
+    """Name the hand-off script and log in the system temp dir."""
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    base = os.path.join(
+        tempfile.gettempdir(), "packleader-upgrade-%s" % stamp)
+    return (base + ".cmd", base + ".log")
+
+
+def start_handoff(script_text: str, script_path: str):
+    """Write the hand-off script and start it detached; return the process."""
+    with open(script_path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(script_text)
+    cmd = ["cmd", "/v:off", "/c", script_path]
+    flags = (
+        getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+    )
+    devnull = subprocess.DEVNULL
+    try:
+        return subprocess.Popen(
+            cmd,
+            stdin=devnull,
+            stdout=devnull,
+            stderr=devnull,
+            creationflags=flags,
+        )
+    except OSError:
+        return subprocess.Popen(
+            cmd,
+            stdin=devnull,
+            stdout=devnull,
+            stderr=devnull,
+            creationflags=(
+                flags & ~getattr(
+                    subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+            ),
+        )
