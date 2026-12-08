@@ -1,0 +1,199 @@
+"""Pre-judge gate: cheap checks run before any judge call is spent."""
+
+from __future__ import annotations
+
+import re
+
+from . import cites as _cites
+
+DOCUMENT_MARKER = "## The document being scored"
+
+INVENTORY_HEAD = re.compile(r"^##\s+Inventory\b")
+DO_HEAD = re.compile(r"^##\s+Do\b")
+ALSO_HEAD = re.compile(r"^##\s+Also\b")
+SECTION_HEAD = re.compile(r"^##\s+")
+SUB_HEAD = re.compile(r"^###\s+")
+STEP_RE = re.compile(r"^(\d+)\. ")
+
+INVENTORY_NAMES = (
+    "Functions changed",
+    "Siblings",
+    "Registration",
+    "Edges",
+    "Harness",
+    "State readers",
+    "Tests pinning today",
+)
+
+BULLET_START = re.compile(r"^- T\d+[a-z]?\b")
+BULLET_ID = re.compile(r"^- (T\d+[a-z]?)\b")
+
+POINTER_RE = re.compile(
+    r"\b(same\s+(rule|way|check|logic|handling)\s+as"
+    r"|as `[^`]+` does"
+    r"|mirror(s|ing)? )",
+    re.IGNORECASE,
+)
+
+OPEN_QUESTION_RE = re.compile(
+    r"\b(TBD|find out which|not yet established|if none\b,?)",
+    re.IGNORECASE,
+)
+
+
+def document(text):
+    """Return the scored part of a built prompt, else the whole text."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if DOCUMENT_MARKER in line:
+            rest = lines[i + 1:]
+            out = "\n".join(rest)
+            if rest and text.endswith("\n"):
+                out += "\n"
+            return out
+    return text
+
+
+def _section(lines, head_re):
+    """Return (start, end) for a ## section, or None when absent."""
+    start = None
+    for i, line in enumerate(lines):
+        if head_re.match(line):
+            start = i
+            break
+    if start is None:
+        return None
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if SECTION_HEAD.match(lines[j]):
+            end = j
+            break
+    return (start, end)
+
+
+def _is_filler(line):
+    """Blank lines and table-rule lines carry no inventory content."""
+    if line.strip() == "":
+        return True
+    return all(ch in "|-: \t" for ch in line)
+
+
+def _inventory_bodies(seclines):
+    """Map each known ### heading to its body lines."""
+    pos = {}
+    for idx, line in enumerate(seclines):
+        if SUB_HEAD.match(line):
+            for name in INVENTORY_NAMES:
+                pat = r"^###\s+" + re.escape(name)
+                if re.match(pat, line) and name not in pos:
+                    pos[name] = idx
+    bodies = {}
+    for name, idx in pos.items():
+        end = len(seclines)
+        for j in range(idx + 1, len(seclines)):
+            if SUB_HEAD.match(seclines[j]):
+                end = j
+                break
+        bodies[name] = seclines[idx + 1:end]
+    return pos, bodies
+
+
+def _bullets(lines):
+    """Collect (id, text) for every - T<n> test bullet."""
+    starts = [i for i, line in enumerate(lines) if BULLET_START.match(line)]
+    out = []
+    for i in starts:
+        j = i + 1
+        while j < len(lines):
+            if BULLET_START.match(lines[j]):
+                break
+            if lines[j] != "" and not lines[j][0].isspace():
+                break
+            j += 1
+        first = lines[i]
+        bid = BULLET_ID.match(first).group(1)
+        out.append((bid, "\n".join(lines[i:j])))
+    return out
+
+
+def check(doc, roots):
+    """Return one plain-text problem per failed gate check, in order."""
+    problems = []
+    lines = doc.splitlines()
+    inv = _section(lines, INVENTORY_HEAD)
+    if inv is None:
+        problems.append(
+            'no "## Inventory" section (build it from greps before the design)'
+        )
+    else:
+        seclines = lines[inv[0]:inv[1]]
+        pos, bodies = _inventory_bodies(seclines)
+        for name in INVENTORY_NAMES:
+            if name not in pos:
+                problems.append("Inventory lacks ### %s" % name)
+            elif not any(not _is_filler(item) for item in bodies[name]):
+                problems.append("Inventory ### %s is empty" % name)
+        if "Functions changed" in pos:
+            body = bodies["Functions changed"]
+            if any(not _is_filler(item) for item in body):
+                text = "\n".join(body)
+                if (
+                    "grep" not in text.lower()
+                    and "count" not in text.lower()
+                    and "N =" not in text
+                    and re.search(r"\(\d+\)", text) is None
+                ):
+                    problems.append(
+                        "Inventory ### Functions changed shows no grep or "
+                        "count: callers must come from a grep"
+                    )
+    bullets = _bullets(lines)
+    for bid, btext in bullets:
+        if "`" not in btext:
+            problems.append(
+                "test %s asserts no exact backticked literal" % bid
+            )
+        low = btext.lower()
+        if (
+            "red on base:" not in low
+            and "regression guard (passes on base" not in low
+            and "regression guard (passes on the base" not in low
+        ):
+            problems.append('test %s has no "Red on base:" clause' % bid)
+    for match in POINTER_RE.finditer(doc):
+        num = doc.count("\n", 0, match.start()) + 1
+        problems.append(
+            'line %d: "%s" points at another rule instead of stating it; '
+            "write the rule out" % (num, match.group(0))
+        )
+    done = _section(lines, DO_HEAD)
+    if done is not None:
+        steps = []
+        for line in lines[done[0]:done[1]]:
+            hit = STEP_RE.match(line)
+            if hit:
+                steps.append(hit.group(1))
+        for num in steps:
+            cover = re.compile(r"\(Do[^)]*\b" + num + r"\b[^)]*\)")
+            seen = any(cover.search(btext) for _, btext in bullets)
+            if not seen:
+                note = re.compile(
+                    r"^(?:UNVERIFIED|No test)\s*:?\s*Do\b.*\b" + num + r"\b"
+                )
+                seen = any(note.search(line) for line in lines)
+            if not seen:
+                problems.append(
+                    'Do %s has no test: name it "(Do %s)" in a test bullet, '
+                    'or add "No test: Do %s because ..."' % (num, num, num)
+                )
+    if any(ALSO_HEAD.match(line) for line in lines):
+        problems.append('"## Also" section: rewrite the item in place')
+    if OPEN_QUESTION_RE.search(doc):
+        problems.append(
+            "open question (TB-D / find out / if none-style wording): "
+            "settle it before judging"
+        )
+    cite_problems, _ = _cites.scan(doc, roots)
+    for item in cite_problems:
+        problems.append("cite: " + item)
+    return problems

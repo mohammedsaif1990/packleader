@@ -120,6 +120,24 @@ def _build_parser() -> argparse.ArgumentParser:
         "score", help="score a raw model reply"
     )
     judge_score.add_argument("raw", help="raw reply file (UTF-8)")
+    judge_gate = judge_sub.add_parser("gate", help="run the pre-judge gate")
+    judge_gate.add_argument("file", help="document file (UTF-8)")
+    judge_gate.add_argument(
+        "--root",
+        action="append",
+        default=None,
+        help="root directory (repeatable)",
+    )
+    judge_cites = judge_sub.add_parser(
+        "cites", help="resolve file:line cites"
+    )
+    judge_cites.add_argument("file", help="document file (UTF-8)")
+    judge_cites.add_argument(
+        "--root",
+        action="append",
+        default=None,
+        help="root directory (repeatable)",
+    )
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -477,6 +495,40 @@ def main(argv=None) -> int:
                 return 0
             print("RESULT: fail judge %s" % _computed)
             return 1
+        if args.judge_command == "gate":
+            from .judge import gate as _judge_gate
+            try:
+                _gate_text = Path(args.file).read_text(encoding="utf-8")
+            except (OSError, UnicodeError) as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+            _gate_roots = args.root if args.root else ["."]
+            _gate_problems = _judge_gate.check(
+                _judge_gate.document(_gate_text), _gate_roots
+            )
+            for _gate_problem in _gate_problems:
+                print("- %s" % _gate_problem)
+            if _gate_problems:
+                print("GATE: fail %d problems" % len(_gate_problems))
+                return 1
+            print("GATE: ok")
+            return 0
+        if args.judge_command == "cites":
+            from .judge import cites as _judge_cites
+            try:
+                _cites_text = Path(args.file).read_text(encoding="utf-8")
+            except (OSError, UnicodeError) as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+            _cites_roots = args.root if args.root else ["."]
+            _cites_problems, _cites_report = _judge_cites.scan(
+                _cites_text, _cites_roots
+            )
+            if _cites_report:
+                print(_cites_report)
+            for _cites_problem in _cites_problems:
+                print("!! %s" % _cites_problem)
+            return 1 if _cites_problems else 0
     if args.command == "agent":
         data: dict = {}
         pack_path = os.path.join(args.root, ".packleader", "product.toml")
