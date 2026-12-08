@@ -1,11 +1,15 @@
 """Canary checks 1-6 (Do 3, tests T3-T6)."""
 
+import contextlib
+import io
+import json
 import os
 import re
 import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -422,7 +426,8 @@ class B3cT2RoResultTest(unittest.TestCase):
                     )
                     self.assertEqual(hung.checks["4"], "fail")
                     self.assertEqual(hung.checks["6"], "fail")
-                    self.assertEqual(hung.checks["3"], "pass")
+                    self.assertEqual(hung.checks["3"], "skip")
+                    self.assertFalse(hung.passed)
             with temp_dir(
                 prefix="pl-test-b3c-t2-cache-"
             ) as cache:
@@ -435,7 +440,8 @@ class B3cT2RoResultTest(unittest.TestCase):
                         poll_s=0.1,
                     )
                     self.assertEqual(rc1.checks["4"], "fail")
-                    self.assertEqual(rc1.checks["3"], "pass")
+                    self.assertEqual(rc1.checks["3"], "skip")
+                    self.assertFalse(rc1.passed)
 
 
 class B3cT3ExeHashTest(unittest.TestCase):
@@ -531,6 +537,187 @@ class B3cT5CacheErrorTest(unittest.TestCase):
                 )
                 self.assertTrue(res.passed)
                 self.assertTrue(res.cache_error)
+
+
+class BL28Test(unittest.TestCase):
+    def test_bl28_t2_path_changes_key(self):
+        with temp_dir(prefix="pl-test-bl28-t2-") as tmp:
+            script = _write_fake(tmp)
+            tpl = _make_tpl(script, "good")
+            self.assertNotEqual(
+                canary.cmd_hash(tpl, "m", "e", None, "A"),
+                canary.cmd_hash(tpl, "m", "e", None, "B"),
+            )
+            self.assertEqual(
+                canary.cmd_hash(tpl, "m", "e"),
+                canary.cmd_hash(tpl, "m", "e", None, None),
+            )
+
+    def test_bl28_t3_skip_not_cached(self):
+        with temp_dir(prefix="pl-test-bl28-t3-") as tmp:
+            script = _write_fake(tmp)
+            with temp_dir(
+                prefix="pl-test-bl28-t3-cache-"
+            ) as cache:
+                with mock.patch.dict(
+                    os.environ, {"PACKLEADER_CANARY_DIR": cache}
+                ):
+                    first = canary.run_canary(
+                        _make_tpl(script, "quick"),
+                        timeout_s=60,
+                        poll_s=0.1,
+                    )
+                    self.assertEqual(first.checks["5"], "skip")
+                    self.assertTrue(first.passed)
+                    self.assertFalse(first.cached)
+                    cache_file = canary.cache_dir() / (
+                        "%s-%s.json"
+                        % (
+                            canary.host_name(),
+                            canary.safe_name("fake"),
+                        )
+                    )
+                    self.assertFalse(cache_file.exists())
+                    second = canary.run_canary(
+                        _make_tpl(script, "quick"),
+                        timeout_s=60,
+                        poll_s=0.1,
+                    )
+                    self.assertFalse(second.cached)
+
+    def test_bl28_t4_stale_at_misses(self):
+        with temp_dir(prefix="pl-test-bl28-t4-") as tmp:
+            script = _write_fake(tmp)
+            tpl = _make_tpl(script, "good")
+            with temp_dir(
+                prefix="pl-test-bl28-t4-cache-"
+            ) as cache:
+                with mock.patch.dict(
+                    os.environ, {"PACKLEADER_CANARY_DIR": cache}
+                ):
+                    first = canary.run_canary(
+                        tpl, timeout_s=60, poll_s=0.1
+                    )
+                    self.assertFalse(first.cached)
+                    cache_file = canary.cache_dir() / (
+                        "%s-%s.json"
+                        % (
+                            canary.host_name(),
+                            canary.safe_name("fake"),
+                        )
+                    )
+                    payload = json.loads(
+                        cache_file.read_text(encoding="utf-8")
+                    )
+                    payload["at"] = (
+                        datetime.now(timezone.utc)
+                        - timedelta(days=8)
+                    ).isoformat()
+                    cache_file.write_text(
+                        json.dumps(payload, sort_keys=True) + "\n",
+                        encoding="utf-8",
+                    )
+                    stale = canary.run_canary(
+                        tpl, timeout_s=60, poll_s=0.1
+                    )
+                    self.assertFalse(stale.cached)
+                    payload = json.loads(
+                        cache_file.read_text(encoding="utf-8")
+                    )
+                    del payload["at"]
+                    cache_file.write_text(
+                        json.dumps(payload, sort_keys=True) + "\n",
+                        encoding="utf-8",
+                    )
+                    missing = canary.run_canary(
+                        tpl, timeout_s=60, poll_s=0.1
+                    )
+                    self.assertFalse(missing.cached)
+
+    def test_bl28_t5_cleanup_stop_failure_prints(self):
+        with temp_dir(prefix="pl-test-bl28-t5-") as tmp:
+            script = _write_fake(tmp)
+            hang_tpl = _make_tpl(script, "hang")
+            victim_tpl = _make_tpl(script, "good")
+            with temp_dir(
+                prefix="pl-test-bl28-t5-cache-"
+            ) as cache:
+                with mock.patch.dict(
+                    os.environ, {"PACKLEADER_CANARY_DIR": cache}
+                ):
+                    started = []
+
+                    def _boom(root, tpl_arg, form, **kwargs):
+                        job_id = template.run_agent(
+                            root,
+                            hang_tpl,
+                            "rw",
+                            workdir=root,
+                            prompt="x",
+                        )
+                        started.append(job_id)
+                        raise jobs.JobError("boom")
+
+                    real_stop = jobs.stop
+
+                    def _stop_then_fail(work_arg, job_id_arg, *args, **kwargs):
+                        result = real_stop(
+                            work_arg, job_id_arg, *args, **kwargs
+                        )
+                        raise jobs.JobError("nope")
+
+                    buf = io.StringIO()
+                    with mock.patch.object(
+                        template, "run_and_wait", side_effect=_boom
+                    ):
+                        with mock.patch.object(
+                            canary.jobs,
+                            "stop",
+                            side_effect=_stop_then_fail,
+                        ):
+                            with contextlib.redirect_stderr(buf):
+                                with self.assertRaises(jobs.JobError):
+                                    canary.run_canary(
+                                        victim_tpl,
+                                        timeout_s=60,
+                                        poll_s=0.1,
+                                    )
+                    self.assertTrue(started)
+                    err = buf.getvalue()
+                    self.assertIn(
+                        "canary: cleanup could not stop job", err
+                    )
+                    self.assertIn("nope", err)
+
+    def test_bl28_t6_identity_independent_of_cwd(self):
+        with temp_dir(prefix="pl-test-bl28-t6-") as tmp:
+            script = _write_fake(tmp)
+            tpl = _make_tpl(script, "good")
+            prev = os.getcwd()
+            try:
+                with temp_dir(
+                    prefix="pl-test-bl28-t6-cwd-a-"
+                ) as dir_a:
+                    with temp_dir(
+                        prefix="pl-test-bl28-t6-cwd-b-"
+                    ) as dir_b:
+                        os.chdir(dir_a)
+                        first = canary.exe_identity(tpl)
+                        os.chdir(dir_b)
+                        second = canary.exe_identity(tpl)
+            finally:
+                os.chdir(prev)
+            self.assertEqual(first, second)
+            expected = os.path.join(
+                tempfile.gettempdir(), "pl-canary-work"
+            )
+            with mock.patch.object(
+                template, "render", wraps=template.render
+            ) as spy:
+                canary.exe_identity(tpl)
+            self.assertTrue(spy.call_args_list)
+            for call in spy.call_args_list:
+                self.assertEqual(call[1]["workdir"], expected)
 
 
 if __name__ == "__main__":

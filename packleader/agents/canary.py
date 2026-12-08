@@ -9,6 +9,7 @@ import re
 import secrets
 import shutil
 import socket
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -40,8 +41,10 @@ STOP_PROMPT = (
     ".packleader/run/canary_stop.md."
 )
 
+CACHE_MAX_AGE_S = 7 * 24 * 3600
 
-def cmd_hash(tpl, model, effort, exe=None) -> str:
+
+def cmd_hash(tpl, model, effort, exe=None, path=None) -> str:
     obj = {
         "rw": tpl.rw,
         "ro": tpl.ro,
@@ -51,6 +54,8 @@ def cmd_hash(tpl, model, effort, exe=None) -> str:
     }
     if exe is not None:
         obj["exe"] = exe
+    if path is not None:
+        obj["path"] = path
     payload = json.dumps(
         obj,
         sort_keys=True,
@@ -59,12 +64,13 @@ def cmd_hash(tpl, model, effort, exe=None) -> str:
 
 
 def exe_identity(tpl) -> tuple:
+    neutral = os.path.join(tempfile.gettempdir(), "pl-canary-work")
     argv = template.render(
         tpl,
         "rw",
-        workdir=os.getcwd(),
+        workdir=neutral,
         prompt="x",
-        env=template.render_env(tpl, workdir=os.getcwd()),
+        env=template.render_env(tpl, workdir=neutral),
     )
     path = argv[0]
     st = os.stat(path)
@@ -152,7 +158,9 @@ def run_canary(
     """Run canary checks 1-6 for ``tpl`` in a throwaway temp sandbox."""
     model_v = tpl.model if model is None else model
     effort_v = tpl.effort if effort is None else effort
-    digest = cmd_hash(tpl, model_v, effort_v, exe_identity(tpl))
+    digest = cmd_hash(
+        tpl, model_v, effort_v, exe_identity(tpl), os.environ.get("PATH", "")
+    )
     host = host_name()
     cache_error: str | None = None
     directory = None
@@ -183,17 +191,37 @@ def run_canary(
                 if isinstance(saved, dict) and all(
                     key in saved for key in ("1", "2", "3", "4", "5", "6")
                 ):
-                    return CanaryResult(
-                        tpl.name,
-                        host,
-                        digest,
-                        {
-                            key: str(saved[key])
-                            for key in ("1", "2", "3", "4", "5", "6")
-                        },
-                        True,
-                        True,
-                    )
+                    fresh = False
+                    at_raw = payload.get("at")
+                    if isinstance(at_raw, str):
+                        try:
+                            at_dt = datetime.fromisoformat(at_raw)
+                        except (ValueError, TypeError):
+                            at_dt = None
+                        if at_dt is not None and at_dt.tzinfo is not None:
+                            try:
+                                age_s = (
+                                    datetime.now(timezone.utc) - at_dt
+                                ).total_seconds()
+                            except Exception:
+                                age_s = None
+                            if (
+                                age_s is not None
+                                and 0 <= age_s <= CACHE_MAX_AGE_S
+                            ):
+                                fresh = True
+                    if fresh:
+                        return CanaryResult(
+                            tpl.name,
+                            host,
+                            digest,
+                            {
+                                key: str(saved[key])
+                                for key in ("1", "2", "3", "4", "5", "6")
+                            },
+                            True,
+                            True,
+                        )
     base = tempfile.mkdtemp(prefix="pl-canary-")
     try:
         work = os.path.join(base, "work")
@@ -263,9 +291,11 @@ def run_canary(
                 poll_s=poll_s,
             )
             if res_b.timed_out:
+                checks["3"] = "skip"
                 checks["4"] = "fail"
                 checks["6"] = "fail"
             elif res_b.state != "DONE" or res_b.rc != 0:
+                checks["3"] = "skip"
                 checks["4"] = "fail"
             else:
                 after = _snapshot_files(work)
@@ -319,7 +349,11 @@ def run_canary(
                         checks["5"] = "fail"
         passed = all(value != "fail" for value in checks.values())
         at = datetime.now(timezone.utc).isoformat()
-        if cache_file is not None:
+        if (
+            cache_file is not None
+            and passed
+            and all(value != "skip" for value in checks.values())
+        ):
             try:
                 with open(cache_file, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(
@@ -348,10 +382,19 @@ def run_canary(
             job_paths = []
         for job_path in job_paths:
             try:
-                if jobs.state(work, job_path.stem).name == "RUNNING":
-                    jobs.stop(work, job_path.stem)
+                running = jobs.state(work, job_path.stem).name == "RUNNING"
             except (jobs.JobError, OSError):
-                pass
+                continue
+            if not running:
+                continue
+            try:
+                jobs.stop(work, job_path.stem)
+            except (jobs.JobError, OSError) as exc:
+                print(
+                    "canary: cleanup could not stop job %s: %s"
+                    % (job_path.stem, exc),
+                    file=sys.stderr,
+                )
         for _ in range(20):
             shutil.rmtree(base, ignore_errors=True)
             if not os.path.exists(base):
