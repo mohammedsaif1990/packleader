@@ -90,11 +90,15 @@ def ensure_dir(alias: str) -> None:
     _run(alias, argv)
 
 
-def run_ps(alias: str, text: str) -> str:
+def run_ps(alias: str, text: str, host_dir=None) -> str:
     """Run PowerShell *text* on the host inline, return its stdout."""
+    if host_dir is None:
+        d_line = "$d = Join-Path (Get-Location).Path '.packleader\\jobs'\n"
+    else:
+        d_line = "$d = '%s'\n" % str(host_dir).replace("/", "\\")
     full = (
         "$ProgressPreference = 'SilentlyContinue'\n"
-        + "$d = Join-Path (Get-Location).Path '.packleader\\jobs'\n"
+        + d_line
         + text
     )
     data = "\r\n".join(full.splitlines()) + "\r\n"
@@ -115,14 +119,18 @@ def run_ps(alias: str, text: str) -> str:
     return _run(alias, ssh).rstrip()
 
 
-def fetch(alias: str, name: str, local_path) -> None:
+def fetch(alias: str, name: str, local_path, host_dir=None) -> None:
     """Copy remote ``<name>`` over *local_path* (one scp call)."""
+    if host_dir is None:
+        remote = "%s:%s/%s" % (alias, _REMOTE_JOBS, name)
+    else:
+        remote = "%s:%s/%s" % (alias, str(host_dir).replace("\\", "/"), name)
     argv = scp_argv() + [
         "-o",
         "BatchMode=yes",
         "-o",
         "ConnectTimeout=20",
-        "%s:%s/%s" % (alias, _REMOTE_JOBS, name),
+        remote,
         str(local_path),
     ]
     _run(alias, argv)
@@ -135,7 +143,7 @@ def _cmd_arg(arg: str) -> str:
     return arg
 
 
-def start(alias, job_id, argv, cwd) -> int:
+def start(alias, job_id, argv, cwd, host_dir=None) -> int:
     """Start a remote job body and return the remote pid (D3)."""
     for element in argv:
         for ch in element:
@@ -172,7 +180,7 @@ def start(alias, job_id, argv, cwd) -> int:
         '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine="cmd /v:off /c ""$d\\%s.cmd"""; CurrentDirectory=$d; ProcessStartupInformation=$si}' % job_id,
         'if ($r.ReturnValue -eq 0) { Write-Output ("PID=" + $r.ProcessId) } else { Write-Output ("ERR=" + $r.ReturnValue) }',
     ]
-    out = run_ps(alias, "\n".join(script_lines))
+    out = run_ps(alias, "\n".join(script_lines), host_dir=host_dir)
     if out.startswith("PID="):
         try:
             return int(out[4:].strip())
@@ -183,7 +191,7 @@ def start(alias, job_id, argv, cwd) -> int:
     raise JobError("ssh %s: bad start reply" % alias)
 
 
-def state(alias, job_id, pid):
+def state(alias, job_id, pid, host_dir=None):
     """Read the remote job state for *pid* (D4)."""
     from packleader.jobs import JobState
     script = "\n".join(
@@ -198,7 +206,7 @@ def state(alias, job_id, pid):
             'Write-Output ("STATE {0} {1} {2}" -f $done, $rc, $alive)',
         ]
     )
-    out = run_ps(alias, script)
+    out = run_ps(alias, script, host_dir=host_dir)
     parts = out.split()
     if len(parts) != 4 or parts[0] != "STATE":
         raise JobError("ssh %s: bad state reply" % alias)
@@ -216,7 +224,7 @@ def state(alias, job_id, pid):
     return JobState("DIED", None, "no process")
 
 
-def stop(alias, job_id, pid) -> bool:
+def stop(alias, job_id, pid, host_dir=None) -> bool:
     """Kill the remote *pid* and wait up to 5 s for it to go (D5)."""
     script = "\n".join(
         [
@@ -229,7 +237,7 @@ def stop(alias, job_id, pid) -> bool:
             'if (Get-Process -Id %d -ErrorAction SilentlyContinue) { Write-Output "ALIVE" } else { Write-Output "STOPPED" }' % pid,
         ]
     )
-    out = run_ps(alias, script).strip()
+    out = run_ps(alias, script, host_dir=host_dir).strip()
     if out == "STOPPED":
         return True
     if out == "ALIVE":
@@ -239,6 +247,6 @@ def stop(alias, job_id, pid) -> bool:
     raise JobError("ssh %s: bad stop reply" % alias)
 
 
-def fetch_out(alias, job_id, local_path) -> None:
+def fetch_out(alias, job_id, local_path, host_dir=None) -> None:
     """Copy the remote ``<id>.out`` over *local_path* (D6)."""
-    fetch(alias, job_id + ".out", local_path)
+    fetch(alias, job_id + ".out", local_path, host_dir=host_dir)

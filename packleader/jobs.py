@@ -82,7 +82,24 @@ def _resolve_bare(prog, path):
     return found if found is not None else prog
 
 
-def _start_host(root, argv, cwd, tag, host, env) -> str:
+def _check_host_dir(host_dir: str) -> None:
+    text = host_dir if isinstance(host_dir, str) else str(host_dir)
+    ok = (
+        len(text) >= 3
+        and text[0] in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        and text[1] == ":"
+        and text[2] in "/\\"
+    )
+    if ok:
+        for ch in text:
+            if ch in "'\"%$`\r\n" or ord(ch) > 127:
+                ok = False
+                break
+    if not ok:
+        raise JobError("unsupported host dir: %s" % host_dir)
+
+
+def _start_host(root, argv, cwd, tag, host, env, host_dir=None) -> str:
     from packleader import remote_win
     if env is not None:
         raise JobError("env is not supported for host jobs")
@@ -96,12 +113,15 @@ def _start_host(root, argv, cwd, tag, host, env) -> str:
         for ch in cwd:
             if ch in '"%' or ch == "\n" or ch == "\r" or ord(ch) > 127:
                 raise JobError("unsupported character in remote command: %s" % ch)
+    if host_dir is not None:
+        _check_host_dir(host_dir)
     jobs_dir = _jobs_dir(root)
     payload = {
         "argv": list(argv),
         "cwd": None if cwd is None else str(cwd),
         "started": time.time(),
         "host": host,
+        "host_dir": host_dir,
     }
     base_id = _new_id(jobs_dir, tag)
     job_id = base_id
@@ -117,7 +137,7 @@ def _start_host(root, argv, cwd, tag, host, env) -> str:
     else:
         raise JobError("no free job id")
     try:
-        pid = remote_win.start(host, job_id, list(argv), None if cwd is None else str(cwd))
+        pid = remote_win.start(host, job_id, list(argv), None if cwd is None else str(cwd), host_dir=host_dir)
     except Exception:
         try:
             (jobs_dir / (job_id + ".json")).unlink()
@@ -129,7 +149,7 @@ def _start_host(root, argv, cwd, tag, host, env) -> str:
             handle.write("%d\n" % pid)
     except Exception:
         try:
-            remote_win.stop(host, job_id, pid)
+            remote_win.stop(host, job_id, pid, host_dir=host_dir)
         except JobError:
             pass
         try:
@@ -144,12 +164,14 @@ def _start_host(root, argv, cwd, tag, host, env) -> str:
     return job_id
 
 
-def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None) -> str:
+def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None, host_dir=None) -> str:
     if not argv:
         raise JobError("empty command")
     _check_tag(tag)
+    if host_dir is not None and host is None:
+        raise JobError("host_dir needs host")
     if host is not None:
-        return _start_host(root, argv, cwd, tag, host, env)
+        return _start_host(root, argv, cwd, tag, host, env, host_dir)
     jobs_dir = _jobs_dir(root)
     root_resolved = Path(str(root)).resolve()
     if cwd is None:
@@ -310,7 +332,7 @@ def state(root, job_id: str) -> JobState:
         present, pid = _read_int_file(jobs_dir / (job_id + ".pid"))
         if not present or pid is None:
             return JobState("DIED", None, "no pid")
-        return remote_win.state(data.get("host"), job_id, pid)
+        return remote_win.state(data.get("host"), job_id, pid, host_dir=data.get("host_dir"))
     if (jobs_dir / (job_id + ".done")).exists():
         present, value = _read_int_file(jobs_dir / (job_id + ".rc"))
         if present and value is not None:
@@ -352,7 +374,7 @@ def stop(root, job_id: str) -> bool:
         _, pid = _read_int_file(pid_path)
         if pid is None:
             return False
-        return remote_win.stop(data.get("host"), job_id, pid)
+        return remote_win.stop(data.get("host"), job_id, pid, host_dir=data.get("host_dir"))
     pid_path = jobs_dir / (job_id + ".pid")
     if not pid_path.exists():
         return False
@@ -407,7 +429,7 @@ def output(root, job_id: str) -> str:
     data = _read_json(jobs_dir, job_id)
     if data.get("host") is not None:
         from packleader import remote_win
-        remote_win.fetch_out(data.get("host"), job_id, jobs_dir / (job_id + ".out"))
+        remote_win.fetch_out(data.get("host"), job_id, jobs_dir / (job_id + ".out"), host_dir=data.get("host_dir"))
     return _read_out(jobs_dir, job_id)[0]
 
 
@@ -495,6 +517,7 @@ def watch(
         window = max(1, round(silent_min * 60 / poll_s))
     jobs_dir = _jobs_dir(root)
     host_alias = _read_json(jobs_dir, job_id).get("host")
+    host_dir = _read_json(jobs_dir, job_id).get("host_dir")
     if host_alias is not None:
         from packleader import remote_win as _remote_win
     root_path = Path(os.path.abspath(str(root)))
@@ -507,7 +530,7 @@ def watch(
         if host_alias is not None:
             try:
                 current = state(root, job_id)
-                _remote_win.fetch_out(host_alias, job_id, jobs_dir / (job_id + ".out"))
+                _remote_win.fetch_out(host_alias, job_id, jobs_dir / (job_id + ".out"), host_dir=host_dir)
             except JobError as exc:
                 host_fails += 1
                 if host_fails >= HOST_FAIL_LIMIT:
