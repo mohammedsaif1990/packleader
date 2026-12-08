@@ -80,6 +80,19 @@ def _build_parser() -> argparse.ArgumentParser:
     wait_parser.add_argument(
         "--poll", type=float, default=60.0, help="poll interval in seconds"
     )
+    status_parser = sub.add_parser("status", help="show job status")
+    status_parser.add_argument("--root", default=".", help="project root")
+    status_parser.add_argument(
+        "--json", action="store_true", help="print JSON output"
+    )
+    status_parser.add_argument(
+        "--peek",
+        action="store_true",
+        help="show output without updating the seen file",
+    )
+    status_parser.add_argument(
+        "--backlog", default=None, help="backlog file"
+    )
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -326,6 +339,21 @@ def main(argv=None) -> int:
         except jobs.JobError as exc:
             print("packleader: error: %s" % exc, file=sys.stderr)
             return 2
+    if args.command == "status":
+        from . import status as _status
+        data = _status.collect(
+            args.root, peek=args.peek, backlog=args.backlog
+        )
+        if args.json:
+            payload = {
+                "done": data["done"],
+                "ongoing": data["ongoing"],
+                "left": data["left"],
+            }
+            print(json.dumps(payload))
+        else:
+            print(_status.render(data))
+        return 0
     if args.command == "agent":
         data: dict = {}
         pack_path = os.path.join(args.root, ".packleader", "product.toml")
