@@ -1,18 +1,17 @@
-"""SSH/SCP transport to a Windows host (B6a-1a).
+"""SSH/SCP transport to a Windows host (B6a-2a).
 
 The host work dir is always ``.packleader\\jobs`` relative to the ssh login
 dir. This module never knows or stores an absolute remote path: scp paths are
 ``<alias>:.packleader/jobs/<name>`` (relative, so scp resolves them against
-the login dir), and scripts that need their own dir use ``$PSScriptRoot``.
+the login dir), and scripts that need their own dir use ``$d``.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
-import secrets
 import subprocess
-import tempfile
 
 from packleader.jobs import JobError
 
@@ -22,8 +21,6 @@ _ENSURE_DIR_CMD = (
     'powershell -NoProfile -Command '
     '"New-Item -ItemType Directory -Force -Path .packleader\\jobs | Out-Null"'
 )
-
-_SELF_DELETE_LINE = "Remove-Item -LiteralPath $PSCommandPath"
 
 
 def _program_argv(var_name: str, default: str) -> list:
@@ -94,41 +91,28 @@ def ensure_dir(alias: str) -> None:
 
 
 def run_ps(alias: str, text: str) -> str:
-    """Run PowerShell *text* on the host by script file, return its stdout."""
-    ensure_dir(alias)
-    hexpart = secrets.token_hex(4)
-    remote = "%s/s-%s.ps1" % (_REMOTE_JOBS, hexpart)
-    lines = text.splitlines()
-    lines.append(_SELF_DELETE_LINE)
-    data = "\r\n".join(lines) + "\r\n"
-    fd, tmp_path = tempfile.mkstemp(suffix=".ps1")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8-sig", newline="") as handle:
-            handle.write(data)
-        scp = scp_argv() + [
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=20",
-            tmp_path,
-            "%s:%s" % (alias, remote),
-        ]
-        _run(alias, scp)
-        ssh = ssh_argv() + [
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=20",
-            alias,
-            "powershell -NoProfile -ExecutionPolicy Bypass -File %s"
-            % remote.replace("/", "\\"),
-        ]
-        return _run(alias, ssh).rstrip()
-    finally:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
+    """Run PowerShell *text* on the host inline, return its stdout."""
+    full = (
+        "$ProgressPreference = 'SilentlyContinue'\n"
+        + "$d = Join-Path (Get-Location).Path '.packleader\\jobs'\n"
+        + text
+    )
+    data = "\r\n".join(full.splitlines()) + "\r\n"
+    encoded = base64.b64encode(data.encode("utf-16-le")).decode("ascii")
+    cmd = "powershell -NoProfile -NonInteractive -EncodedCommand " + encoded
+    if len(cmd) > 24000:
+        raise JobError(
+            "ssh %s: remote command too long (%d chars)" % (alias, len(cmd))
+        )
+    ssh = ssh_argv() + [
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=20",
+        alias,
+        cmd,
+    ]
+    return _run(alias, ssh).rstrip()
 
 
 def fetch(alias: str, name: str, local_path) -> None:
@@ -168,13 +152,16 @@ def start(alias, job_id, argv, cwd) -> int:
         '> "%%~dp0%s.rc" echo %%ERRORLEVEL%%' % job_id,
         '> "%%~dp0%s.done" echo done' % job_id,
     ]
-    script_lines = ["$body = @'"] + body_lines + [
+    script_lines = [
+        "New-Item -ItemType Directory -Force -Path $d | Out-Null",
+        "$body = @'",
+    ] + body_lines + [
         "'@",
-        '$bodyPath = Join-Path $PSScriptRoot "%s.cmd"' % job_id,
-        '$outPath = Join-Path $PSScriptRoot "%s.out"' % job_id,
+        '$bodyPath = Join-Path $d "%s.cmd"' % job_id,
+        '$outPath = Join-Path $d "%s.out"' % job_id,
         "[IO.File]::WriteAllText($bodyPath, $body, [Text.Encoding]::ASCII)",
         "[IO.File]::WriteAllText($outPath, '')",
-        '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine="cmd /c ""$PSScriptRoot\\%s.cmd"""; CurrentDirectory=$PSScriptRoot}' % job_id,
+        '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine="cmd /c ""$d\\%s.cmd"""; CurrentDirectory=$d}' % job_id,
         'if ($r.ReturnValue -eq 0) { Write-Output ("PID=" + $r.ProcessId) } else { Write-Output ("ERR=" + $r.ReturnValue) }',
     ]
     out = run_ps(alias, "\n".join(script_lines))
@@ -193,8 +180,8 @@ def state(alias, job_id, pid):
     from packleader.jobs import JobState
     script = "\n".join(
         [
-            '$donePath = Join-Path $PSScriptRoot "%s.done"' % job_id,
-            '$rcPath = Join-Path $PSScriptRoot "%s.rc"' % job_id,
+            '$donePath = Join-Path $d "%s.done"' % job_id,
+            '$rcPath = Join-Path $d "%s.rc"' % job_id,
             "if (Test-Path -LiteralPath $donePath) { $done = 1 } else { $done = 0 }",
             '$rc = "-"',
             'if (Test-Path -LiteralPath $rcPath) { $t = ([IO.File]::ReadAllText($rcPath)).Trim(); if ($t -ne "") { $rc = $t } }',

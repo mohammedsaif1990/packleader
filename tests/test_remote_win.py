@@ -1,10 +1,8 @@
 """SSH/SCP transport tests through the fake host (B6a-1a, T1-T6)."""
 
-import glob
 import json
 import os
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -64,28 +62,50 @@ class _FakeCwd:
 
 @unittest.skipUnless(os.name == "nt", "needs PowerShell")
 class RemoteWinTest(unittest.TestCase):
-    def test_b6a1a_t1_run_ps_hello(self):
+    def test_b6a2a_t1_one_connection(self):
         with _FakeCwd(self) as login:
-            orig_mkstemp = tempfile.mkstemp
-            seen = []
+            orig_run = remote_win.subprocess.run
+            calls = []
 
             def _capture(*args, **kwargs):
-                result = orig_mkstemp(*args, **kwargs)
-                seen.append(result)
-                return result
+                calls.append(args[0] if args else kwargs.get("args"))
+                return orig_run(*args, **kwargs)
 
             with mock.patch.object(
-                tempfile, "mkstemp", side_effect=_capture
+                remote_win.subprocess, "run", side_effect=_capture
             ):
                 out = remote_win.run_ps(FAKE_HOST, "Write-Output hello")
             self.assertEqual(out, "hello")
-            self.assertNotIn("**", out)
-            tmp_path = seen[0][1]
-            self.assertFalse(os.path.exists(tmp_path))
-            leftover = glob.glob(
-                os.path.join(login, ".packleader", "jobs", "s-*.ps1")
+            self.assertEqual(len(calls), 1)
+            last = calls[0][-1]
+            self.assertTrue(
+                last.startswith(
+                    "powershell -NoProfile -NonInteractive -EncodedCommand "
+                )
             )
-            self.assertEqual(leftover, [])
+            self.assertNotIn("$", last)
+            self.assertFalse(
+                os.path.exists(os.path.join(login, ".packleader", "jobs"))
+            )
+
+    def test_b6a2a_t2_too_long(self):
+        with _FakeCwd(self):
+            orig_run = remote_win.subprocess.run
+            calls = []
+
+            def _capture(*args, **kwargs):
+                calls.append(args[0] if args else kwargs.get("args"))
+                return orig_run(*args, **kwargs)
+
+            with mock.patch.object(
+                remote_win.subprocess, "run", side_effect=_capture
+            ):
+                with self.assertRaises(jobs.JobError) as ctx:
+                    remote_win.run_ps(
+                        FAKE_HOST, "Write-Output '" + "x" * 20000 + "'"
+                    )
+            self.assertIn("remote command too long", str(ctx.exception))
+            self.assertEqual(calls, [])
 
     def test_b6a1a_t2_dollar_by_file(self):
         with _FakeCwd(self):
