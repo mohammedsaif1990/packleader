@@ -307,6 +307,9 @@ def validate(data) -> tuple[list[str], list[str]]:
                     )
             _check_opt_str(table, "path", dotted, errors)
             _check_opt_str(table, "remote", dotted, errors)
+            for key in ("path", "remote"):
+                if key in table and isinstance(table[key], str) and not table[key].strip():
+                    errors.append("%s.%s: must not be empty" % (dotted, key))
             if "forge" in table:
                 _check_one_of(
                     table["forge"], dotted + ".forge", _FORGE_VALUES, errors

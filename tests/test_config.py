@@ -181,6 +181,30 @@ class EmptyStringTest(unittest.TestCase):
         self.assertIn("roles.judge.agent: must not be empty", errors)
 
 
+class Bl14EmptyPathRemoteTest(unittest.TestCase):
+    def test_bl14_t1_empty_path_remote(self):
+        for key in ("path", "remote"):
+            for value in ("", "  "):
+                data = _minimal_data()
+                data["members"]["api"][key] = value
+                errors, _warnings = config.validate(data)
+                self.assertIn(
+                    "members.api.%s: must not be empty" % key, errors
+                )
+
+    def test_bl14_t2_non_str_one_error(self):
+        data = _minimal_data()
+        data["members"]["api"]["path"] = 5
+        errors, _warnings = config.validate(data)
+        self.assertIn("members.api.path: expected str, got int", errors)
+        self.assertFalse(
+            [e for e in errors if e.startswith("members.api.path: must not be empty")]
+        )
+        self.assertEqual(
+            len([e for e in errors if e.startswith("members.api.path:")]), 1
+        )
+
+
 class LocalSshTest(unittest.TestCase):
     def test_b1b_t16_local_ssh_not_allowed(self):
         data = _minimal_data()
