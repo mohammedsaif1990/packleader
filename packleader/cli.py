@@ -335,7 +335,7 @@ def _print_tail(root, job_id) -> None:
 def entry(argv=None) -> int:
     """Console entry point: register the hook, then run the CLI."""
     try:
-        if os.environ.get("PACKLEADER_NO_HOOK") != "1":
+        if os.environ.get("PACKLEADER_NO_HOOK") != "1" and install_check.status() == "release":
             from . import rules as _rules_hook
             word = _rules_hook.ensure_hook()
             if word == "added":

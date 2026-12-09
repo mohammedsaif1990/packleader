@@ -275,10 +275,11 @@ class EntryTest(unittest.TestCase):
             (home / ".claude").mkdir()
             with mock.patch("pathlib.Path.home", return_value=home):
                 with _nag_env():
-                    out, err = io.StringIO(), io.StringIO()
-                    with contextlib.redirect_stdout(out):
-                        with contextlib.redirect_stderr(err):
-                            code = cli.entry(["rules", "show"])
+                    with mock.patch.object(cli.install_check, "status", return_value="release"):
+                        out, err = io.StringIO(), io.StringIO()
+                        with contextlib.redirect_stdout(out):
+                            with contextlib.redirect_stderr(err):
+                                code = cli.entry(["rules", "show"])
                 self.assertEqual(code, 0)
                 settings = home / ".claude" / "settings.json"
                 data = json.loads(
@@ -306,10 +307,11 @@ class EntryTest(unittest.TestCase):
             (home / ".claude").mkdir()
             with mock.patch("pathlib.Path.home", return_value=home):
                 with _nag_env(PACKLEADER_NO_HOOK="1"):
-                    out, err = io.StringIO(), io.StringIO()
-                    with contextlib.redirect_stdout(out):
-                        with contextlib.redirect_stderr(err):
-                            code = cli.entry(["rules", "show"])
+                    with mock.patch.object(cli.install_check, "status", return_value="release"):
+                        out, err = io.StringIO(), io.StringIO()
+                        with contextlib.redirect_stdout(out):
+                            with contextlib.redirect_stderr(err):
+                                code = cli.entry(["rules", "show"])
                     self.assertEqual(code, 0)
                 self.assertFalse(
                     (home / ".claude" / "settings.json").exists()

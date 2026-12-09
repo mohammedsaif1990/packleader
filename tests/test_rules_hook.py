@@ -133,9 +133,10 @@ class EntrySideEffectTest(unittest.TestCase):
             home = Path(tmp)
             (home / ".claude").mkdir()
             with mock.patch("pathlib.Path.home", return_value=home):
-                out, err = io.StringIO(), io.StringIO()
-                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                    code = cli.entry(["rules", "show"])
+                with mock.patch.object(cli.install_check, "status", return_value="release"):
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = cli.entry(["rules", "show"])
                 self.assertEqual(code, 0)
                 settings = home / ".claude" / "settings.json"
                 self.assertTrue(settings.is_file())
@@ -150,10 +151,11 @@ class EntrySideEffectTest(unittest.TestCase):
             (home / ".claude").mkdir()
             with mock.patch("pathlib.Path.home", return_value=home):
                 with mock.patch.dict(os.environ, {"PACKLEADER_NO_HOOK": "1"}):
-                    out, err = io.StringIO(), io.StringIO()
-                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                        code = cli.entry(["rules", "show"])
-                    self.assertEqual(code, 0)
+                    with mock.patch.object(cli.install_check, "status", return_value="release"):
+                        out, err = io.StringIO(), io.StringIO()
+                        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                            code = cli.entry(["rules", "show"])
+                        self.assertEqual(code, 0)
                 self.assertFalse(
                     (home / ".claude" / "settings.json").exists()
                 )
