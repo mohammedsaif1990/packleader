@@ -224,6 +224,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-red", action="store_true",
         help="skip the red-on-base check (refused when the brief has test bullets)",
     )
+    commit_parser = sub.add_parser("commit", help="commit an implemented, verified, gated round")
+    commit_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    commit_parser.add_argument("-m", "--message", required=True, help="commit message")
+    commit_parser.add_argument("--root", default=".", help="project root")
+    commit_parser.add_argument("--member", default=None, help="member id")
+    commit_parser.add_argument("--round", type=int, default=None, help="round number")
     gate_run_parser = sub.add_parser("_gate-run", help=argparse.SUPPRESS)
     gate_run_parser.add_argument("worktree", help="worktree directory")
     gate_run_parser.add_argument("gate_command", metavar="command", help="shell command to run")
@@ -742,6 +748,12 @@ def main(argv=None) -> int:
         return _verify.run(
             args.root, args.batch_dir, member=args.member,
             round_n=args.round, no_red=args.no_red,
+        )
+    if args.command == "commit":
+        from . import commit as _commit
+        return _commit.run(
+            args.root, args.batch_dir, args.message, member=args.member,
+            round_n=args.round,
         )
     if args.command == "_gate-run":
         from . import gate as _gate

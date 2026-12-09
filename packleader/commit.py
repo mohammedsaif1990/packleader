@@ -1,0 +1,173 @@
+"""Commit one implemented, verified, gated round (`pl commit`, B5b-4)."""
+
+from __future__ import annotations
+
+import os
+import sys
+
+from . import config, jobs, locks
+from .pipeline import rounds, state
+from .verify import _git_bytes
+
+
+def _error(msg):
+    print("packleader: error: %s" % msg, file=sys.stderr)
+
+
+def _short(sha):
+    return sha[:12]
+
+
+def _decode(raw):
+    return raw.decode("utf-8", errors="replace")
+
+
+def run(root, batch_dir, message, member=None, round_n=None) -> int:
+    """Commit the round worktree; return the process exit code."""
+    if not isinstance(message, str) or not message.strip():
+        _error("commit message is empty")
+        return 2
+    loaded = config.load(root)
+    if loaded.errors:
+        for msg in loaded.errors:
+            _error(msg)
+        return 2
+    batch = str(batch_dir)
+    try:
+        data = state.load(batch)
+    except (state.StateError, OSError) as exc:
+        _error(exc)
+        return 2
+    try:
+        member, n, rnd = rounds.resolve(data, batch, member, round_n)
+    except rounds.RoundError as exc:
+        _error(exc)
+        return 2
+    steps = rnd.get("steps")
+    if not isinstance(steps, dict):
+        steps = {}
+    if "implement" not in steps:
+        _error(
+            "round %s of %s has no implement; run pl implement first"
+            % (n, member)
+        )
+        return 2
+    worktree = rnd.get("worktree")
+    if not isinstance(worktree, str) or not os.path.isdir(worktree):
+        _error(
+            "worktree %s for round %s of %s is not a directory"
+            % (worktree, n, member)
+        )
+        return 2
+    base_sha = rnd.get("base_sha")
+    if not isinstance(base_sha, str) or not base_sha:
+        _error("round %s of %s has no base commit" % (n, member))
+        return 2
+    refused: list = []
+    head_out, head_err = _git_bytes(worktree, "rev-parse", "HEAD")
+    if head_out is None:
+        refused.append("HEAD unreadable: %s" % head_err)
+        head = None
+    else:
+        head = _decode(head_out).strip()
+        if head != base_sha:
+            refused.append(
+                "HEAD moved after put (HEAD %s, base %s)"
+                % (_short(head), _short(base_sha))
+            )
+    verify_step = steps.get("verify")
+    if not isinstance(verify_step, dict):
+        refused.append("verify has not run")
+    elif verify_step.get("outcome") != "ok":
+        refused.append("verify outcome is %s" % verify_step.get("outcome"))
+    members_cfg = loaded.data.get("members")
+    cfg_entry: dict = {}
+    if isinstance(members_cfg, dict):
+        entry = members_cfg.get(member)
+        if isinstance(entry, dict):
+            cfg_entry = entry
+    gates_cfg = cfg_entry.get("gates")
+    if not isinstance(gates_cfg, dict):
+        gates_cfg = {}
+    gates_step = steps.get("gates")
+    ran: dict = {}
+    if isinstance(gates_step, dict):
+        jobs_map = gates_step.get("jobs")
+        if isinstance(jobs_map, dict):
+            ran = jobs_map
+    for name in sorted(gates_cfg):
+        if name not in ran:
+            refused.append("gate %s did not run" % name)
+    for name in sorted(ran):
+        try:
+            current = jobs.state(root, ran[name])
+        except jobs.JobError as exc:
+            refused.append("gate %s: %s" % (name, exc))
+            continue
+        if current.name != "DONE" or current.rc != 0:
+            rc = "-" if current.rc is None else current.rc
+            refused.append("gate %s: %s rc %s" % (name, current.name, rc))
+    status_out, status_err = _git_bytes(
+        worktree, "-c", "core.quotepath=false", "status", "--porcelain"
+    )
+    if status_out is None:
+        refused.append("git status failed: %s" % status_err)
+    elif not _decode(status_out).strip():
+        refused.append("nothing to commit")
+    if refused:
+        for text in refused:
+            print("REFUSED %s" % text)
+        print("commit: refused")
+        return 1
+    try:
+        lock = locks.gate_lock(worktree)
+    except locks.LockBusy as exc:
+        print("REFUSED worktree busy: %s" % exc)
+        print("commit: refused")
+        return 1
+    try:
+        add_out, add_err = _git_bytes(worktree, "add", "-A")
+        if add_out is None:
+            print("FAIL add: %s" % add_err)
+            print("commit: fail")
+            return 1
+        commit_out, commit_err = _git_bytes(
+            worktree, "commit", "-q", "-m", message
+        )
+        if commit_out is None:
+            print("FAIL commit: %s" % commit_err)
+            print("commit: fail")
+            return 1
+        new_out, _new_err = _git_bytes(worktree, "rev-parse", "HEAD")
+        new_head = None if new_out is None else _decode(new_out).strip()
+        if new_head is None or new_head == head:
+            print("FAIL HEAD did not move")
+            print("commit: fail")
+            return 1
+        clean_out, _clean_err = _git_bytes(
+            worktree, "-c", "core.quotepath=false", "status", "--porcelain"
+        )
+        if clean_out is None or _decode(clean_out).strip():
+            if clean_out is None:
+                first = ""
+            else:
+                first = _decode(clean_out).splitlines()[0]
+            print("FAIL tree not clean after commit: %s" % first)
+            print("commit: fail")
+            return 1
+    finally:
+        lock.release()
+    try:
+        fresh = state.load(batch)
+    except (state.StateError, OSError) as exc:
+        _error(exc)
+        return 2
+    try:
+        state.set_step(fresh, member, n, "commit", sha=new_head)
+        state.save(batch, fresh)
+        state.write_tracker(batch, fresh)
+    except (state.StateError, OSError) as exc:
+        _error(exc)
+        return 2
+    print("commit: ok %s" % _short(new_head))
+    return 0
