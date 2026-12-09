@@ -182,6 +182,21 @@ def _build_parser() -> argparse.ArgumentParser:
     plan_new.add_argument("slug", help="plan slug")
     plan_new.add_argument("--root", default=".", help="project root")
     plan_new.add_argument("--member", default=None, help="member id")
+    worktree_parser = sub.add_parser("worktree", help="manage local member worktrees")
+    worktree_sub = worktree_parser.add_subparsers(dest="worktree_command")
+    worktree_sub.required = True
+    worktree_add = worktree_sub.add_parser("add", help="add a worktree for a slug")
+    worktree_add.add_argument("slug", help="worktree slug")
+    worktree_add.add_argument("--root", default=".", help="project root")
+    worktree_add.add_argument("--member", default=None, help="member id")
+    worktree_add.add_argument("--base", default=None, help="base ref")
+    worktree_list = worktree_sub.add_parser("list", help="list worktrees")
+    worktree_list.add_argument("--root", default=".", help="project root")
+    worktree_list.add_argument("--member", default=None, help="member id")
+    worktree_remove = worktree_sub.add_parser("remove", help="remove a worktree")
+    worktree_remove.add_argument("slug", help="worktree slug")
+    worktree_remove.add_argument("--root", default=".", help="project root")
+    worktree_remove.add_argument("--member", default=None, help="member id")
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -640,6 +655,20 @@ def main(argv=None) -> int:
         if args.plan_command == "new":
             from . import plan as _plan
             return _plan.new(
+                args.root, args.slug, member=args.member
+            )
+    if args.command == "worktree":
+        if args.worktree_command == "add":
+            from . import worktree as _worktree
+            return _worktree.add(
+                args.root, args.slug, member=args.member, base=args.base
+            )
+        if args.worktree_command == "list":
+            from . import worktree as _worktree
+            return _worktree.listing(args.root, member=args.member)
+        if args.worktree_command == "remove":
+            from . import worktree as _worktree
+            return _worktree.remove(
                 args.root, args.slug, member=args.member
             )
     if args.command == "agent":

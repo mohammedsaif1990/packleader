@@ -1,0 +1,247 @@
+"""Local member worktrees under ``<repo>-wt`` (B5a-1)."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from . import config
+from .plan import SLUG_RE
+from .product import Product
+
+
+def _error(msg):
+    print("packleader: error: %s" % msg, file=sys.stderr)
+
+
+def _git(repo, *args):
+    """Run git; return (stdout stripped, "") or (None, message)."""
+    extra = {}
+    if os.name == "nt":
+        extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            encoding="utf-8",
+            errors="replace",
+            **extra,
+        )
+    except OSError as exc:
+        return (None, str(exc))
+    if proc.returncode != 0:
+        err = (proc.stderr or "").strip()
+        if not err:
+            err = "git %s exited %d" % (" ".join(args), proc.returncode)
+        return (None, err)
+    return ((proc.stdout or "").strip(), "")
+
+
+def _norm_path(path):
+    """Normalize for worktree comparison (same shape as judge/run.py)."""
+    text = str(Path(path).resolve()).replace("\\", "/")
+    if os.name == "nt":
+        text = text.lower()
+    return text
+
+
+def _load_member(root, member):
+    """Load the pack and pick the member.
+
+    Return ((repo_dir, member_id, entry), 0), or (None, 2) after printing.
+    """
+    loaded = config.load(root)
+    if loaded.errors:
+        for msg in loaded.errors:
+            _error(msg)
+        return (None, 2)
+    try:
+        product = Product.from_config(loaded.data)
+    except ValueError as exc:
+        _error(exc)
+        return (None, 2)
+    if member is not None:
+        if member not in product.members:
+            _error("unknown member %s" % member)
+            return (None, 2)
+        member_id = member
+    elif len(product.members) == 1:
+        member_id = next(iter(product.members))
+    else:
+        _error(
+            "--member is required (members: %s)"
+            % ", ".join(product.members)
+        )
+        return (None, 2)
+    entry = product.members[member_id]
+    if entry.host != "local":
+        _error(
+            "member %s runs on host %s; worktrees on remote hosts come later"
+            % (member_id, entry.host)
+        )
+        return (None, 2)
+    if entry.path:
+        candidate = Path(entry.path)
+        if candidate.is_absolute():
+            repo_dir = str(candidate)
+        else:
+            repo_dir = str(Path(root) / candidate)
+    else:
+        repo_dir = str(root)
+    return ((repo_dir, member_id, entry), 0)
+
+
+def _places(repo_dir):
+    """Return (resolved repo dir, sibling `-wt` root) for a repo dir."""
+    repo_resolved = Path(repo_dir).resolve()
+    wt_root = repo_resolved.parent / (repo_resolved.name + "-wt")
+    return (repo_resolved, wt_root)
+
+
+def _porcelain_entries(text):
+    """Split `git worktree list --porcelain` into (path, head, branch) rows."""
+    entries = []
+    path = None
+    head = None
+    branch = None
+    for line in text.splitlines() + [""]:
+        if line.startswith("worktree "):
+            path = line[len("worktree "):]
+            head = None
+            branch = None
+        elif line.startswith("HEAD "):
+            head = line[len("HEAD "):].strip()
+        elif line.startswith("branch "):
+            branch = line[len("branch "):].strip()
+        elif line == "":
+            if path is not None:
+                entries.append((path, head, branch))
+            path = None
+            head = None
+            branch = None
+    return entries
+
+
+def add(root, slug, member=None, base=None) -> int:
+    """Add `<wt_root>/<slug>` on a new branch; return the exit code."""
+    loaded, code = _load_member(root, member)
+    if loaded is None:
+        return code
+    repo_dir, _member_id, entry = loaded
+    if not SLUG_RE.match(slug):
+        _error("slug must match ^[a-z0-9][a-z0-9-]{0,39}$")
+        return 2
+    _repo_resolved, wt_root = _places(repo_dir)
+    wt_path = wt_root / slug
+    want = base if base is not None else entry.base
+    sha, _sha_err = _git(repo_dir, "rev-parse", "--verify", want + "^{commit}")
+    if sha is None:
+        _error("cannot resolve %s" % want)
+        return 2
+    if wt_path.exists():
+        _error("%s exists" % wt_path)
+        return 2
+    found, _found_err = _git(
+        repo_dir, "rev-parse", "--verify", "--quiet", "refs/heads/" + slug
+    )
+    if found is not None:
+        _error("branch %s exists" % slug)
+        return 2
+    added, add_err = _git(
+        repo_dir, "worktree", "add", "-b", slug, str(wt_path), sha
+    )
+    if added is None:
+        _error(add_err)
+        return 1
+    try:
+        run_dir = wt_path / ".packleader" / "run"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / ".gitignore").write_text("*\n", encoding="utf-8")
+    except OSError as exc:
+        _error(exc)
+        return 2
+    print("worktree %s" % wt_path)
+    print("branch %s from %s (%s)" % (slug, want, sha[:12]))
+    return 0
+
+
+def listing(root, member=None) -> int:
+    """List worktrees directly under `<repo>-wt`; return the exit code."""
+    loaded, code = _load_member(root, member)
+    if loaded is None:
+        return code
+    repo_dir, _member_id, _entry = loaded
+    _repo_resolved, wt_root = _places(repo_dir)
+    wt_norm = _norm_path(wt_root)
+    text, list_err = _git(repo_dir, "worktree", "list", "--porcelain")
+    if text is None:
+        _error(list_err)
+        return 1
+    rows = []
+    for path, head, branch in _porcelain_entries(text):
+        norm = _norm_path(path)
+        prefix = wt_norm + "/"
+        if not norm.startswith(prefix):
+            continue
+        rest = norm[len(prefix):]
+        if not rest or "/" in rest:
+            continue
+        if branch is not None and branch.startswith("refs/heads/"):
+            name = branch[len("refs/heads/"):]
+        elif branch:
+            name = branch
+        else:
+            name = "(detached)"
+        rows.append((rest, name, (head or "")[:12], path))
+    rows.sort(key=lambda row: row[0])
+    if not rows:
+        print("no worktrees under %s" % wt_root)
+        return 0
+    for slug, name, short, path in rows:
+        print("%s %s %s %s" % (slug, name, short, path))
+    return 0
+
+
+def remove(root, slug, member=None) -> int:
+    """Remove `<wt_root>/<slug>` (keeping its branch); return the exit code."""
+    loaded, code = _load_member(root, member)
+    if loaded is None:
+        return code
+    repo_dir, _member_id, _entry = loaded
+    if not SLUG_RE.match(slug):
+        _error("slug must match ^[a-z0-9][a-z0-9-]{0,39}$")
+        return 2
+    _repo_resolved, wt_root = _places(repo_dir)
+    wt_path = wt_root / slug
+    text, list_err = _git(repo_dir, "worktree", "list", "--porcelain")
+    if text is None:
+        _error(list_err)
+        return 1
+    want = _norm_path(wt_path)
+    found = any(
+        _norm_path(path) == want
+        for path, _head, _branch in _porcelain_entries(text)
+    )
+    if not found:
+        _error("no worktree %s under %s" % (slug, wt_root))
+        return 2
+    status, status_err = _git(str(wt_path), "status", "--porcelain")
+    if status is None:
+        _error(status_err)
+        return 1
+    if status:
+        _error(
+            "worktree %s has changes; commit or discard them first" % slug
+        )
+        return 2
+    gone, remove_err = _git(repo_dir, "worktree", "remove", str(wt_path))
+    if gone is None:
+        _error(remove_err)
+        return 1
+    print("removed %s" % wt_path)
+    print("branch %s kept" % slug)
+    return 0
