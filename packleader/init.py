@@ -128,5 +128,8 @@ def run(root, product=None, members=None) -> int:
             print("packleader: error: %s" % error, file=sys.stderr)
         return 1
     print("created %s" % path)
-    print("next: pl config check --root %s" % root)
+    hint = root
+    if any(c.isspace() or c in "&|<>^()';,!%{}[]" for c in str(root)):
+        hint = '"%s"' % root
+    print("next: pl config check --root %s" % hint)
     return 0
