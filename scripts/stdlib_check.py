@@ -63,6 +63,9 @@ def main(argv=None):
                 continue
             print("%s:%d: non-stdlib import %s" % (path, lineno, top))
             bad += 1
+    if not files:
+        print("stdlib check: no .py files found")
+        return 1
     if bad or failed:
         return 1
     print("stdlib check: ok (%d files)" % len(files))

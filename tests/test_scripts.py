@@ -246,5 +246,18 @@ class Utf8SigTest(unittest.TestCase):
         self.assertIn("stdlib check: ok", out.getvalue())
 
 
+class Bl19StdlibTest(unittest.TestCase):
+    def test_bl19_t5_stdlib_no_files(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-stdlib-") as tmp:
+            (Path(tmp) / "notes.txt").write_text(
+                "hello zebrafox\n", encoding="utf-8", newline="\n"
+            )
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = stdlib_check.main([tmp])
+        self.assertEqual(code, 1)
+        self.assertIn("no .py files found", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

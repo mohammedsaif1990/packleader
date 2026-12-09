@@ -31,7 +31,16 @@ def _decode(data):
         return data.decode("utf-16", errors="replace")
     if data[:3] == b"\xef\xbb\xbf":
         return data.decode("utf-8-sig", errors="replace")
-    if b"\x00" in data[:_BINARY_WINDOW]:
+    window = data[:_BINARY_WINDOW]
+    if b"\x00" in window:
+        if len(window) >= 4:
+            pairs = len(window) // 2
+            even = sum(1 for byte in window[0::2] if byte == 0)
+            odd = sum(1 for byte in window[1::2] if byte == 0)
+            if odd >= 0.9 * pairs and even <= 0.1 * pairs:
+                return data.decode("utf-16-le", errors="replace")
+            if even >= 0.9 * pairs and odd <= 0.1 * pairs:
+                return data.decode("utf-16-be", errors="replace")
         return None
     return data.decode("utf-8", errors="replace")
 
@@ -86,6 +95,12 @@ def _load_entries(source):
                 return (
                     [],
                     "privacy check: denylist line %d: invalid regex" % number,
+                )
+            if found.search("") is not None:
+                return (
+                    [],
+                    "privacy check: denylist line %d: regex matches the empty string"
+                    % number,
                 )
             entries.append((number, "re", found))
         else:
@@ -190,7 +205,7 @@ def _split_zero(data):
 
 
 def _run_tracked(repo, top, entries):
-    proc = _git_ok(repo, "ls-files", "-z")
+    proc = _git_ok(top, "ls-files", "-z")
     names = _split_zero(proc.stdout)
     base = Path(top)
     bodies = []
@@ -201,12 +216,12 @@ def _run_tracked(repo, top, entries):
             if (base / name).is_dir():
                 bodies.append(None)
             else:
-                shown = _git_ok(repo, "show", ":" + name)
+                shown = _git_ok(top, "show", ":" + name)
                 bodies.append(shown.stdout)
     hits, skipped = _content_hits(
         names, bodies, entries, lambda name, number: "%s:%d" % (name, number)
     )
-    return _finish(hits, len(entries), len(names), skipped)
+    return _finish(hits, len(entries), sum(1 for b in bodies if b is not None), skipped)
 
 
 def _run_staged(repo, entries):

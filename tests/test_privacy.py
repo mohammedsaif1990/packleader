@@ -455,5 +455,124 @@ class Utf32DenylistTest(unittest.TestCase):
             self.assertIn("notes.txt:1: denylist entry #1 matched", out)
 
 
+class Bl19Test(unittest.TestCase):
+    def test_bl19_t1_empty_matching_regex(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "notes.txt").write_text("hello world\n", encoding="utf-8")
+            _commit(root, "add notes")
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("re:a*\n", encoding="utf-8", newline="\n")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("regex matches the empty string", err)
+
+    def test_bl19_t2_tracked_from_subdir(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "sub").mkdir(parents=True, exist_ok=True)
+            (root / "sub" / "a.txt").write_text("clean\n", encoding="utf-8")
+            (root / "top.txt").write_text("hello zebrafox\n", encoding="utf-8")
+            _commit(root, "add files")
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("zebrafox\n", encoding="utf-8", newline="\n")
+            code, out, err = _run_main(
+                [
+                    "--repo",
+                    str(root / "sub"),
+                    "--denylist",
+                    str(deny),
+                    "--tracked",
+                ]
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("top.txt:1:", out)
+
+    def test_bl19_t3_gitlink_not_counted(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "a.txt").write_text("hello world\n", encoding="utf-8")
+            _commit(root, "add file")
+            head = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=root,
+                check=True,
+                stdout=subprocess.PIPE,
+                text=True,
+            ).stdout.strip()
+            subprocess.run(
+                [
+                    "git",
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    "160000,%s,mod" % head,
+                ],
+                cwd=root,
+                check=True,
+            )
+            (root / "mod").mkdir(parents=True, exist_ok=True)
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("zebrafox\n", encoding="utf-8", newline="\n")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+            )
+        self.assertEqual(code, 0)
+        self.assertIn("1 items scanned", out)
+
+    def test_bl19_t4_utf16_without_bom(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "le.txt").write_bytes(
+                "hello zebrafox\n".encode("utf-16-le")
+            )
+            _commit(root, "add le file")
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("zebrafox\n", encoding="utf-8", newline="\n")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("le.txt:1:", out)
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "be.txt").write_bytes(
+                "hello zebrafox\n".encode("utf-16-be")
+            )
+            _commit(root, "add be file")
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("zebrafox\n", encoding="utf-8", newline="\n")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("be.txt:1:", out)
+        with tempfile.TemporaryDirectory(prefix="pl-test-privacy-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True, exist_ok=True)
+            root = _repo(root)
+            (root / "raw.bin").write_bytes(b"\x00\x01\x02\x03" * 100)
+            _commit(root, "add binary")
+            deny = Path(tmp) / "denylist.txt"
+            deny.write_text("zebrafox\n", encoding="utf-8", newline="\n")
+            code, out, err = _run_main(
+                ["--repo", str(root), "--denylist", str(deny), "--tracked"]
+            )
+        self.assertEqual(code, 0)
+        self.assertIn("1 binary skipped", out)
+
+
 if __name__ == "__main__":
     unittest.main()
