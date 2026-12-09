@@ -20,7 +20,7 @@ def _read(path):
 class RenderTest(unittest.TestCase):
     def test_bl32_t1_render(self):
         block = rules.render()
-        self.assertEqual(rules.RULES_VERSION, 2)
+        self.assertEqual(rules.RULES_VERSION, 3)
         self.assertTrue(block.startswith(rules.BEGIN))
         self.assertTrue(block.endswith(rules.END))
         self.assertNotIn("\r", block)
@@ -193,6 +193,48 @@ class RulesUserTargetTest(unittest.TestCase):
                     rules.BEGIN,
                     _read(want),
                 )
+
+
+class TokenRulesTest(unittest.TestCase):
+    def test_bl60_t1_token_bullet(self):
+        block = rules.render()
+        self.assertIn("Keep tokens low", block)
+        self.assertIn("`/compact` near 150k", block)
+        self.assertIn("Never poll with sleep or check", block)
+        self.assertIn("subagent that returns only its conclusion", block)
+        lines = block.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("- Keep tokens low"))
+        end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("- "))
+        bullet = lines[start:end]
+        self.assertEqual(len(bullet), 4)
+        for line in bullet:
+            self.assertLessEqual(len(line), 120)
+        low = block.index("Keep tokens low")
+        idle = block.index("When nothing is running")
+        released = block.index("Use the released")
+        self.assertLess(idle, low)
+        self.assertLess(low, released)
+
+    def test_bl60_t2_upgrade_v2_block(self):
+        block = rules.render()
+        with temp_dir(prefix="pl-test-rules-bl60-t2-") as tmp:
+            path = Path(tmp) / "CLAUDE.md"
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(
+                    "x\n"
+                    + "<!-- packleader:rules begin v2 -->\nold\n"
+                    + "<!-- packleader:rules end -->\n"
+                    + "y\n"
+                )
+            rules.install(path, block)
+            text = _read(path)
+            self.assertEqual(text.count("begin v3"), 1)
+            self.assertIn("Keep tokens low", text)
+            self.assertNotIn("begin v2", text)
+            lines = text.splitlines()
+            self.assertEqual(lines.count("x"), 1)
+            self.assertEqual(lines.count("y"), 1)
+            self.assertNotIn("old", lines)
 
 
 if __name__ == "__main__":
