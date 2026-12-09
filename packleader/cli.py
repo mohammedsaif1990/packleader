@@ -230,6 +230,15 @@ def _build_parser() -> argparse.ArgumentParser:
     commit_parser.add_argument("--root", default=".", help="project root")
     commit_parser.add_argument("--member", default=None, help="member id")
     commit_parser.add_argument("--round", type=int, default=None, help="round number")
+    round_parser = sub.add_parser("round", help="gate, verify and commit an implemented round in one call")
+    round_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    round_parser.add_argument("-m", "--message", default=None, help="commit message")
+    round_parser.add_argument("--root", default=".", help="project root")
+    round_parser.add_argument("--member", default=None, help="member id")
+    round_parser.add_argument("--round", type=int, default=None, help="round number")
+    round_parser.add_argument("--poll", type=float, default=10.0, help="poll interval in seconds")
+    round_parser.add_argument("--no-red", action="store_true", help="skip the red-on-base check")
+    round_parser.add_argument("--no-commit", action="store_true", help="skip the commit step")
     gate_run_parser = sub.add_parser("_gate-run", help=argparse.SUPPRESS)
     gate_run_parser.add_argument("worktree", help="worktree directory")
     gate_run_parser.add_argument("gate_command", metavar="command", help="shell command to run")
@@ -754,6 +763,25 @@ def main(argv=None) -> int:
         return _commit.run(
             args.root, args.batch_dir, args.message, member=args.member,
             round_n=args.round,
+        )
+    if args.command == "round":
+        if args.message is None and not args.no_commit:
+            print(
+                "packleader: error: -m is required unless --no-commit",
+                file=sys.stderr,
+            )
+            return 2
+        if args.poll is not None and args.poll <= 0:
+            print(
+                "packleader: error: --poll must be > 0",
+                file=sys.stderr,
+            )
+            return 2
+        from . import round_cmd as _round
+        return _round.run(
+            args.root, args.batch_dir, args.message, member=args.member,
+            round_n=args.round, poll_s=args.poll, no_red=args.no_red,
+            no_commit=args.no_commit,
         )
     if args.command == "_gate-run":
         from . import gate as _gate
