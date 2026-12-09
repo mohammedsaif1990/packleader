@@ -144,6 +144,11 @@ def judge(
     except (OSError, UnicodeError) as exc:
         _error(exc)
         return 2
+    try:
+        doc_sha1 = hashlib.sha1(Path(document).read_bytes()).hexdigest()
+    except OSError as exc:
+        _error(exc)
+        return 2
     sha, sha_err = _git(repo_dir, "rev-parse", "--verify", ref + "^{commit}")
     if not sha:
         _error(sha_err or ("cannot resolve ref %s" % ref))
@@ -297,6 +302,7 @@ def judge(
                 "model_score": None,
                 "computed": None,
                 "result": "unscorable",
+                "doc_sha1": doc_sha1,
             }
         )
         try:
@@ -329,6 +335,7 @@ def judge(
                 "model_score": None,
                 "computed": None,
                 "result": "job %s" % result.state,
+                "doc_sha1": doc_sha1,
             }
         )
         try:
@@ -358,6 +365,7 @@ def judge(
                 "model_score": None,
                 "computed": None,
                 "result": "unscorable",
+                "doc_sha1": doc_sha1,
             }
         )
         try:
@@ -395,6 +403,7 @@ def judge(
             "model_score": data["score"],
             "computed": computed,
             "result": word,
+            "doc_sha1": doc_sha1,
         }
     )
     try:

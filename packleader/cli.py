@@ -197,6 +197,12 @@ def _build_parser() -> argparse.ArgumentParser:
     worktree_remove.add_argument("slug", help="worktree slug")
     worktree_remove.add_argument("--root", default=".", help="project root")
     worktree_remove.add_argument("--member", default=None, help="member id")
+    put_parser = sub.add_parser("put", help="place a judged brief and open a round")
+    put_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    put_parser.add_argument("brief", help="judged brief file (UTF-8)")
+    put_parser.add_argument("--worktree", required=True, help="worktree slug")
+    put_parser.add_argument("--root", default=".", help="project root")
+    put_parser.add_argument("--member", default=None, help="member id")
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -671,6 +677,12 @@ def main(argv=None) -> int:
             return _worktree.remove(
                 args.root, args.slug, member=args.member
             )
+    if args.command == "put":
+        from . import put as _put
+        return _put.run(
+            args.root, args.batch_dir, args.brief, args.worktree,
+            member=args.member,
+        )
     if args.command == "agent":
         data: dict = {}
         pack_path = os.path.join(args.root, ".packleader", "product.toml")

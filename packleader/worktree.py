@@ -102,6 +102,30 @@ def _places(repo_dir):
     return (repo_resolved, wt_root)
 
 
+def locate(root, slug, member=None):
+    """Find the worktree `<wt_root>/<slug>` for `member`.
+
+    Return `((wt_path, member_id), 0)`, or `(None, code)` after
+    printing the error.
+    """
+    loaded, code = _load_member(root, member)
+    if loaded is None:
+        return (None, code)
+    repo_dir, member_id, _entry = loaded
+    if not SLUG_RE.match(slug):
+        _error("slug must match ^[a-z0-9][a-z0-9-]{0,39}$")
+        return (None, 2)
+    _repo_resolved, wt_root = _places(repo_dir)
+    wt_path = wt_root / slug
+    if not (wt_path / ".git").exists():
+        _error(
+            "no worktree %s under %s (run pl worktree add %s)"
+            % (slug, wt_root, slug)
+        )
+        return (None, 2)
+    return ((wt_path, member_id), 0)
+
+
 def _porcelain_entries(text):
     """Split `git worktree list --porcelain` into (path, head, branch) rows."""
     entries = []

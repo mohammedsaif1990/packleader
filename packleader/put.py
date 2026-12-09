@@ -1,0 +1,133 @@
+"""Place a judged brief in a member worktree and open a round (B5a-3)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from . import worktree
+from .agents import template
+from .pipeline import state
+
+
+def _error(msg):
+    print("packleader: error: %s" % msg, file=sys.stderr)
+
+
+def _git(repo, *args):
+    """Run git; return (stdout stripped, "") or (None, message)."""
+    extra = {}
+    if os.name == "nt":
+        extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            encoding="utf-8",
+            errors="replace",
+            **extra,
+        )
+    except OSError as exc:
+        return (None, str(exc))
+    if proc.returncode != 0:
+        err = (proc.stderr or "").strip()
+        if not err:
+            err = "git %s exited %d" % (" ".join(args), proc.returncode)
+        return (None, err)
+    return ((proc.stdout or "").strip(), "")
+
+
+def run(root, batch_dir, brief, slug, member=None) -> int:
+    """Place `brief` in the `<slug>` worktree and open a round.
+
+    Return the process exit code.
+    """
+    if not Path(brief).is_file():
+        _error("%s not found" % brief)
+        return 2
+    if not Path(batch_dir).is_dir():
+        _error("%s not found" % batch_dir)
+        return 2
+    try:
+        brief_bytes = Path(brief).read_bytes()
+    except OSError as exc:
+        _error(exc)
+        return 2
+    sha = hashlib.sha1(brief_bytes).hexdigest()
+    name = Path(brief).name
+    stem = Path(brief).stem
+    history_path = Path(root) / ".packleader" / "judge" / stem / "history.json"
+    if not history_path.exists():
+        _error("%s has no judge history; run pl judge run first" % name)
+        return 2
+    try:
+        history = json.loads(history_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        _error("bad judge history %s" % history_path)
+        return 2
+    if not isinstance(history, list) or not history:
+        _error("bad judge history %s" % history_path)
+        return 2
+    last = history[-1]
+    result = last.get("result") if isinstance(last, dict) else None
+    if result != "ok":
+        _error("last judge try of %s did not pass (%s)" % (name, result))
+        return 2
+    judged = last.get("doc_sha1") if isinstance(last, dict) else None
+    if judged is None:
+        _error("%s was judged by an older pl; judge it again" % name)
+        return 2
+    if judged != sha:
+        _error("%s changed since its last judge try; judge it again" % name)
+        return 2
+    found, code = worktree.locate(root, slug, member)
+    if found is None:
+        return code
+    wt_path, member_id = found
+    base_sha, base_err = _git(str(wt_path), "rev-parse", "HEAD")
+    if base_sha is None:
+        _error(base_err)
+        return 1
+    try:
+        data = state.load(batch_dir)
+    except (state.StateError, OSError) as exc:
+        _error(exc)
+        return 2
+    n = state.add_round(
+        data,
+        member_id,
+        brief=str(brief),
+        brief_sha1=sha,
+        worktree=str(wt_path),
+        branch=slug,
+        base_sha=base_sha,
+    )
+    run_dir = Path(wt_path) / ".packleader" / "run"
+    dest_rel = ".packleader/run/brief_%s_r%d.md" % (member_id, n)
+    report_rel = ".packleader/run/report_%s_r%d.md" % (member_id, n)
+    try:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        ignore = run_dir / ".gitignore"
+        if not ignore.exists():
+            ignore.write_text("*\n", encoding="utf-8")
+        (Path(wt_path) / dest_rel).write_bytes(brief_bytes)
+    except OSError as exc:
+        _error(exc)
+        return 2
+    try:
+        state.set_step(data, member_id, n, "put", dest=dest_rel)
+        state.save(batch_dir, data)
+        state.write_tracker(batch_dir, data)
+    except (state.StateError, OSError) as exc:
+        _error(exc)
+        return 2
+    print("round %d for %s in %s" % (n, member_id, wt_path))
+    print("brief %s" % dest_rel)
+    print("prompt: %s" % template.implementer_prompt(dest_rel, report_rel))
+    return 0
