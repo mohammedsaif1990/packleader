@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -93,8 +95,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="activity",
         help="activity glob relative to root",
     )
-    wait_parser = sub.add_parser("wait", help="wait for a job to finish")
-    wait_parser.add_argument("job_id", help="job id")
+    wait_parser = sub.add_parser("wait", help="wait for jobs to finish")
+    wait_parser.add_argument("job_id", nargs="+", help="job id (one or more)")
     wait_parser.add_argument("--root", default=".", help="project root")
     wait_parser.add_argument(
         "--poll", type=float, default=60.0, help="poll interval in seconds"
@@ -449,22 +451,71 @@ def main(argv=None) -> int:
             print("packleader: error: %s" % exc, file=sys.stderr)
             return 2
     if args.command == "wait":
-        try:
-            last = None
-            for event in jobs.watch(
-                args.root, args.job_id, poll_s=args.poll,
-                silent_min=float("inf"),
-            ):
-                last = event
-            if last is None:
-                return 0
-            print(last.line, flush=True)
-            if last.kind in ("FAILED", "DIED"):
-                _print_tail(args.root, args.job_id)
-            return jobs.EXIT_CODES[last.kind]
-        except jobs.JobError as exc:
-            print("packleader: error: %s" % exc, file=sys.stderr)
-            return 2
+        job_ids = args.job_id
+        seen = set()
+        for _job_id in job_ids:
+            if _job_id in seen:
+                print(
+                    "packleader: error: job %s given twice" % _job_id,
+                    file=sys.stderr,
+                )
+                return 2
+            seen.add(_job_id)
+        if len(job_ids) == 1:
+            try:
+                last = None
+                for event in jobs.watch(
+                    args.root, job_ids[0], poll_s=args.poll,
+                    silent_min=float("inf"),
+                ):
+                    last = event
+                if last is None:
+                    return 0
+                print(last.line, flush=True)
+                if last.kind in ("FAILED", "DIED"):
+                    _print_tail(args.root, job_ids[0])
+                return jobs.EXIT_CODES[last.kind]
+            except jobs.JobError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+        results = queue.Queue()
+        def _wait_one(_job_id):
+            try:
+                _last = None
+                for _event in jobs.watch(
+                    args.root, _job_id, poll_s=args.poll,
+                    silent_min=float("inf"),
+                ):
+                    _last = _event
+            except Exception as exc:
+                results.put((_job_id, None, exc))
+            else:
+                results.put((_job_id, _last, None))
+        for _job_id in job_ids:
+            _thread = threading.Thread(
+                target=_wait_one, args=(_job_id,), daemon=True
+            )
+            _thread.start()
+        codes = {}
+        for _ in job_ids:
+            _job_id, _last, _error = results.get()
+            if _error is not None:
+                codes[_job_id] = 2
+                print(
+                    "packleader: error: %s: %s" % (_job_id, _error),
+                    file=sys.stderr,
+                )
+            elif _last is None:
+                codes[_job_id] = 0
+            else:
+                print("%s %s" % (_job_id, _last.line), flush=True)
+                if _last.kind in ("FAILED", "DIED"):
+                    _print_tail(args.root, _job_id)
+                codes[_job_id] = jobs.EXIT_CODES[_last.kind]
+        for _job_id in job_ids:
+            if codes[_job_id] != 0:
+                return codes[_job_id]
+        return 0
     if args.command == "status":
         from . import status as _status
         data = _status.collect(
