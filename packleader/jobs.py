@@ -43,6 +43,8 @@ EXIT_CODES = {"DONE": 0, "FAILED": 1, "DIED": 2, "SILENT": 3, "APPROVAL": 4}
 
 HOST_FAIL_LIMIT = 3
 
+TAIL_LINES = 40
+
 _TAG_RE = re.compile(r"[A-Za-z0-9_.-]{1,40}\Z")
 
 _STARTING_WINDOW_S = 30.0
@@ -543,17 +545,30 @@ def watch(
                 sleep(poll_s)
                 continue
             host_fails = 0
+        if host_alias is None:
+            current = state(root, job_id)
         text, size = _read_out(jobs_dir, job_id)
         failed_detail = None
-        for raw_line in text.splitlines():
-            if fail_regex.search(raw_line):
-                failed_detail = raw_line.strip()[:200]
-                break
+        if not (current.name == "DONE" and current.rc != 0):
+            if current.name == "DONE" and current.rc == 0:
+                _tail = [line for line in text.splitlines() if line.strip()][-TAIL_LINES:]
+                for raw_line in _tail:
+                    stripped = raw_line.strip()
+                    if stripped.startswith("{") and stripped.endswith("}"):
+                        continue
+                    m = fail_regex.search(raw_line)
+                    if m:
+                        failed_detail = "matched '%s': %s" % (m.group(0), stripped[:200])
+                        break
+            else:
+                for raw_line in text.splitlines():
+                    m = fail_regex.search(raw_line)
+                    if m:
+                        failed_detail = "matched '%s': %s" % (m.group(0), raw_line.strip()[:200])
+                        break
         if failed_detail is not None:
             yield Event("FAILED", "FAILED %s %s" % (_now_hhmm(), failed_detail))
             return
-        if host_alias is None:
-            current = state(root, job_id)
         if approval is not None and current.name == "RUNNING":
             try:
                 approved = approval()
