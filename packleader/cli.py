@@ -215,6 +215,11 @@ def _build_parser() -> argparse.ArgumentParser:
     gate_parser.add_argument("--root", default=".", help="project root")
     gate_parser.add_argument("--member", default=None, help="member id")
     gate_parser.add_argument("--round", type=int, default=None, help="round number")
+    verify_parser = sub.add_parser("verify", help="run static checks on an implemented round")
+    verify_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    verify_parser.add_argument("--root", default=".", help="project root")
+    verify_parser.add_argument("--member", default=None, help="member id")
+    verify_parser.add_argument("--round", type=int, default=None, help="round number")
     gate_run_parser = sub.add_parser("_gate-run", help=argparse.SUPPRESS)
     gate_run_parser.add_argument("worktree", help="worktree directory")
     gate_run_parser.add_argument("gate_command", metavar="command", help="shell command to run")
@@ -726,6 +731,12 @@ def main(argv=None) -> int:
         from . import gate as _gate
         return _gate.start(
             args.root, args.batch_dir, args.names, member=args.member,
+            round_n=args.round,
+        )
+    if args.command == "verify":
+        from . import verify as _verify
+        return _verify.run(
+            args.root, args.batch_dir, member=args.member,
             round_n=args.round,
         )
     if args.command == "_gate-run":
