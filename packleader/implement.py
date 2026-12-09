@@ -8,33 +8,14 @@ import sys
 
 from . import config, install_check, jobs
 from .agents import fallback, template
-from .pipeline import state
+from .pipeline import rounds, state
 
 
 def _error(msg):
     print("packleader: error: %s" % msg, file=sys.stderr)
 
 
-def _find_round(data, member, n):
-    """Return the round dict numbered `n` for `member`, or `None`."""
-    members = data.get("members")
-    if not isinstance(members, dict):
-        return None
-    entry = members.get(member)
-    if not isinstance(entry, dict):
-        return None
-    rounds = entry.get("rounds")
-    if not isinstance(rounds, list):
-        return None
-    for rnd in rounds:
-        if not isinstance(rnd, dict):
-            continue
-        num = rnd.get("n")
-        if isinstance(num, bool) or not isinstance(num, int):
-            continue
-        if num == n:
-            return rnd
-    return None
+_find_round = rounds.find_round
 
 
 def _record(batch, member, n, outcome, agent, model, detail, attempts) -> bool:
@@ -92,36 +73,11 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
     except (state.StateError, OSError) as exc:
         _error(exc)
         return 2
-    members = data.get("members")
-    if not isinstance(members, dict):
-        members = {}
-    if member is None:
-        keys = sorted(members)
-        if not keys:
-            _error("no rounds in %s; run pl put first" % batch)
-            return 2
-        if len(keys) > 1:
-            _error(
-                "--member is required (members in this batch: %s)"
-                % ", ".join(keys)
-            )
-            return 2
-        member = keys[0]
-    elif member not in members:
-        _error("no rounds for member %s in %s" % (member, batch))
+    try:
+        member, n, rnd = rounds.resolve(data, batch, member, round_n)
+    except rounds.RoundError as exc:
+        _error(exc)
         return 2
-    if round_n is None:
-        rnd = state.last_round(data, member)
-        if rnd is None:
-            _error("no rounds for member %s in %s" % (member, batch))
-            return 2
-        n = rnd.get("n")
-    else:
-        n = round_n
-        rnd = _find_round(data, member, n)
-        if rnd is None:
-            _error("no round %s for member %s" % (n, member))
-            return 2
     steps = rnd.get("steps")
     if not isinstance(steps, dict):
         steps = {}

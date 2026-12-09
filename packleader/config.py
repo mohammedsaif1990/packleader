@@ -21,10 +21,10 @@ _REVIEWER_VALUES = ("radarhound", "none")
 
 _ROLE_NAMES = ("judge", "inventory", "implementer")
 
-_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge")
+_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge", "verify")
 _ROLE_FIELDS = ("agent", "model", "effort", "fallback")
 _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths")
-_MEMBER_FIELDS = ("role", "base", "path", "remote", "forge", "host")
+_MEMBER_FIELDS = ("role", "base", "path", "remote", "forge", "host", "gates", "test_cmd", "test_globs")
 
 
 @dataclass
@@ -321,6 +321,49 @@ def validate(data) -> tuple[list[str], list[str]]:
                     errors.append(
                         "%s.host: unknown host '%s'" % (dotted, table["host"])
                     )
+            if "gates" in table:
+                gates = table["gates"]
+                if not isinstance(gates, dict):
+                    errors.append(
+                        "%s.gates: expected table, got %s"
+                        % (dotted, _type_name(gates))
+                    )
+                else:
+                    for gate_name, gate_cmd in gates.items():
+                        if (
+                            not isinstance(gate_name, str)
+                            or not _NAME_RE.match(gate_name)
+                            or len(gate_name) > 35
+                        ):
+                            errors.append(
+                                "%s.gates.%s: bad gate name"
+                                % (dotted, gate_name)
+                            )
+                        if not isinstance(gate_cmd, str) or not gate_cmd:
+                            errors.append(
+                                "%s.gates.%s: expected non-empty str"
+                                % (dotted, gate_name)
+                            )
+            if "test_cmd" in table:
+                test_cmd = table["test_cmd"]
+                if not isinstance(test_cmd, str):
+                    errors.append(
+                        "%s.test_cmd: expected str, got %s"
+                        % (dotted, _type_name(test_cmd))
+                    )
+                elif "{tests}" not in test_cmd:
+                    errors.append(
+                        "%s.test_cmd: must contain {tests}" % dotted
+                    )
+            if "test_globs" in table:
+                test_globs = table["test_globs"]
+                if not isinstance(test_globs, list) or any(
+                    not isinstance(item, str) or not item
+                    for item in test_globs
+                ):
+                    errors.append(
+                        "%s.test_globs: expected list of strings" % dotted
+                    )
     from .agents.shipped import SHIPPED
 
     agents_data: dict = {}
@@ -454,6 +497,31 @@ def validate(data) -> tuple[list[str], list[str]]:
                     for _judge_item in _judge_rules:
                         if not _judge_item:
                             errors.append("judge.rules: empty path")
+    if "verify" in data:
+        _verify_table = data["verify"]
+        if not isinstance(_verify_table, dict):
+            errors.append(
+                "verify: expected table, got %s" % _type_name(_verify_table)
+            )
+        else:
+            for _verify_key in _verify_table:
+                if _verify_key not in ("eol", "flag_keywords"):
+                    warnings.append(
+                        "unknown key 'verify.%s' ignored" % _verify_key
+                    )
+            if "eol" in _verify_table:
+                _check_one_of(
+                    _verify_table["eol"], "verify.eol", ("lf", "off"), errors
+                )
+            if "flag_keywords" in _verify_table:
+                _flag_keywords = _verify_table["flag_keywords"]
+                if not isinstance(_flag_keywords, list) or any(
+                    not isinstance(_flag_item, str) or not _flag_item
+                    for _flag_item in _flag_keywords
+                ):
+                    errors.append(
+                        "verify.flag_keywords: expected list of strings"
+                    )
     errors.sort()
     warnings.sort()
     return (errors, warnings)

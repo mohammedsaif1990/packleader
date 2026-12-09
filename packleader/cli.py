@@ -209,6 +209,15 @@ def _build_parser() -> argparse.ArgumentParser:
     implement_parser.add_argument("--root", default=".", help="project root")
     implement_parser.add_argument("--member", default=None, help="member id")
     implement_parser.add_argument("--round", type=int, default=None, help="round number")
+    gate_parser = sub.add_parser("gate", help="run a member's gates on an implemented round")
+    gate_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    gate_parser.add_argument("names", nargs="+", help="gate names to run")
+    gate_parser.add_argument("--root", default=".", help="project root")
+    gate_parser.add_argument("--member", default=None, help="member id")
+    gate_parser.add_argument("--round", type=int, default=None, help="round number")
+    gate_run_parser = sub.add_parser("_gate-run", help=argparse.SUPPRESS)
+    gate_run_parser.add_argument("worktree", help="worktree directory")
+    gate_run_parser.add_argument("gate_command", metavar="command", help="shell command to run")
     role_parser = sub.add_parser("_role-run", help=argparse.SUPPRESS)
     role_parser.add_argument("batch_dir", help="batch directory holding state.json")
     role_parser.add_argument("member", help="member id")
@@ -350,6 +359,10 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print what would run without installing",
     )
+    sub._choices_actions = [
+        a for a in sub._choices_actions if a.help is not argparse.SUPPRESS
+    ]
+    sub.metavar = "{" + ",".join(a.dest for a in sub._choices_actions) + "}"
     return parser
 
 
@@ -709,6 +722,15 @@ def main(argv=None) -> int:
         return _implement.role_run(
             args.root, args.batch_dir, args.member, args.round,
         )
+    if args.command == "gate":
+        from . import gate as _gate
+        return _gate.start(
+            args.root, args.batch_dir, args.names, member=args.member,
+            round_n=args.round,
+        )
+    if args.command == "_gate-run":
+        from . import gate as _gate
+        return _gate.gate_run(args.worktree, args.gate_command)
     if args.command == "agent":
         data: dict = {}
         pack_path = os.path.join(args.root, ".packleader", "product.toml")
