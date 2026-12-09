@@ -2,12 +2,16 @@
 
 import contextlib
 import io
+import json
 import os
 import subprocess
+import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from packleader import cli
+from packleader import verify as verify_mod
 from packleader.pipeline import state
 from tests.support import temp_dir
 
@@ -54,15 +58,26 @@ base = "main"
 """
 
 
-def _write_config(root, verify_extra=""):
+_ALWAYS_FAIL_TEST_CMD = (
+    '"%s" -c "import sys; sys.exit(1)" {tests}' % sys.executable
+)
+
+
+def _write_config(root, verify_extra="", test_cmd=_ALWAYS_FAIL_TEST_CMD):
     pack_dir = Path(root) / ".packleader"
     pack_dir.mkdir(parents=True, exist_ok=True)
+    text = APP_TOML
+    if test_cmd is not None:
+        text += "test_cmd = %s\n" % json.dumps(test_cmd)
     (pack_dir / "product.toml").write_text(
-        APP_TOML + verify_extra, encoding="utf-8", newline="\n"
+        text + verify_extra, encoding="utf-8", newline="\n"
     )
 
 
-def _open_round(tmp, brief_text="brief\n", report_text=None, implement=True):
+def _open_round(
+    tmp, brief_text="brief\n", report_text=None, implement=True,
+    base_a="x = 1\n",
+):
     """Make a root, a git repo worktree and a batch with one round."""
     root = Path(tmp) / "root"
     repo = Path(tmp) / "wt"
@@ -75,7 +90,7 @@ def _open_round(tmp, brief_text="brief\n", report_text=None, implement=True):
     _git(repo, "config", "core.autocrlf", "false")
     _git(repo, "config", "user.email", "verify@example.com")
     _git(repo, "config", "user.name", "Verify")
-    (repo / "a.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
+    (repo / "a.py").write_text(base_a, encoding="utf-8", newline="\n")
     _git(repo, "add", "a.py")
     _git(repo, "commit", "-m", "base")
     base_sha = _git(repo, "rev-parse", "HEAD").strip()
@@ -333,6 +348,322 @@ class VerifyCliTest(unittest.TestCase):
         text = out.getvalue()
         self.assertIn("--member", text)
         self.assertIn("--round", text)
+
+
+_BASE_F = "def f():\n    return 1\n"
+_ROUND_F = "def f():\n    return 2\n"
+
+
+def _write_script(path, check):
+    """Write a script that imports `a` from its cwd and exits 1 unless `check`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "import os\n"
+        "import sys\n"
+        "sys.path.insert(0, os.getcwd())\n"
+        "from a import f\n"
+        "print(\"f() =\", repr(f()))\n"
+        + "sys.exit(0 if " + check + " else 1)\n",
+        encoding="utf-8", newline="\n",
+    )
+
+
+def _redbase_paths(tmp):
+    return [
+        path for path in Path(tmp).iterdir()
+        if path.name.startswith(".redbase-")
+    ]
+
+
+def _assert_only_worktree(test, repo):
+    text = _git(repo, "worktree", "list", "--porcelain")
+    paths = [
+        line[len("worktree "):] for line in text.splitlines()
+        if line.startswith("worktree ")
+    ]
+    test.assertEqual(len(paths), 1)
+    test.assertEqual(
+        os.path.normcase(os.path.normpath(os.path.realpath(paths[0]))),
+        os.path.normcase(os.path.normpath(os.path.realpath(str(repo)))),
+    )
+
+
+class RedOnBaseTest(unittest.TestCase):
+    def test_b5b3_t1_red_ok(self):
+        with temp_dir(prefix="pl-test-verify-b5b3-t1-") as tmp:
+            test_cmd = '"%s" {tests}' % sys.executable
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n", base_a=_BASE_F,
+            )
+            _write_config(ctx["root"], test_cmd=test_cmd)
+            (ctx["repo"] / "a.py").write_text(
+                _ROUND_F, encoding="utf-8", newline="\n"
+            )
+            _write_script(ctx["repo"] / "tests" / "test_a.py", "f() == 2")
+            code, out, err = _verify(ctx)
+            self.assertEqual(code, 0)
+            self.assertIn("red-on-base: ok (rc 1)", out)
+            data = state.load(ctx["batch"])
+            step = data["members"]["app"]["rounds"][0]["steps"]["verify"]
+            self.assertEqual(step["red_on_base"], {"rc": 1, "ok": True})
+
+    def test_b5b3_t2_red_fail(self):
+        with temp_dir(prefix="pl-test-verify-b5b3-t2-") as tmp:
+            test_cmd = '"%s" {tests}' % sys.executable
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n", base_a=_BASE_F,
+            )
+            _write_config(ctx["root"], test_cmd=test_cmd)
+            (ctx["repo"] / "a.py").write_text(
+                _ROUND_F, encoding="utf-8", newline="\n"
+            )
+            _write_script(
+                ctx["repo"] / "tests" / "test_a.py", "f() in (1, 2)"
+            )
+            code, out, err = _verify(ctx)
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "FAIL new tests pass on base (red-on-base rc 0)", out
+            )
+            data = state.load(ctx["batch"])
+            step = data["members"]["app"]["rounds"][0]["steps"]["verify"]
+            self.assertIs(step["red_on_base"]["ok"], False)
+            self.assertTrue(
+                any(
+                    line.startswith("  | ")
+                    for line in out.splitlines()
+                ),
+                out,
+            )
+
+    def test_b5b3_t3_cleanup(self):
+        with temp_dir(prefix="pl-test-verify-b5b3-t3a-") as tmp:
+            test_cmd = '"%s" {tests}' % sys.executable
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n", base_a=_BASE_F,
+            )
+            _write_config(ctx["root"], test_cmd=test_cmd)
+            (ctx["repo"] / "a.py").write_text(
+                _ROUND_F, encoding="utf-8", newline="\n"
+            )
+            _write_script(ctx["repo"] / "tests" / "test_a.py", "f() == 2")
+            code, out, err = _verify(ctx)
+            self.assertEqual(code, 0)
+            self.assertEqual(_redbase_paths(tmp), [])
+            _assert_only_worktree(self, ctx["repo"])
+        with temp_dir(prefix="pl-test-verify-b5b3-t3b-") as tmp:
+            test_cmd = '"%s" {tests}' % sys.executable
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n", base_a=_BASE_F,
+            )
+            _write_config(ctx["root"], test_cmd=test_cmd)
+            (ctx["repo"] / "a.py").write_text(
+                _ROUND_F, encoding="utf-8", newline="\n"
+            )
+            _write_script(
+                ctx["repo"] / "tests" / "test_a.py", "f() in (1, 2)"
+            )
+            code, out, err = _verify(ctx)
+            self.assertEqual(code, 1)
+            self.assertEqual(_redbase_paths(tmp), [])
+            _assert_only_worktree(self, ctx["repo"])
+        with temp_dir(prefix="pl-test-verify-b5b3-t3c-") as tmp:
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n", base_a=_BASE_F,
+            )
+            (ctx["repo"] / "a.py").write_text(
+                _ROUND_F, encoding="utf-8", newline="\n"
+            )
+            _add_test_file(ctx["repo"])
+            real_run = subprocess.run
+
+            def _fail_shell(cmd, **kwargs):
+                if isinstance(cmd, str) and kwargs.get("shell"):
+                    raise RuntimeError("boom")
+                return real_run(cmd, **kwargs)
+
+            with mock.patch("subprocess.run", side_effect=_fail_shell):
+                with self.assertRaises(RuntimeError):
+                    _verify(ctx)
+            self.assertEqual(_redbase_paths(tmp), [])
+            _assert_only_worktree(self, ctx["repo"])
+
+    def test_b5b3_t4_missing_test_cmd(self):
+        with temp_dir(prefix="pl-test-verify-b5b3-t4-") as tmp:
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n",
+            )
+            _write_config(ctx["root"], test_cmd=None)
+            (ctx["repo"] / "a.py").write_text(
+                "x = 2\n", encoding="utf-8", newline="\n"
+            )
+            _add_test_file(ctx["repo"])
+            code, out, err = _verify(ctx)
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL test_cmd missing for member app", out)
+
+    def test_b5b3_t5_skips(self):
+        with temp_dir(prefix="pl-test-verify-b5b3-t5a-") as tmp:
+            ctx = _open_round(
+                tmp, brief_text="brief\n", report_text="done\n"
+            )
+            (ctx["repo"] / "a.py").write_text(
+                "x = 2\n", encoding="utf-8", newline="\n"
+            )
+            code, out, err = _verify(ctx)
+            self.assertEqual(code, 0)
+            self.assertIn(
+                "red-on-base: skipped (no test files changed)", out
+            )
+            data = state.load(ctx["batch"])
+            step = data["members"]["app"]["rounds"][0]["steps"]["verify"]
+            self.assertEqual(
+                step["red_on_base"], {"skipped": "no test files changed"}
+            )
+        with temp_dir(prefix="pl-test-verify-b5b3-t5b-") as tmp:
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n",
+            )
+            marker = Path(tmp) / "marker.txt"
+            test_cmd = (
+                '"%s" -c "open(\'%s\', \'w\').write(\'ran\')" {tests}'
+                % (sys.executable, marker.as_posix())
+            )
+            _write_config(ctx["root"], test_cmd=test_cmd)
+            (ctx["repo"] / "a.py").write_text(
+                "x = 2\n", encoding="utf-8", newline="\n"
+            )
+            code, out, err = _verify(ctx)
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "red-on-base: skipped (static checks failed)", out
+            )
+            self.assertFalse(marker.exists())
+            data = state.load(ctx["batch"])
+            step = data["members"]["app"]["rounds"][0]["steps"]["verify"]
+            self.assertEqual(
+                step["red_on_base"], {"skipped": "static checks failed"}
+            )
+
+    def test_b5b3_t6_no_red(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as raised:
+                cli.main(["verify", "--help"])
+        self.assertEqual(raised.exception.code, 0)
+        self.assertIn("--no-red", out.getvalue())
+        with temp_dir(prefix="pl-test-verify-b5b3-t6a-") as tmp:
+            ctx = _open_round(
+                tmp, brief_text="brief\n", report_text="done\n"
+            )
+            (ctx["repo"] / "a.py").write_text(
+                "x = 2\n", encoding="utf-8", newline="\n"
+            )
+            _add_test_file(ctx["repo"])
+            code, out, err = _run(
+                ["verify", ctx["batch"], "--root", ctx["root"], "--no-red"]
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("red-on-base: skipped (--no-red)", out)
+            data = state.load(ctx["batch"])
+            step = data["members"]["app"]["rounds"][0]["steps"]["verify"]
+            self.assertEqual(step["red_on_base"], {"skipped": "--no-red"})
+            self.assertEqual(step["outcome"], "ok")
+        with temp_dir(prefix="pl-test-verify-b5b3-t6b-") as tmp:
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n",
+            )
+            (ctx["repo"] / "a.py").write_text(
+                "x = 2\n", encoding="utf-8", newline="\n"
+            )
+            _add_test_file(ctx["repo"])
+            code, out, err = _run(
+                ["verify", ctx["batch"], "--root", ctx["root"], "--no-red"]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "FAIL --no-red refused: the brief has test bullets", out
+            )
+
+    def test_b5b3_t7_timeout(self):
+        with temp_dir(prefix="pl-test-verify-b5b3-t7-") as tmp:
+            ctx = _open_round(
+                tmp, brief_text="brief\n", report_text="done\n"
+            )
+            test_cmd = (
+                '"%s" -c "import os, sys, tempfile, time; '
+                "os.chdir(tempfile.gettempdir()); time.sleep(5)\" {tests}"
+                % sys.executable
+            )
+            _write_config(ctx["root"], test_cmd=test_cmd)
+            _add_test_file(ctx["repo"])
+            with mock.patch.object(verify_mod, "_RED_TIMEOUT_S", 1):
+                code, out, err = _verify(ctx)
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL red-on-base timed out after 1 s", out)
+            data = state.load(ctx["batch"])
+            step = data["members"]["app"]["rounds"][0]["steps"]["verify"]
+            self.assertIsNone(step["red_on_base"]["rc"])
+            self.assertIs(step["red_on_base"]["ok"], False)
+            self.assertEqual(_redbase_paths(tmp), [])
+
+    def test_b5b3_t8_space_path(self):
+        with temp_dir(prefix="pl-test-verify-b5b3-t8-") as tmp:
+            ctx = _open_round(
+                tmp, brief_text="brief\n", report_text="done\n"
+            )
+            argv_file = Path(tmp) / "argv.txt"
+            test_cmd = (
+                '"%s" -c "import sys; open(\'%s\', \'w\').write('
+                "sys.argv[1]); sys.exit(1)\" {tests}"
+                % (sys.executable, argv_file.as_posix())
+            )
+            _write_config(ctx["root"], test_cmd=test_cmd)
+            spaced = ctx["repo"] / "tests" / "my test.py"
+            spaced.parent.mkdir(parents=True, exist_ok=True)
+            spaced.write_text("x = 1\n", encoding="utf-8", newline="\n")
+            code, out, err = _verify(ctx)
+            self.assertEqual(code, 0)
+            self.assertEqual(
+                argv_file.read_text(encoding="utf-8"), "tests/my test.py"
+            )
+
+    def test_b5b3_t9_git_failure(self):
+        with temp_dir(prefix="pl-test-verify-b5b3-t9-") as tmp:
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n", base_a=_BASE_F,
+            )
+            (ctx["repo"] / "a.py").write_text(
+                _ROUND_F, encoding="utf-8", newline="\n"
+            )
+            _write_script(ctx["repo"] / "tests" / "test_a.py", "f() == 2")
+            real_git_bytes = verify_mod._git_bytes
+
+            def _fail_add(repo, *args):
+                if "add" in args:
+                    return (None, "boom")
+                return real_git_bytes(repo, *args)
+
+            with mock.patch.object(
+                verify_mod, "_git_bytes", side_effect=_fail_add
+            ):
+                code, out, err = _verify(ctx)
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL red-on-base: boom", out)
+            data = state.load(ctx["batch"])
+            step = data["members"]["app"]["rounds"][0]["steps"]["verify"]
+            self.assertEqual(step["outcome"], "fail")
+            self.assertEqual(_redbase_paths(tmp), [])
+            _assert_only_worktree(self, ctx["repo"])
 
 
 if __name__ == "__main__":

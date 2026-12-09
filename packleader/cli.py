@@ -220,6 +220,10 @@ def _build_parser() -> argparse.ArgumentParser:
     verify_parser.add_argument("--root", default=".", help="project root")
     verify_parser.add_argument("--member", default=None, help="member id")
     verify_parser.add_argument("--round", type=int, default=None, help="round number")
+    verify_parser.add_argument(
+        "--no-red", action="store_true",
+        help="skip the red-on-base check (refused when the brief has test bullets)",
+    )
     gate_run_parser = sub.add_parser("_gate-run", help=argparse.SUPPRESS)
     gate_run_parser.add_argument("worktree", help="worktree directory")
     gate_run_parser.add_argument("gate_command", metavar="command", help="shell command to run")
@@ -737,7 +741,7 @@ def main(argv=None) -> int:
         from . import verify as _verify
         return _verify.run(
             args.root, args.batch_dir, member=args.member,
-            round_n=args.round,
+            round_n=args.round, no_red=args.no_red,
         )
     if args.command == "_gate-run":
         from . import gate as _gate

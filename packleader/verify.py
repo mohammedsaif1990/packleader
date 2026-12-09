@@ -5,6 +5,8 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +27,28 @@ _DEFAULT_TEST_GLOBS = (
 
 _TEST_NAME_RE = re.compile(r"(?<![\w/\]])test_[A-Za-z0-9_]+(?![\w.])")
 _BRIEF_BULLET_RE = re.compile(r"^- T\d+", re.MULTILINE)
+
+_RED_TIMEOUT_S = 1800
+
+
+def _quote_test_arg(path):
+    """Quote one repo-relative test path for the platform shell."""
+    if os.name == "nt":
+        if " " in path or any(
+            char in path for char in "&|<>^()%!"
+        ):
+            return '"%s"' % path
+        return path
+    return shlex.quote(path)
+
+
+def _clear_redbase(worktree, red_path):
+    """Best-effort removal of the temp base worktree."""
+    if not os.path.lexists(red_path):
+        return
+    _git_bytes(worktree, "worktree", "remove", "--force", red_path)
+    shutil.rmtree(red_path, ignore_errors=True)
+    _git_bytes(worktree, "worktree", "prune")
 
 
 def _error(msg):
@@ -67,7 +91,7 @@ def _decode_path(raw):
     return raw.decode("utf-8", errors="replace")
 
 
-def run(root, batch_dir, member=None, round_n=None) -> int:
+def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
     """Check the round diff for report/test and line-ending rules."""
     loaded = config.load(root)
     if loaded.errors:
@@ -291,6 +315,96 @@ def run(root, batch_dir, member=None, round_n=None) -> int:
         for keyword in flag_keywords:
             if any(keyword.lower() in text for text in texts):
                 flags.append("%s: %s" % (path, keyword))
+    has_bullets = _BRIEF_BULLET_RE.search(brief_text) is not None
+    new_tests = sorted(
+        path for path, entry in changed.items()
+        if not entry["binary"] and _matches_globs(path, test_globs)
+        and wt_path.joinpath(*path.split("/")).is_file()
+    )
+    red_on_base = None
+    red_tail = []
+    red_fail = None
+    if no_red and has_bullets:
+        red_fail = "--no-red refused: the brief has test bullets"
+        fails.append(red_fail)
+        red_on_base = {"skipped": "--no-red"}
+    elif fails:
+        red_on_base = {"skipped": "static checks failed"}
+    elif no_red:
+        red_on_base = {"skipped": "--no-red"}
+    elif not new_tests:
+        red_on_base = {"skipped": "no test files changed"}
+    else:
+        test_cmd = cfg_entry.get("test_cmd")
+        if not isinstance(test_cmd, str) or not test_cmd:
+            red_fail = "test_cmd missing for member %s" % member
+            fails.append(red_fail)
+            red_on_base = {"rc": None, "ok": False}
+        else:
+            quoted = " ".join(_quote_test_arg(path) for path in new_tests)
+            cmd = test_cmd.replace("{tests}", quoted)
+            norm_wt = os.path.normpath(worktree)
+            red_path = os.path.join(
+                os.path.dirname(norm_wt),
+                ".redbase-%s-r%d" % (os.path.basename(norm_wt), n),
+            )
+            _clear_redbase(worktree, red_path)
+            add_out, add_err = _git_bytes(
+                worktree, "worktree", "add", "--detach", red_path,
+                base_sha,
+            )
+            if add_out is None:
+                red_fail = "red-on-base: %s" % add_err
+                fails.append(red_fail)
+                red_on_base = {"rc": None, "ok": False}
+                _clear_redbase(worktree, red_path)
+            else:
+                try:
+                    for rel in new_tests:
+                        dest = Path(red_path, *rel.split("/"))
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        dest.write_bytes(
+                            wt_path.joinpath(*rel.split("/")).read_bytes()
+                        )
+                    timeout_s = _RED_TIMEOUT_S
+                    try:
+                        proc = subprocess.run(
+                            cmd, shell=True, cwd=red_path,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT,
+                            timeout=timeout_s,
+                        )
+                    except subprocess.TimeoutExpired as exc:
+                        red_fail = (
+                            "red-on-base timed out after %s s" % timeout_s
+                        )
+                        fails.append(red_fail)
+                        red_on_base = {"rc": None, "ok": False}
+                        partial = exc.stdout or b""
+                        if partial:
+                            lines = partial.decode(
+                                "utf-8", errors="replace"
+                            ).splitlines()[-20:]
+                            red_tail = ["  | %s" % line for line in lines]
+                    else:
+                        if proc.returncode != 0:
+                            red_on_base = {
+                                "rc": proc.returncode, "ok": True,
+                            }
+                        else:
+                            red_fail = (
+                                "new tests pass on base "
+                                "(red-on-base rc 0)"
+                            )
+                            fails.append(red_fail)
+                            red_on_base = {"rc": 0, "ok": False}
+                            text = (proc.stdout or b"").decode(
+                                "utf-8", errors="replace"
+                            )
+                            tail = text.splitlines()[-20:]
+                            red_tail = ["  | %s" % line for line in tail]
+                finally:
+                    _clear_redbase(worktree, red_path)
     total_added = sum(entry["added"] for entry in changed.values())
     total_removed = sum(entry["removed"] for entry in changed.values())
     outcome = "fail" if fails else "ok"
@@ -302,6 +416,14 @@ def run(root, batch_dir, member=None, round_n=None) -> int:
         print("FAIL %s" % text)
     for text in flags:
         print("FLAG %s" % text)
+    for line in red_tail:
+        print(line)
+    if "skipped" in red_on_base:
+        print("red-on-base: skipped (%s)" % red_on_base["skipped"])
+    elif red_on_base.get("ok"):
+        print("red-on-base: ok (rc %s)" % red_on_base["rc"])
+    else:
+        print("red-on-base: FAIL %s" % red_fail)
     print("verify: %s" % outcome)
     try:
         fresh = state.load(batch)
@@ -318,6 +440,7 @@ def run(root, batch_dir, member=None, round_n=None) -> int:
                 "files": len(changed), "added": total_added,
                 "removed": total_removed,
             },
+            red_on_base=red_on_base,
         )
         state.save(batch, fresh)
         state.write_tracker(batch, fresh)
