@@ -1,7 +1,8 @@
 """The welcome banner and terminal colour helpers for ``pl``.
 
-Colour is used only on an interactive terminal that is not asked to stay
-plain (``NO_COLOR``, ``TERM=dumb``). Block glyphs fall back to ``#`` when
+Colour is used on an interactive terminal unless asked to stay plain (``NO_COLOR``,
+``TERM=dumb``); ``FORCE_COLOR`` turns it on anywhere, but ``NO_COLOR`` wins.
+Block glyphs fall back to ``#`` when
 the output encoding cannot carry them (a pipe on an old Windows code page).
 """
 
@@ -58,6 +59,9 @@ def use_colour(stream=None):
     stream = stream or sys.stdout
     if os.environ.get("NO_COLOR"):
         return False
+    if os.environ.get("FORCE_COLOR", "").strip().lower() not in ("", "0", "false", "no", "off"):
+        _enable_windows_vt(stream)
+        return True
     if os.environ.get("TERM") == "dumb":
         return False
     try:
@@ -116,12 +120,19 @@ def show(stream=None):
     stream = stream or sys.stdout
     colour = use_colour(stream)
     block = can_encode("█", stream)
-    wide = colour and _columns() >= WIDE_COLUMNS
+    wide = colour and _columns(stream) >= WIDE_COLUMNS
     stream.write("\n" + render(colour=colour, block=block, wide=wide) + "\n")
     stream.flush()
 
 
-def _columns():
-    import shutil
-
-    return shutil.get_terminal_size((80, 24)).columns
+def _columns(stream):
+    try:
+        columns = int(os.environ.get("COLUMNS", ""))
+        if columns > 0:
+            return columns
+    except Exception:
+        pass
+    try:
+        return os.get_terminal_size(stream.fileno()).columns
+    except Exception:
+        return 80
