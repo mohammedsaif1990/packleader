@@ -342,6 +342,7 @@ class B3bT7CanaryCliTest(unittest.TestCase):
                 "4": "pass",
                 "5": "pass",
                 "6": "pass",
+                "7": "pass",
             },
             passed=True,
             cached=True,
@@ -361,6 +362,7 @@ class B3bT7CanaryCliTest(unittest.TestCase):
         self.assertIn("4 completion pass", text)
         self.assertIn("5 stop pass", text)
         self.assertIn("6 headless pass", text)
+        self.assertIn("7 shell pass", text)
         self.assertIn("canary muse pass (cached)", text)
         bad = canary_mod.CanaryResult(
             agent="muse",
@@ -373,6 +375,7 @@ class B3bT7CanaryCliTest(unittest.TestCase):
                 "4": "pass",
                 "5": "pass",
                 "6": "pass",
+                "7": "pass",
             },
             passed=False,
             cached=False,
@@ -410,6 +413,86 @@ class B3bT7CanaryCliTest(unittest.TestCase):
         self.assertEqual(code, 2)
         runner.assert_not_called()
 
+    def test_bl43_t5_shell_pass_fail(self):
+        from packleader.agents import canary as canary_mod
+
+        good = canary_mod.CanaryResult(
+            agent="muse",
+            host="h",
+            cmd_hash="x",
+            checks={
+                "1": "pass",
+                "2": "pass",
+                "3": "pass",
+                "4": "pass",
+                "5": "pass",
+                "6": "pass",
+                "7": "pass",
+            },
+            passed=True,
+            cached=False,
+        )
+        with mock.patch.object(
+            canary_mod, "run_canary", return_value=good
+        ):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "canary", "muse"])
+        self.assertEqual(code, 0)
+        self.assertIn("7 shell pass", out.getvalue())
+        failed = canary_mod.CanaryResult(
+            agent="muse",
+            host="h",
+            cmd_hash="x",
+            checks={
+                "1": "pass",
+                "2": "pass",
+                "3": "pass",
+                "4": "pass",
+                "5": "pass",
+                "6": "pass",
+                "7": "fail",
+            },
+            passed=True,
+            cached=False,
+        )
+        with mock.patch.object(
+            canary_mod, "run_canary", return_value=failed
+        ):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "canary", "muse"])
+        self.assertEqual(code, 0)
+        self.assertIn("7 shell fail", out.getvalue())
+        self.assertIn(
+            "could not run a shell command on this host", err.getvalue()
+        )
+        skipped = canary_mod.CanaryResult(
+            agent="muse",
+            host="h",
+            cmd_hash="x",
+            checks={
+                "1": "pass",
+                "2": "pass",
+                "3": "pass",
+                "4": "pass",
+                "5": "pass",
+                "6": "pass",
+                "7": "skip",
+            },
+            passed=True,
+            cached=False,
+        )
+        with mock.patch.object(
+            canary_mod, "run_canary", return_value=skipped
+        ):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["agent", "canary", "muse"])
+        self.assertEqual(code, 0)
+        self.assertIn("7 shell skip", out.getvalue())
+        self.assertIn("shell check skipped", err.getvalue())
+
 
 class B3cT6CanaryCliTest(unittest.TestCase):
     def test_b3c_t6_cli_errors_and_warnings(self):
@@ -435,6 +518,7 @@ class B3cT6CanaryCliTest(unittest.TestCase):
                 "4": "pass",
                 "5": "pass",
                 "6": "pass",
+                "7": "pass",
             },
             passed=True,
             cached=False,

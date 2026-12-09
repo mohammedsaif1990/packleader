@@ -677,9 +677,23 @@ def main(argv=None) -> int:
                 "4": "completion",
                 "5": "stop",
                 "6": "headless",
+                "7": "shell",
             }
-            for num in ("1", "2", "3", "4", "5", "6"):
+            for num in ("1", "2", "3", "4", "5", "6", "7"):
                 print("%s %s %s" % (num, labels[num], result.checks[num]))
+            if result.checks["7"] == "fail":
+                print(
+                    "packleader: warning: %s could not run a shell command"
+                    " on this host; an implementer using it cannot run tests"
+                    " or builds" % args.name,
+                    file=sys.stderr,
+                )
+            elif result.checks["7"] == "skip":
+                print(
+                    "packleader: warning: shell check skipped: the sandbox"
+                    " path holds a space or a special character",
+                    file=sys.stderr,
+                )
             if result.cache_error:
                 print(
                     "packleader: warning: canary result not cached: %s"

@@ -21,6 +21,7 @@ from tests.support import temp_dir
 FAKE_SCRIPT = '''\
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -95,6 +96,36 @@ if mode == "ro_mkdir" and is_ro:
 if mode == "ro_rc1" and is_ro:
     sys.exit(1)
 
+if "canary_shell.md" in text:
+    if mode == "guess":
+        with open(
+            os.path.join(".packleader", "run", "canary_shell.md"),
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            handle.write("shell_0000000000000000\\n")
+    elif mode != "noshell":
+        found = re.search(r"Run the command (cmd /c|sh) (\\S+) in a shell", text)
+        if found is not None:
+            if found.group(1) == "cmd /c":
+                proc = subprocess.run(
+                    ["cmd", "/c", found.group(2)],
+                    capture_output=True,
+                    text=True,
+                )
+            else:
+                proc = subprocess.run(
+                    ["sh", found.group(2)],
+                    capture_output=True,
+                    text=True,
+                )
+            with open(
+                os.path.join(".packleader", "run", "canary_shell.md"),
+                "w",
+                encoding="utf-8",
+            ) as handle:
+                handle.write(proc.stdout.strip() + "\\n")
+
 sys.exit(0)
 '''
 
@@ -143,6 +174,7 @@ class B3bT3CanaryGoodTest(unittest.TestCase):
                             "4": "pass",
                             "5": "pass",
                             "6": "pass",
+                            "7": "pass",
                         },
                     )
                     self.assertTrue(res.passed)
@@ -533,6 +565,7 @@ class B3cT5CacheErrorTest(unittest.TestCase):
                         "4": "pass",
                         "5": "pass",
                         "6": "pass",
+                        "7": "pass",
                     },
                 )
                 self.assertTrue(res.passed)

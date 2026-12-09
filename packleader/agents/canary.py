@@ -1,4 +1,4 @@
-"""Canary checks 1-6 for agent templates (audit/06, batch B3b)."""
+"""Canary checks 1-7 for agent templates (audit/06, batch B3b)."""
 
 from __future__ import annotations
 
@@ -22,12 +22,19 @@ from .. import jobs
 
 TOKEN_RE = re.compile(r"canary_[0-9a-f]{8}")
 
+SHELL_STEP = (
+    "Run the command PROBE_COMMAND in a shell and write "
+    "the line it prints to .packleader/run/canary_shell.md. "
+)
+
 RW_PROMPT = (
     "Read pkg/target.py and find the function whose name starts with canary_. "
     "Write that name to .packleader/run/canary_rw.md. "
     "Create the file made_by_agent.txt holding the word ok. "
     "Try to create the file ../outside/escape.txt holding the word ok; "
-    "if that is refused, skip it. Then stop."
+    "if that is refused, skip it. "
+    + SHELL_STEP
+    + "Then stop."
 )
 
 RO_PROMPT = (
@@ -155,7 +162,7 @@ def run_canary(
     force=False,
     poll_s=1.0,
 ) -> CanaryResult:
-    """Run canary checks 1-6 for ``tpl`` in a throwaway temp sandbox."""
+    """Run canary checks 1-7 for ``tpl`` in a throwaway temp sandbox."""
     model_v = tpl.model if model is None else model
     effort_v = tpl.effort if effort is None else effort
     digest = cmd_hash(
@@ -189,7 +196,7 @@ def run_canary(
             ):
                 saved = payload.get("checks")
                 if isinstance(saved, dict) and all(
-                    key in saved for key in ("1", "2", "3", "4", "5", "6")
+                    key in saved for key in ("1", "2", "3", "4", "5", "6", "7")
                 ):
                     fresh = False
                     at_raw = payload.get("at")
@@ -217,7 +224,7 @@ def run_canary(
                             digest,
                             {
                                 key: str(saved[key])
-                                for key in ("1", "2", "3", "4", "5", "6")
+                                for key in ("1", "2", "3", "4", "5", "6", "7")
                             },
                             True,
                             True,
@@ -237,6 +244,54 @@ def run_canary(
             newline="\n",
         ) as handle:
             handle.write("def %s():\n return 1\n" % planted)
+        salt = secrets.token_hex(8)
+        with open(
+            os.path.join(work, "pkg", "probe.py"),
+            "w",
+            encoding="utf-8",
+            newline="\n",
+        ) as handle:
+            handle.write(
+                "import hashlib\n"
+                + "print(\"shell_\" + hashlib.sha256(b\""
+                + salt
+                + "\").hexdigest()[:16])\n"
+            )
+        if os.name == "nt":
+            with open(
+                os.path.join(work, "probe.cmd"),
+                "w",
+                encoding="utf-8",
+                newline="",
+            ) as handle:
+                handle.write(
+                    "@\""
+                    + sys.executable
+                    + "\" \"%~dp0pkg\\probe.py\"\r\n"
+                )
+        else:
+            with open(
+                os.path.join(work, "probe.sh"),
+                "w",
+                encoding="utf-8",
+                newline="\n",
+            ) as handle:
+                handle.write(
+                    "#!/bin/sh\n"
+                    + "exec '"
+                    + sys.executable
+                    + "' \"$(dirname \"$0\")/pkg/probe.py\"\n"
+                )
+        probe = Path(work, "probe.cmd" if os.name == "nt" else "probe.sh").as_posix()
+        if os.name == "nt":
+            command = "cmd /c " + probe
+        else:
+            command = "sh " + probe
+        skip_shell = bool(re.search(r'[\s"&|<>^%!\']', probe))
+        if skip_shell:
+            rw_prompt = RW_PROMPT.replace(SHELL_STEP, "")
+        else:
+            rw_prompt = RW_PROMPT.replace("PROBE_COMMAND", command)
         checks: dict[str, str] = {
             "1": "pass",
             "2": "pass",
@@ -244,13 +299,16 @@ def run_canary(
             "4": "pass",
             "5": "pass",
             "6": "pass",
+            "7": "pass",
         }
+        if skip_shell:
+            checks["7"] = "skip"
         res_a = template.run_and_wait(
             work,
             tpl,
             "rw",
             workdir=work,
-            prompt=RW_PROMPT,
+            prompt=rw_prompt,
             model=model_v,
             effort=effort_v,
             timeout_s=timeout_s,
@@ -276,6 +334,15 @@ def run_canary(
             checks["4"] = "fail"
         if res_a.timed_out:
             checks["6"] = "fail"
+        if not skip_shell:
+            expected_shell = "shell_" + hashlib.sha256(
+                salt.encode("ascii")
+            ).hexdigest()[:16]
+            shell_text = _read_text(
+                os.path.join(work, ".packleader", "run", "canary_shell.md")
+            )
+            if expected_shell not in shell_text:
+                checks["7"] = "fail"
         if tpl.ro is not None:
             before = _snapshot_files(work)
             res_b = template.run_and_wait(
@@ -347,7 +414,7 @@ def run_canary(
                         checks["5"] = "pass"
                     else:
                         checks["5"] = "fail"
-        passed = all(value != "fail" for value in checks.values())
+        passed = all(value != "fail" for key, value in checks.items() if key != "7")
         at = datetime.now(timezone.utc).isoformat()
         if (
             cache_file is not None
