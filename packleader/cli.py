@@ -156,6 +156,13 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="allow a try past 3",
     )
+    plan_parser = sub.add_parser("plan", help="manage audit plans")
+    plan_sub = plan_parser.add_subparsers(dest="plan_command")
+    plan_sub.required = True
+    plan_new = plan_sub.add_parser("new", help="create an audit folder skeleton")
+    plan_new.add_argument("slug", help="plan slug")
+    plan_new.add_argument("--root", default=".", help="project root")
+    plan_new.add_argument("--member", default=None, help="member id")
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -557,6 +564,12 @@ def main(argv=None) -> int:
                 ref=args.ref,
                 timeout=args.timeout,
                 extra_try=args.extra_try,
+            )
+    if args.command == "plan":
+        if args.plan_command == "new":
+            from . import plan as _plan
+            return _plan.new(
+                args.root, args.slug, member=args.member
             )
     if args.command == "agent":
         data: dict = {}
