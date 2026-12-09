@@ -153,7 +153,7 @@ def check(doc, roots):
             problems.append(
                 "test %s asserts no exact backticked literal" % bid
             )
-        low = btext.lower()
+        low = " ".join(btext.split()).lower()
         if (
             "red on base:" not in low
             and "regression guard (passes on base" not in low

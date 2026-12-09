@@ -734,10 +734,13 @@ class BL28Test(unittest.TestCase):
                     with temp_dir(
                         prefix="pl-test-bl28-t6-cwd-b-"
                     ) as dir_b:
-                        os.chdir(dir_a)
-                        first = canary.exe_identity(tpl)
-                        os.chdir(dir_b)
-                        second = canary.exe_identity(tpl)
+                        try:
+                            os.chdir(dir_a)
+                            first = canary.exe_identity(tpl)
+                            os.chdir(dir_b)
+                            second = canary.exe_identity(tpl)
+                        finally:
+                            os.chdir(prev)
             finally:
                 os.chdir(prev)
             self.assertEqual(first, second)
