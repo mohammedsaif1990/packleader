@@ -66,6 +66,7 @@ def _build_parser() -> argparse.ArgumentParser:
     job_start.add_argument("--tag", default="job", help="job tag")
     job_start.add_argument("--host", default=None, help="remote host alias")
     job_start.add_argument("--host-dir", default=None, help="remote host dir")
+    job_start.add_argument("--host-os", default=None, choices=("windows", "posix"), help="remote host os")
     job_start.add_argument(
         "cmd", nargs=argparse.REMAINDER, default=[], help="command to run"
     )
@@ -434,9 +435,11 @@ def main(argv=None) -> int:
                     parser.error("CMD is required")
                 if args.host_dir is not None and args.host is None:
                     parser.error("--host-dir needs --host")
+                if args.host_os is not None and args.host is None:
+                    parser.error("--host-os needs --host")
                 job_id = jobs.start(
                     args.root, cmd, cwd=args.cwd, tag=args.tag, host=args.host,
-                    host_dir=args.host_dir
+                    host_dir=args.host_dir, host_os=args.host_os
                 )
                 print("job=%s" % job_id)
                 return 0

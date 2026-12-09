@@ -46,20 +46,35 @@ def scp_argv() -> list:
     return _program_argv("PACKLEADER_SCP", "scp")
 
 
-def _run(alias: str, argv: list) -> str:
+def _run(alias: str, argv: list, input=None) -> str:
     """Run *argv*, apply banner/error rules, return filtered stdout text."""
-    try:
-        completed = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-    except OSError as exc:
-        raise JobError("ssh %s: %s" % (alias, exc))
+    if input is not None:
+        try:
+            completed = subprocess.run(
+                argv,
+                capture_output=True,
+                input=input.encode("utf-8"),
+            )
+        except OSError as exc:
+            raise JobError("ssh %s: %s" % (alias, exc))
+        stdout = completed.stdout.decode("utf-8", errors="replace")
+        stderr = completed.stderr.decode("utf-8", errors="replace")
+    else:
+        try:
+            completed = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                input=input,
+            )
+        except OSError as exc:
+            raise JobError("ssh %s: %s" % (alias, exc))
+        stdout = completed.stdout
+        stderr = completed.stderr
     err_lines = [
-        line for line in completed.stderr.splitlines() if not line.startswith("** ")
+        line for line in stderr.splitlines() if not line.startswith("** ")
     ]
     if completed.returncode != 0:
         message = ""
@@ -72,7 +87,7 @@ def _run(alias: str, argv: list) -> str:
             raise JobError("ssh %s: %s" % (alias, message))
         raise JobError("ssh %s: rc %d" % (alias, completed.returncode))
     out_lines = [
-        line for line in completed.stdout.splitlines() if not line.startswith("** ")
+        line for line in stdout.splitlines() if not line.startswith("** ")
     ]
     return "\n".join(out_lines)
 

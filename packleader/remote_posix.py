@@ -1,0 +1,173 @@
+"""SSH transport to a POSIX host (BL-40).
+
+The remote work dir is ``.packleader/jobs`` relative to the ssh login
+dir. This module reuses ``remote_win.ssh_argv``, ``remote_win.fetch``
+and ``remote_win._run``.
+"""
+
+from __future__ import annotations
+
+import shlex
+
+from packleader import remote_win
+from packleader.jobs import JobError
+
+_POSIX_NAMES = ("Linux", "Darwin", "FreeBSD", "OpenBSD", "NetBSD")
+
+
+def run_sh(alias, text, host_dir=None) -> str:
+    """Run *text* with ``sh -s`` on the host, return its stdout."""
+    if host_dir is None:
+        d_line = 'd="$(pwd)/.packleader/jobs"\n'
+    else:
+        d_line = "d='%s'\n" % str(host_dir)
+    full = d_line + text
+    data = "\n".join(full.splitlines()) + "\n"
+    argv = remote_win.ssh_argv() + [
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=20",
+        alias,
+        "sh -s",
+    ]
+    return remote_win._run(alias, argv, input=data).rstrip()
+
+
+def start(alias, job_id, argv, cwd, host_dir=None) -> int:
+    """Start a remote job body and return the remote pid (D3)."""
+    for element in argv:
+        for ch in element:
+            if ch == "\x00" or ch == "\r" or ch == "\n":
+                raise JobError(
+                    "unsupported character in remote command: %s" % repr(ch)
+                )
+    if cwd is not None:
+        for ch in str(cwd):
+            if ch == "\x00" or ch == "\r" or ch == "\n":
+                raise JobError(
+                    "unsupported character in remote command: %s" % repr(ch)
+                )
+    quoted = " ".join(shlex.quote(a) for a in argv)
+    if cwd is None:
+        cd_line = 'cd "$HOME"'
+    else:
+        cd_line = "cd -- %s" % shlex.quote(str(cwd))
+    body = "\n".join(
+        [
+            'here=$(cd "$(dirname "$0")" && pwd)',
+            cd_line
+            + ' || { echo "cannot cd" > "$here/%s.out"; echo 127 > "$here/%s.rc"; echo done > "$here/%s.done"; exit 127; }'
+            % (job_id, job_id, job_id),
+            quoted + ' > "$here/%s.out" 2>&1 </dev/null' % job_id,
+            'echo $? > "$here/%s.rc"' % job_id,
+            'echo done > "$here/%s.done"' % job_id,
+        ]
+    )
+    script = "\n".join(
+        [
+            'mkdir -p "$d"',
+            'cat > "$d/%s.sh" <<\'PL_BODY_END\'' % job_id,
+            body,
+            "PL_BODY_END",
+            ': > "$d/%s.out"' % job_id,
+            'if command -v setsid >/dev/null 2>&1; then setsid nohup sh "$d/%s.sh" </dev/null >/dev/null 2>&1 & else nohup sh "$d/%s.sh" </dev/null >/dev/null 2>&1 & fi'
+            % (job_id, job_id),
+            'echo "PID=$!"',
+        ]
+    )
+    out = run_sh(alias, script, host_dir=host_dir)
+    if out.startswith("PID="):
+        try:
+            return int(out[4:].strip())
+        except ValueError:
+            raise JobError("ssh %s: bad start reply" % alias)
+    raise JobError("ssh %s: bad start reply" % alias)
+
+
+def state(alias, job_id, pid, host_dir=None):
+    """Read the remote job state for *pid* (D4)."""
+    from packleader.jobs import JobState
+
+    script = "\n".join(
+        [
+            'if [ -f "$d/%s.done" ]; then isdone=1; else isdone=0; fi' % job_id,
+            'rc="-"',
+            'if [ -f "$d/%s.rc" ]; then t=$(cat "$d/%s.rc" 2>/dev/null); t=$(printf "%%s" "$t" | tr -d \' \\t\\r\\n\'); if [ -n "$t" ]; then rc="$t"; fi; fi'
+            % (job_id, job_id),
+            "alive=0",
+            "if kill -0 %d 2>/dev/null; then alive=1; fi" % pid,
+            'echo "STATE $isdone $rc $alive"',
+        ]
+    )
+    out = run_sh(alias, script, host_dir=host_dir)
+    parts = out.split()
+    if len(parts) != 4 or parts[0] != "STATE":
+        raise JobError("ssh %s: bad state reply" % alias)
+    _, done_s, rc_s, alive_s = parts
+    if done_s not in ("0", "1") or alive_s not in ("0", "1"):
+        raise JobError("ssh %s: bad state reply" % alias)
+    if done_s == "1":
+        try:
+            rc = int(rc_s)
+        except (TypeError, ValueError):
+            return JobState("DIED", None, "bad rc file")
+        return JobState("DONE", rc, "")
+    if alive_s == "1":
+        return JobState("RUNNING", None, "")
+    return JobState("DIED", None, "no process")
+
+
+def stop(alias, job_id, pid, host_dir=None) -> bool:
+    """Kill the remote *pid* and wait up to 5 s for it to go (D5)."""
+    script = "\n".join(
+        [
+            "kill -TERM -%d 2>/dev/null || { pkill -TERM -P %d 2>/dev/null; kill -TERM %d 2>/dev/null; }" % (pid, pid, pid),
+            "i=0",
+            "while [ $i -lt 25 ]; do",
+            "if ! kill -0 %d 2>/dev/null; then break; fi" % pid,
+            "sleep 0.2",
+            "i=$((i+1))",
+            "done",
+            "if kill -0 %d 2>/dev/null; then" % pid,
+            "kill -KILL -%d 2>/dev/null || { pkill -KILL -P %d 2>/dev/null; kill -KILL %d 2>/dev/null; }" % (pid, pid, pid),
+            "fi",
+            "if kill -0 %d 2>/dev/null; then echo \"ALIVE\"; else echo \"STOPPED\"; fi" % pid,
+        ]
+    )
+    out = run_sh(alias, script, host_dir=host_dir).strip()
+    if out == "STOPPED":
+        return True
+    if out == "ALIVE":
+        raise JobError(
+            "could not stop job %s on %s: pid %d still running"
+            % (job_id, alias, pid)
+        )
+    raise JobError("ssh %s: bad stop reply" % alias)
+
+
+def fetch_out(alias, job_id, local_path, host_dir=None) -> None:
+    """Copy the remote ``<id>.out`` over *local_path* (D6)."""
+    remote_win.fetch(alias, job_id + ".out", local_path, host_dir=host_dir)
+
+
+def probe(alias) -> str:
+    """Return ``"posix"`` or ``"windows"`` for *alias* (D7)."""
+    argv = remote_win.ssh_argv() + [
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=20",
+        alias,
+        "uname -s",
+    ]
+    try:
+        out = remote_win._run(alias, argv)
+    except JobError:
+        return "windows"
+    lines = out.splitlines()
+    first = lines[0].strip() if lines else ""
+    for prefix in _POSIX_NAMES:
+        if first.startswith(prefix):
+            return "posix"
+    return "windows"
