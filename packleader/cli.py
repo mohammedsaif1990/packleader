@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import queue
 import shutil
@@ -18,6 +19,10 @@ from .agents import canary
 from .agents import template
 from .agents.shipped import SHIPPED
 from .product import Product
+
+
+def _bad_poll(value) -> bool:
+    return not math.isfinite(value) or value <= 0
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -501,6 +506,12 @@ def main(argv=None) -> int:
             print("packleader: error: %s" % exc, file=sys.stderr)
             return 2
     if args.command == "watch":
+        if _bad_poll(args.poll):
+            print(
+                "packleader: error: --poll must be > 0",
+                file=sys.stderr,
+            )
+            return 2
         try:
             last = None
             for event in jobs.watch(
@@ -522,6 +533,12 @@ def main(argv=None) -> int:
             print("packleader: error: %s" % exc, file=sys.stderr)
             return 2
     if args.command == "wait":
+        if _bad_poll(args.poll):
+            print(
+                "packleader: error: --poll must be > 0",
+                file=sys.stderr,
+            )
+            return 2
         job_ids = args.job_id
         seen = set()
         for _job_id in job_ids:
@@ -771,7 +788,7 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
             return 2
-        if args.poll is not None and args.poll <= 0:
+        if _bad_poll(args.poll):
             print(
                 "packleader: error: --poll must be > 0",
                 file=sys.stderr,
