@@ -49,7 +49,7 @@ class LoadErrorsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="pl-test-config-") as tmp:
             loaded = config.load(tmp)
         self.assertEqual(len(loaded.errors), 1)
-        self.assertTrue(loaded.errors[0].endswith(": not found (create .packleader/product.toml first)"))
+        self.assertTrue(loaded.errors[0].endswith(": not found (run pl init to create it)"))
         with tempfile.TemporaryDirectory(prefix="pl-test-config-") as tmp:
             _write_pack(tmp, "x = = 1\n")
             loaded = config.load(tmp)

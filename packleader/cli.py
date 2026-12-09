@@ -38,6 +38,23 @@ def _build_parser() -> argparse.ArgumentParser:
         default=".",
         help="project root holding .packleader/product.toml",
     )
+    init_parser = sub.add_parser("init", help="create .packleader/product.toml")
+    init_parser.add_argument(
+        "--root",
+        default=".",
+        help="project root holding .packleader/product.toml",
+    )
+    init_parser.add_argument(
+        "--product",
+        default=None,
+        help="product name (default: directory name)",
+    )
+    init_parser.add_argument(
+        "--member",
+        action="append",
+        default=None,
+        help="member ID:ROLE[:BASE] (repeatable)",
+    )
     job_parser = sub.add_parser("job", help="manage background jobs")
     job_sub = job_parser.add_subparsers(dest="job_command")
     job_sub.required = True
@@ -353,6 +370,9 @@ def main(argv=None) -> int:
         banner.show(sys.stdout)
         parser.print_help(sys.stdout)
         return 0
+    if args.command == "init":
+        from . import init as _init
+        return _init.run(args.root, product=args.product, members=args.member)
     if args.command == "config" and args.config_command == "check":
         loaded = config.load(args.root)
         version = loaded.data.get("version")

@@ -37,7 +37,7 @@ class HintTest(unittest.TestCase):
         self.assertEqual(len(loaded.errors), 1)
         self.assertTrue(
             loaded.errors[0].endswith(
-                ": not found (create .packleader/product.toml first)"
+                ": not found (run pl init to create it)"
             )
         )
 
