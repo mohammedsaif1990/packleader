@@ -203,6 +203,16 @@ def _build_parser() -> argparse.ArgumentParser:
     put_parser.add_argument("--worktree", required=True, help="worktree slug")
     put_parser.add_argument("--root", default=".", help="project root")
     put_parser.add_argument("--member", default=None, help="member id")
+    implement_parser = sub.add_parser("implement", help="run the implementer role on a put round")
+    implement_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    implement_parser.add_argument("--root", default=".", help="project root")
+    implement_parser.add_argument("--member", default=None, help="member id")
+    implement_parser.add_argument("--round", type=int, default=None, help="round number")
+    role_parser = sub.add_parser("_role-run", help=argparse.SUPPRESS)
+    role_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    role_parser.add_argument("member", help="member id")
+    role_parser.add_argument("round", type=int, help="round number")
+    role_parser.add_argument("--root", default=".", help="project root")
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -548,6 +558,8 @@ def main(argv=None) -> int:
                 "ongoing": data["ongoing"],
                 "left": data["left"],
             }
+            if data.get("rounds"):
+                payload["rounds"] = data["rounds"]
             print(json.dumps(payload))
         else:
             print(_status.render(data))
@@ -682,6 +694,17 @@ def main(argv=None) -> int:
         return _put.run(
             args.root, args.batch_dir, args.brief, args.worktree,
             member=args.member,
+        )
+    if args.command == "implement":
+        from . import implement as _implement
+        return _implement.start(
+            args.root, args.batch_dir, member=args.member,
+            round_n=args.round,
+        )
+    if args.command == "_role-run":
+        from . import implement as _implement
+        return _implement.role_run(
+            args.root, args.batch_dir, args.member, args.round,
         )
     if args.command == "agent":
         data: dict = {}

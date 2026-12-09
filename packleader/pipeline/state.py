@@ -13,6 +13,36 @@ END = "<!-- pl:state end -->"
 
 _STEP_RE = re.compile(r"^[a-z][a-z-]*$")
 
+STEP_ORDER = ("brief", "gate", "judge", "put", "implement", "verify", "gates", "commit", "review", "triage")
+
+_STEP_INDEX = {name: i for i, name in enumerate(STEP_ORDER)}
+
+
+def latest_step(steps):
+    """Return the (name, entry) with the greatest `at`, pipeline order on ties."""
+    if not isinstance(steps, dict) or not steps:
+        return None
+    best_key = None
+    best = None
+    for name, detail in steps.items():
+        if isinstance(detail, dict):
+            cur = detail.get("at", "")
+        else:
+            cur = ""
+        if not isinstance(cur, str):
+            cur = str(cur)
+        if name in _STEP_INDEX:
+            group = 0
+            rank = _STEP_INDEX[name]
+        else:
+            group = 1
+            rank = name
+        key = (cur, group, rank)
+        if best_key is None or key > best_key:
+            best_key = key
+            best = (name, detail)
+    return best
+
 
 class StateError(Exception):
     """Bad `state.json` content, step name, or round reference."""
@@ -186,24 +216,20 @@ def render(data):
         brief = best.get("brief", "")
         base = _base_name(brief) if isinstance(brief, str) else ""
         steps = best.get("steps")
-        if not isinstance(steps, dict) or not steps:
+        chosen = latest_step(steps)
+        if chosen is None:
             last_step = "-"
             at = "-"
         else:
-            last_step = "-"
-            at = "-"
-            best_at = None
-            for name, detail in steps.items():
-                if isinstance(detail, dict):
-                    cur = detail.get("at", "")
-                else:
-                    cur = ""
-                if not isinstance(cur, str):
-                    cur = str(cur)
-                if best_at is None or cur >= best_at:
-                    best_at = cur
-                    last_step = name
-                    at = cur if cur != "" else "-"
+            last_step = chosen[0]
+            detail = chosen[1]
+            if isinstance(detail, dict):
+                cur = detail.get("at", "")
+            else:
+                cur = ""
+            if not isinstance(cur, str):
+                cur = str(cur)
+            at = cur if cur != "" else "-"
         lines.append(
             "| %s | %s | %s | %s | %s |" % (member, best_n, base, last_step, at)
         )

@@ -279,5 +279,40 @@ class B5a2T7RenderTest(unittest.TestCase):
         )
 
 
+class B5a2T8TieSurvivesSaveTest(unittest.TestCase):
+    def test_b5a2_t8_tie_survives_save(self):
+        with temp_dir(prefix="pl-test-b5a2-t8-") as tmp:
+            batch = os.path.join(tmp, "batch")
+            os.mkdir(batch)
+            data = state.load(batch)
+            state.add_round(
+                data,
+                "app",
+                brief="brief_app_r1.md",
+                brief_sha1="s1",
+                worktree="w1",
+                branch="br1",
+                base_sha="h1",
+            )
+            with mock.patch.object(
+                state, "_utc_now", return_value="2026-12-09T10:00:00Z"
+            ):
+                state.set_step(data, "app", 1, "put", job="j1")
+                state.set_step(
+                    data, "app", 1, "implement", job="j2"
+                )
+            state.save(batch, data)
+            reloaded = state.load(batch)
+            self.assertIn(
+                "| app | 1 | brief_app_r1.md | implement | 2026-12-09T10:00:00Z |",
+                state.render(reloaded),
+            )
+        self.assertEqual(
+            state.latest_step({"zz": {"at": "1"}, "put": {"at": "1"}}),
+            ("zz", {"at": "1"}),
+        )
+        self.assertIsNone(state.latest_step({}))
+
+
 if __name__ == "__main__":
     unittest.main()

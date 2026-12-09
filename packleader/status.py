@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from . import jobs
+from .pipeline import state
 
 
 SEEN_NAME = ".status_seen"
@@ -130,12 +131,58 @@ def collect(root, peek=False, backlog=None) -> dict:
     left: list = []
     if backlog is not None:
         left = read_left(backlog)
+    rounds: list = []
+    try:
+        names = sorted(
+            path.name
+            for path in (Path(root) / "audit").iterdir()
+            if path.is_dir()
+        )
+    except OSError:
+        names = []
+    for name in names:
+        try:
+            found = state.load(Path(root) / "audit" / name)
+        except (state.StateError, OSError):
+            continue
+        members = found.get("members")
+        if not isinstance(members, dict):
+            continue
+        for member_id in sorted(members):
+            if not isinstance(members[member_id], dict):
+                continue
+            best = state.last_round(found, member_id)
+            if best is None:
+                continue
+            current = best.get("steps")
+            if not isinstance(current, dict):
+                current = {}
+            chosen = state.latest_step(current)
+            if chosen is None:
+                latest = "-"
+                outcome = None
+            else:
+                latest = chosen[0]
+                if isinstance(chosen[1], dict):
+                    outcome = chosen[1].get("outcome")
+                else:
+                    outcome = None
+            rounds.append(
+                {
+                    "batch": name,
+                    "member": member_id,
+                    "round": best.get("n"),
+                    "step": latest,
+                    "outcome": outcome,
+                }
+            )
     return {
         "done": done,
         "ongoing": ongoing,
         "left": left,
         "done_older": older,
         "show_left": show_left,
+        "rounds": rounds,
     }
 
 
@@ -174,6 +221,17 @@ def render(data: dict) -> str:
             lines.append("  " + line)
     else:
         lines.append("  none")
+    rounds = data.get("rounds", [])
+    if rounds:
+        lines.append("Rounds:")
+        for entry in rounds:
+            line = "  %s %s r%s %s" % (
+                entry["batch"], entry["member"],
+                entry["round"], entry["step"],
+            )
+            if entry.get("outcome") is not None:
+                line += " %s" % entry["outcome"]
+            lines.append(line)
     if data.get("show_left"):
         lines.append("Left:")
         left = data.get("left", [])
