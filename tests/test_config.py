@@ -297,5 +297,29 @@ class B3aAgentsTest(unittest.TestCase):
         self.assertIn("unknown key 'agents.mine.colour' ignored", warnings)
 
 
+class Bl64RoleEmptyTest(unittest.TestCase):
+    def test_bl64_t1_role_model_effort_empty(self):
+        for key in ("model", "effort"):
+            for value in ("", "  "):
+                data = _minimal_data()
+                data["roles"] = {"judge": {"agent": "claude", key: value}}
+                errors, _warnings = config.validate(data)
+                self.assertIn(
+                    "roles.judge.%s: must not be empty" % key, errors
+                )
+
+    def test_bl64_t2_non_str_one_error(self):
+        data = _minimal_data()
+        data["roles"] = {"judge": {"agent": "claude", "model": 5}}
+        errors, _warnings = config.validate(data)
+        self.assertIn("roles.judge.model: expected str, got int", errors)
+        self.assertFalse(
+            [e for e in errors if e.startswith("roles.judge.model: must not be empty")]
+        )
+        self.assertEqual(
+            len([e for e in errors if e.startswith("roles.judge.model:")]), 1
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

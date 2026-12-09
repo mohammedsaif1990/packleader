@@ -92,6 +92,9 @@ def _check_role(table, dotted, errors, warnings):
         errors.append("%s.agent: must not be empty" % dotted)
     _check_opt_str(table, "model", dotted, errors)
     _check_opt_str(table, "effort", dotted, errors)
+    for key in ("model", "effort"):
+        if key in table and isinstance(table[key], str) and not table[key].strip():
+            errors.append("%s.%s: must not be empty" % (dotted, key))
     if "fallback" in table:
         _check_str_list(table["fallback"], dotted + ".fallback", errors)
 
