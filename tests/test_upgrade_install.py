@@ -508,7 +508,7 @@ class UpgradeInstallTest(unittest.TestCase):
         try:
             path = os.path.join(tmp, "packleader-upgrade-x.cmd")
             flags = (
-                getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
                 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                 | getattr(
                     subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
