@@ -438,5 +438,36 @@ class BL27T5StopFailureTest(unittest.TestCase):
         self.assertIsNone(res.rc)
 
 
+class BL49T1ClaudeRwShellTest(unittest.TestCase):
+    def test_bl49_t1_rw_shell_rules(self):
+        with mock.patch.object(template.shutil, "which", return_value="<which>"):
+            argv = template.render(
+                shipped.SHIPPED["claude"], "rw", workdir="/w", prompt="go"
+            )
+        self.assertEqual(
+            argv[argv.index("--tools") + 1], "Read,Edit,Write,Glob,Grep,Bash"
+        )
+        self.assertEqual(
+            argv[argv.index("--allowedTools") + 1], "Bash"
+        )
+        deny_at = argv.index("--disallowedTools")
+        self.assertEqual(
+            argv[deny_at + 1 : deny_at + 3],
+            ["Bash(git push:*)", "Bash(git commit:*)"],
+        )
+        self.assertEqual(argv[-1], "go")
+        self.assertLess(argv.index("--tools"), argv.index("--allowedTools"))
+        self.assertLess(
+            argv.index("--allowedTools"), argv.index("--disallowedTools")
+        )
+
+
+class BL49T2ClaudeRoUnchangedTest(unittest.TestCase):
+    def test_bl49_t2_ro_unchanged(self):
+        ro = shipped.SHIPPED["claude"].ro
+        self.assertEqual(ro[ro.index("--tools") + 1], "Read,Glob,Grep,Write")
+        self.assertNotIn("--allowedTools", ro)
+
+
 if __name__ == "__main__":
     unittest.main()
