@@ -122,6 +122,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("nag", help="Stop hook: point an idle session at the backlog")
     sub.add_parser("guard-sleep", help="PreToolUse hook: refuse long sleep polling")
+    tokens_parser = sub.add_parser("tokens", help="token use per day and project from Claude Code transcripts")
+    tokens_parser.add_argument("--days", type=int, default=7, help="days to cover (default: 7)")
+    tokens_parser.add_argument("--project", default=None, help="only labels holding this substring")
+    tokens_parser.add_argument("--dir", default=None, help="transcripts directory")
+    tokens_parser.add_argument("--json", action="store_true", help="print JSON output")
     judge_parser = sub.add_parser(
         "judge", help="build judge prompts and score replies"
     )
@@ -644,6 +649,34 @@ def main(argv=None) -> int:
     if args.command == "guard-sleep":
         from . import guard_sleep as _guard_sleep
         return _guard_sleep.run(sys.stdin)
+    if args.command == "tokens":
+        if args.days < 1:
+            print(
+                "packleader: error: --days must be >= 1",
+                file=sys.stderr,
+            )
+            return 2
+        from . import tokens as _tokens
+        _tokens_dir = (
+            Path(args.dir)
+            if args.dir is not None
+            else Path.home() / ".claude" / "projects"
+        )
+        if not _tokens_dir.is_dir():
+            print(
+                "packleader: error: no transcripts directory: %s"
+                % _tokens_dir,
+                file=sys.stderr,
+            )
+            return 2
+        _tokens_data = _tokens.collect(
+            _tokens_dir, days=args.days, project=args.project
+        )
+        if args.json:
+            print(json.dumps(_tokens_data))
+        else:
+            print(_tokens.render(_tokens_data))
+        return 0
     if args.command == "judge":
         if args.judge_command == "prompt":
             from .judge import prompt as _judge_prompt
