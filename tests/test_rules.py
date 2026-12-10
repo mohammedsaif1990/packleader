@@ -20,7 +20,7 @@ def _read(path):
 class RenderTest(unittest.TestCase):
     def test_bl32_t1_render(self):
         block = rules.render()
-        self.assertEqual(rules.RULES_VERSION, 3)
+        self.assertEqual(rules.RULES_VERSION, 4)
         self.assertTrue(block.startswith(rules.BEGIN))
         self.assertTrue(block.endswith(rules.END))
         self.assertNotIn("\r", block)
@@ -228,7 +228,7 @@ class TokenRulesTest(unittest.TestCase):
                 )
             rules.install(path, block)
             text = _read(path)
-            self.assertEqual(text.count("begin v3"), 1)
+            self.assertEqual(text.count("begin v4"), 1)
             self.assertIn("Keep tokens low", text)
             self.assertNotIn("begin v2", text)
             lines = text.splitlines()

@@ -396,6 +396,10 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _round_tip(batch_dir) -> None:
+    print("packleader: tip: pl round %s -m \"<message>\" runs gate, verify and commit in one call" % batch_dir, file=sys.stderr)
+
+
 def _print_tail(root, job_id) -> None:
     try:
         text = jobs.output(root, job_id)
@@ -781,22 +785,28 @@ def main(argv=None) -> int:
         )
     if args.command == "gate":
         from . import gate as _gate
-        return _gate.start(
+        rc = _gate.start(
             args.root, args.batch_dir, args.names, member=args.member,
             round_n=args.round,
         )
+        _round_tip(args.batch_dir)
+        return rc
     if args.command == "verify":
         from . import verify as _verify
-        return _verify.run(
+        rc = _verify.run(
             args.root, args.batch_dir, member=args.member,
             round_n=args.round, no_red=args.no_red,
         )
+        _round_tip(args.batch_dir)
+        return rc
     if args.command == "commit":
         from . import commit as _commit
-        return _commit.run(
+        rc = _commit.run(
             args.root, args.batch_dir, args.message, member=args.member,
             round_n=args.round,
         )
+        _round_tip(args.batch_dir)
+        return rc
     if args.command == "round":
         if args.message is None and not args.no_commit:
             print(

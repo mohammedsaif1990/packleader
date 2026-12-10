@@ -8,9 +8,9 @@ import re
 import tempfile
 from pathlib import Path
 
-RULES_VERSION = 3
+RULES_VERSION = 4
 
-BEGIN = "<!-- packleader:rules begin v3 -->"
+BEGIN = "<!-- packleader:rules begin v4 -->"
 END = "<!-- packleader:rules end -->"
 
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
@@ -49,6 +49,8 @@ def render(pl_notes=DEFAULT_PL_NOTES, rh_notes=DEFAULT_RH_NOTES) -> str:
         "- End every reply with three labelled lines: **Done:** what finished, **Ongoing:** what is running now,",
         "  **Left:** what remains, starting with what needs the owner.",
         "- When nothing is running, take the next open task from the backlog instead of waiting.",
+        "- Finish an implemented round with one background `pl round <batch_dir> -m \"<message>\"` (gate, verify and",
+        "  commit in one call); run `pl gate`, `pl verify` or `pl commit` alone only to redo a single step.",
         "- Keep tokens low: every call re-reads the whole session, so cost grows with calls times context size.",
         "  Work one item per session and `/compact` near 150k tokens of context. Never poll with sleep or check",
         "  loops: start long work in the background and wait for its completion notice. Batch small reads into",
