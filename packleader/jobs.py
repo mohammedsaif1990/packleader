@@ -214,10 +214,22 @@ def _start_host(root, argv, cwd, tag, host, env, host_dir=None, host_os=None) ->
     return job_id
 
 
-def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None, host_dir=None, host_os=None) -> str:
+def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None, host_dir=None, host_os=None, expect=None) -> str:
     if not argv:
         raise JobError("empty command")
     _check_tag(tag)
+    if expect is None:
+        pass
+    elif isinstance(expect, (list, tuple)):
+        for _expect_item in expect:
+            if not isinstance(_expect_item, str) or _expect_item == "":
+                raise JobError("empty expect path")
+        if len(expect) == 0:
+            expect = None
+    else:
+        raise JobError("expect must be a list of paths")
+    if expect is not None and host is not None:
+        raise JobError("expect needs a local job")
     if host_dir is not None and host is None:
         raise JobError("host_dir needs host")
     if host is not None:
@@ -269,6 +281,8 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None, ho
         "cwd": str(cwd_path),
         "started": time.time(),
     }
+    if expect is not None:
+        payload["expect"] = [str(p) for p in expect]
     job_id = base_id
     for attempt in range(100):
         candidate = base_id if attempt == 0 else "%s-%d" % (base_id, attempt + 1)
@@ -821,6 +835,13 @@ def watch(
                     yield Event("DIED", "DIED %s %s" % (_now_hhmm(), detail))
                     return
             if current.rc == 0:
+                expect = _watch_data.get("expect")
+                if isinstance(expect, list):
+                    started = _started_at(jobs_dir, job_id)
+                    for item in expect:
+                        if not _report_present(root_path, item, started):
+                            yield Event("FAILED", "FAILED %s missing output: %s" % (_now_hhmm(), item))
+                            return
                 detail = "rc=%s" % current.rc
                 yield Event("DONE", "DONE %s %s" % (_now_hhmm(), detail))
             else:
