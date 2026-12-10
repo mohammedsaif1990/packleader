@@ -125,5 +125,63 @@ class B2T14QuotingBoundedTest(unittest.TestCase):
             self.assertEqual(list(scripts_dir.iterdir()), [])
 
 
+class Bl22cRunnerTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows scripts dir")
+    def test_bl22c_t1_scripts_dir_percent(self):
+        from unittest import mock
+        with temp_dir(prefix="pl-test-bl22c-t1-") as tmp:
+            target = Path(tmp) / "p%x"
+            target.mkdir(parents=True, exist_ok=True)
+            runner = LocalRunner(tmp)
+            with mock.patch.object(
+                LocalRunner, "_scripts_dir", return_value=target
+            ):
+                with self.assertRaises(ValueError):
+                    runner.run_script("echo hi")
+            self.assertEqual(list(target.iterdir()), [])
+
+    def test_bl22c_t2_timeout_fallback_no_close(self):
+        import subprocess
+        from unittest import mock
+        from packleader.runners import local as local_mod
+        with temp_dir(prefix="pl-test-bl22c-t2-") as tmp:
+            runner = LocalRunner(tmp)
+            fake_proc = mock.Mock()
+            fake_proc.pid = 999999
+            fake_proc.stdout = mock.Mock()
+            fake_proc.communicate.side_effect = subprocess.TimeoutExpired(
+                "x", 1
+            )
+            fake_proc.kill = mock.Mock()
+            fake_proc.wait = mock.Mock()
+            with mock.patch.object(
+                local_mod.subprocess, "Popen", return_value=fake_proc
+            ):
+                with mock.patch.object(
+                    local_mod.subprocess, "run",
+                    return_value=mock.Mock(),
+                ):
+                    with mock.patch.object(
+                        local_mod.os, "killpg", create=True
+                    ):
+                        rc, _ = runner.run_script("x", timeout_s=0.01)
+            self.assertEqual(rc, 124)
+            if os.name == "nt":
+                fake_proc.stdout.close.assert_not_called()
+                fake_proc.wait.assert_called_once_with(timeout=5)
+            else:
+                fake_proc.stdout.close.assert_called_once_with()
+
+    @unittest.skipUnless(os.name == "nt", "Windows quoting")
+    def test_bl22c_t3_amp_root_still_runs(self):
+        with temp_dir(prefix="pl-test-bl22c-t3-") as tmp:
+            root = Path(tmp) / "a&b"
+            root.mkdir(parents=True, exist_ok=True)
+            runner = LocalRunner(str(root))
+            rc, output = runner.run_script("echo hello")
+            self.assertEqual(rc, 0)
+            self.assertIn("hello", output)
+
+
 if __name__ == "__main__":
     unittest.main()

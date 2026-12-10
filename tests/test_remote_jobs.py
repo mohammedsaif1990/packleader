@@ -284,5 +284,84 @@ class RemoteJobsTest(unittest.TestCase):
                 self.assertFalse(stopped)
 
 
+class Bl22cHostStartTest(unittest.TestCase):
+    def test_bl22c_t6_host_cleanup_failure_kept(self):
+        import builtins
+        import glob
+        from pathlib import Path
+        from unittest import mock
+        with temp_dir() as root:
+            real_open = builtins.open
+
+            def _fake_open(file, *args, **kwargs):
+                try:
+                    text = str(file)
+                except Exception:
+                    return real_open(file, *args, **kwargs)
+                if text.endswith(".pid"):
+                    raise OSError("cannot write pid")
+                return real_open(file, *args, **kwargs)
+
+            with mock.patch.object(
+                remote_win, "start", return_value=4242
+            ):
+                with mock.patch.object(
+                    remote_win, "stop",
+                    side_effect=jobs.JobError("boom"),
+                ):
+                    with mock.patch.object(
+                        builtins, "open", side_effect=_fake_open
+                    ):
+                        with self.assertRaises(jobs.JobError) as raised:
+                            jobs.start(
+                                root, ["x"],
+                                host="h", host_os="windows",
+                            )
+            text = str(raised.exception)
+            self.assertIn("cleanup stop failed: boom", text)
+            self.assertIn("4242", text)
+            self.assertIsInstance(raised.exception.__cause__, OSError)
+            jobs_dir = Path(root) / ".packleader" / "jobs"
+            self.assertEqual(
+                len(glob.glob(str(jobs_dir / "*.json"))), 1
+            )
+
+    def test_bl22c_t7_host_cleanup_ok(self):
+        import builtins
+        import glob
+        from pathlib import Path
+        from unittest import mock
+        with temp_dir() as root:
+            real_open = builtins.open
+
+            def _fake_open(file, *args, **kwargs):
+                try:
+                    text = str(file)
+                except Exception:
+                    return real_open(file, *args, **kwargs)
+                if text.endswith(".pid"):
+                    raise OSError("cannot write pid")
+                return real_open(file, *args, **kwargs)
+
+            with mock.patch.object(
+                remote_win, "start", return_value=4242
+            ):
+                with mock.patch.object(
+                    remote_win, "stop", return_value=True
+                ):
+                    with mock.patch.object(
+                        builtins, "open", side_effect=_fake_open
+                    ):
+                        with self.assertRaises(OSError):
+                            jobs.start(
+                                root, ["x"],
+                                host="h", host_os="windows",
+                            )
+            jobs_dir = Path(root) / ".packleader" / "jobs"
+            self.assertEqual(
+                glob.glob(str(jobs_dir / "*.json")), []
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

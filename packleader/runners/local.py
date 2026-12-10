@@ -22,11 +22,10 @@ class LocalRunner(base.Runner):
         return path
 
     def run_script(self, text, cwd=None, timeout_s=None) -> tuple[int, str]:
-        if os.name == "nt":
-            resolved_root = str(Path(os.path.abspath(self.root)).resolve())
-            if "%" in resolved_root or '"' in resolved_root:
-                raise ValueError("unsupported character in root path")
         scripts_dir = self._scripts_dir()
+        if os.name == "nt":
+            if "%" in str(scripts_dir) or '"' in str(scripts_dir):
+                raise ValueError("unsupported character in script path")
         if os.name == "nt":
             ext = ".cmd"
             data = text.encode("utf-8")
@@ -105,11 +104,19 @@ class LocalRunner(base.Runner):
                         proc.kill()
                     except OSError:
                         pass
-                    try:
-                        if proc.stdout is not None:
-                            proc.stdout.close()
-                    except OSError:
-                        pass
+                    if os.name == "nt":
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            pass
+                        except OSError:
+                            pass
+                    else:
+                        try:
+                            if proc.stdout is not None:
+                                proc.stdout.close()
+                        except OSError:
+                            pass
                     partial = getattr(second, "output", None)
                     if isinstance(partial, (bytes, bytearray)):
                         out = bytes(partial)

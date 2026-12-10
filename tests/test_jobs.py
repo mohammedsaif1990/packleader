@@ -528,5 +528,77 @@ class Bl22bStartTest(unittest.TestCase):
             self.assertIn("pid 1 still running", text)
 
 
+class Bl22cStartTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows batch path")
+    def test_bl22c_t4_batch_unsafe_refused(self):
+        import glob
+        with temp_dir(prefix="pl-test-bl22c-t4-") as tmp:
+            sub = Path(tmp) / "sub"
+            sub.mkdir(parents=True, exist_ok=True)
+            (sub / "a&b.cmd").write_text(
+                "@echo hi\r\n", encoding="utf-8"
+            )
+            with self.assertRaises(jobs.JobError) as raised:
+                jobs.start(tmp, ["sub/a&b.cmd"])
+            self.assertIn(
+                "unsupported character in batch path",
+                str(raised.exception),
+            )
+            jobs_dir = Path(tmp) / ".packleader" / "jobs"
+            self.assertEqual(
+                glob.glob(str(jobs_dir / "*.json")), []
+            )
+            with self.assertRaises(jobs.JobError) as raised2:
+                jobs.start(tmp, ["sub/a&b.BAT"])
+            self.assertIn(
+                "unsupported character in batch path",
+                str(raised2.exception),
+            )
+            self.assertEqual(
+                glob.glob(str(jobs_dir / "*.json")), []
+            )
+
+    @unittest.skipUnless(os.name == "nt", "Windows batch path")
+    def test_bl22c_t5_plain_batch_allowed(self):
+        with temp_dir(prefix="pl-test-bl22c-t5-") as tmp:
+            sub = Path(tmp) / "sub"
+            sub.mkdir(parents=True, exist_ok=True)
+            (sub / "ok.cmd").write_text(
+                "@echo ok\r\n", encoding="utf-8"
+            )
+            job_id = jobs.start(tmp, ["sub/ok.cmd"])
+            try:
+                self.assertIsInstance(job_id, str)
+                jobs_dir = Path(tmp) / ".packleader" / "jobs"
+                self.assertTrue(
+                    (jobs_dir / (job_id + ".json")).exists()
+                )
+            finally:
+                try:
+                    jobs.stop(tmp, job_id)
+                except jobs.JobError:
+                    pass
+
+    @unittest.skipUnless(os.name == "nt", "Windows batch path")
+    def test_bl22c_t8_path_resolved_batch_refused(self):
+        import glob
+        with temp_dir(prefix="pl-test-bl22c-t8-") as tmp:
+            bindir = Path(tmp) / "p%x"
+            bindir.mkdir(parents=True, exist_ok=True)
+            (bindir / "tool.cmd").write_text(
+                "@echo ok\r\n", encoding="utf-8"
+            )
+            with self.assertRaises(jobs.JobError) as raised:
+                jobs.start(tmp, ["tool"], env={"PATH": str(bindir)})
+            self.assertIn(
+                "unsupported character in batch path",
+                str(raised.exception),
+            )
+            jobs_dir = Path(tmp) / ".packleader" / "jobs"
+            self.assertEqual(
+                glob.glob(str(jobs_dir / "*.json")), []
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

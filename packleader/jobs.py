@@ -190,11 +190,18 @@ def _start_host(root, argv, cwd, tag, host, env, host_dir=None, host_os=None) ->
     try:
         with open(jobs_dir / (job_id + ".pid"), "w", encoding="utf-8") as handle:
             handle.write("%d\n" % pid)
-    except Exception:
+    except Exception as original:
         try:
             runner.stop(host, job_id, pid, host_dir=host_dir)
-        except JobError:
-            pass
+        except JobError as exc:
+            try:
+                (jobs_dir / (job_id + ".pid")).unlink()
+            except OSError:
+                pass
+            raise JobError(
+                "job start failed: cannot write %s.pid (%s); cleanup stop failed: %s; remote pid %d"
+                % (job_id, type(original).__name__, exc, pid)
+            ) from original
         try:
             (jobs_dir / (job_id + ".json")).unlink()
         except OSError:
@@ -235,7 +242,6 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None, ho
             abs_here = True
         if not abs_here:
             fixed_argv[0] = str(cwd_path / prog)
-    base_id = _new_id(jobs_dir, tag)
     parent = str(Path(__file__).resolve().parent.parent)
     run_env = dict(os.environ)
     if env is not None:
@@ -250,6 +256,14 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None, ho
         run_env["PYTHONPATH"] = parent
     if os.name == "nt":
         fixed_argv[0] = _resolve_bare(str(fixed_argv[0]), run_env.get("PATH"))
+    if os.name == "nt":
+        if str(fixed_argv[0]).lower().endswith((".cmd", ".bat")):
+            for _ch in str(fixed_argv[0]):
+                if _ch in '%"&|<>^':
+                    raise JobError(
+                        "unsupported character in batch path: %s" % fixed_argv[0]
+                    )
+    base_id = _new_id(jobs_dir, tag)
     payload = {
         "argv": fixed_argv,
         "cwd": str(cwd_path),
