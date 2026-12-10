@@ -25,7 +25,7 @@ def _write_pack(root, text):
 
 
 MINIMAL_TOML = """\
-version = "0.0.10"
+version = "0.0.11"
 schema = 1
 product = "acme"
 
@@ -37,13 +37,13 @@ base = "main"
 
 class VersionTest(unittest.TestCase):
     def test_t1_version_action(self):
-        self.assertEqual(packleader.__version__, "0.0.10")
+        self.assertEqual(packleader.__version__, "0.0.11")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             with self.assertRaises(SystemExit) as raised:
                 cli.main(["--version"])
         self.assertEqual(raised.exception.code, 0)
-        self.assertEqual(out.getvalue(), "packleader 0.0.10\n")
+        self.assertEqual(out.getvalue(), "packleader 0.0.11\n")
 
 
 class PyprojectTest(unittest.TestCase):
@@ -119,7 +119,7 @@ class MissingFileCliTest(unittest.TestCase):
 
 class InstallWarningTest(unittest.TestCase):
     def test_b1b_t13_config_check_pin_warning(self):
-        text = MINIMAL_TOML.replace('version = "0.0.10"', 'version = "0.9.9"')
+        text = MINIMAL_TOML.replace('version = "0.0.11"', 'version = "0.9.9"')
         with temp_dir(prefix="pl-test-cli-") as tmp:
             _write_pack(tmp, text)
             out, err = io.StringIO(), io.StringIO()
@@ -128,7 +128,7 @@ class InstallWarningTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(
             "packleader: warning: this product pins packleader 0.9.9"
-            " but 0.0.10 is running",
+            " but 0.0.11 is running",
             err.getvalue(),
         )
 
