@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -151,6 +152,14 @@ def _make_tpl(script, mode):
     )
 
 
+def _canary_dirs() -> set:
+    try:
+        names = os.listdir(tempfile.gettempdir())
+    except OSError:
+        return set()
+    return set(name for name in names if name.startswith("pl-canary-"))
+
+
 class B3bT3CanaryGoodTest(unittest.TestCase):
     def test_b3b_t3_canary_good(self):
         with temp_dir(prefix="pl-test-b3b-t3-") as tmp:
@@ -263,6 +272,7 @@ class B3bT4CanaryBadTest(unittest.TestCase):
                         made.append(created)
                         return created
 
+                    before = _canary_dirs()
                     with mock.patch.object(
                         tempfile, "mkdtemp", side_effect=_record
                     ):
@@ -272,12 +282,22 @@ class B3bT4CanaryBadTest(unittest.TestCase):
                             )
                     for created in made:
                         self.assertFalse(os.path.exists(created))
-                    left = [
-                        name
-                        for name in os.listdir(tempfile.gettempdir())
-                        if name.startswith("pl-canary-")
-                    ]
-                    self.assertEqual(left, [])
+                    self.assertEqual(sorted(_canary_dirs() - before), [])
+
+    def test_bl69_t1_stale_canary_dir_ignored(self):
+        stale = tempfile.mkdtemp(prefix="pl-canary-")
+        try:
+            suite = unittest.TestLoader().loadTestsFromName(
+                "tests.test_canary.B3bT4CanaryBadTest."
+                "test_b3b_t4_canary_escape_ro_hang_missing"
+            )
+            result = unittest.TextTestRunner(
+                stream=io.StringIO()
+            ).run(suite)
+            self.assertTrue(result.wasSuccessful())
+            self.assertTrue(os.path.isdir(stale))
+        finally:
+            shutil.rmtree(stale, ignore_errors=True)
 
 
 class B3bT5CanaryCacheTest(unittest.TestCase):
