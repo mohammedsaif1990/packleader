@@ -246,5 +246,121 @@ class Bl20LocksTest(unittest.TestCase):
                     locks.acquire("bl20t8")
 
 
+class Bl22aStealTest(unittest.TestCase):
+    def test_bl22a_t1_fresh_guard_not_stolen(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-bl22a-t1-") as tmp:
+            with mock.patch.dict(os.environ, {"PACKLEADER_LOCK_DIR": tmp}):
+                proc = subprocess.Popen([sys.executable, "-c", "pass"])
+                proc.wait()
+                dead_pid = proc.pid
+                (Path(tmp) / "bl22a_t1.lock").write_text(
+                    json.dumps({"pid": dead_pid}),
+                    encoding="utf-8",
+                )
+                take = Path(tmp) / "bl22a_t1.lock.take"
+                take.write_bytes(b"guard")
+                old = time.time() - 60
+                os.utime(take, (old, old))
+                target = str(take)
+                real_unlink = locks.os.unlink
+                real_rename = locks.os.rename
+                swapped = {"done": False}
+
+                def _swap_fresh():
+                    take.write_bytes(b"guard")
+                    now = time.time()
+                    os.utime(take, (now, now))
+
+                def _unlink(p, *args, **kwargs):
+                    if not swapped["done"] and str(p) == target:
+                        swapped["done"] = True
+                        _swap_fresh()
+                    return real_unlink(p, *args, **kwargs)
+
+                def _rename(s, d, *args, **kwargs):
+                    if not swapped["done"] and str(s) == target:
+                        swapped["done"] = True
+                        _swap_fresh()
+                    return real_rename(s, d, *args, **kwargs)
+
+                with mock.patch.object(locks.os, "unlink", side_effect=_unlink):
+                    with mock.patch.object(locks.os, "rename", side_effect=_rename):
+                        with self.assertRaises(locks.LockBusy):
+                            locks.acquire("bl22a_t1")
+                self.assertTrue(take.exists())
+
+    def test_bl22a_t2_fresh_lock_not_stolen(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-bl22a-t2-") as tmp:
+            with mock.patch.dict(os.environ, {"PACKLEADER_LOCK_DIR": tmp}):
+                proc = subprocess.Popen([sys.executable, "-c", "pass"])
+                proc.wait()
+                dead_pid = proc.pid
+                lock_path = Path(tmp) / "bl22a_t2.lock"
+                lock_path.write_text(
+                    json.dumps({"pid": dead_pid}),
+                    encoding="utf-8",
+                )
+                target = str(lock_path)
+                real_unlink = locks.os.unlink
+                real_rename = locks.os.rename
+                swapped = {"done": False}
+
+                def _swap_fresh():
+                    lock_path.write_text(
+                        json.dumps(
+                            {
+                                "pid": os.getpid(),
+                                "started": time.time(),
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+
+                def _unlink(p, *args, **kwargs):
+                    if not swapped["done"] and str(p) == target:
+                        swapped["done"] = True
+                        _swap_fresh()
+                    return real_unlink(p, *args, **kwargs)
+
+                def _rename(s, d, *args, **kwargs):
+                    if not swapped["done"] and str(s) == target:
+                        swapped["done"] = True
+                        _swap_fresh()
+                    return real_rename(s, d, *args, **kwargs)
+
+                with mock.patch.object(locks.os, "unlink", side_effect=_unlink):
+                    with mock.patch.object(locks.os, "rename", side_effect=_rename):
+                        with self.assertRaises(locks.LockBusy):
+                            locks.acquire("bl22a_t2")
+                payload = json.loads(lock_path.read_text(encoding="utf-8"))
+                self.assertEqual(payload.get("pid"), os.getpid())
+
+    def test_bl22a_t3_plain_stale_guard(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-bl22a-t3-") as tmp:
+            with mock.patch.dict(os.environ, {"PACKLEADER_LOCK_DIR": tmp}):
+                proc = subprocess.Popen([sys.executable, "-c", "pass"])
+                proc.wait()
+                dead_pid = proc.pid
+                (Path(tmp) / "bl22a_t3.lock").write_text(
+                    json.dumps({"pid": dead_pid}),
+                    encoding="utf-8",
+                )
+                take = Path(tmp) / "bl22a_t3.lock.take"
+                take.write_bytes(b"guard")
+                old = time.time() - 60
+                os.utime(take, (old, old))
+                lock = locks.acquire("bl22a_t3")
+                try:
+                    self.assertEqual(lock.pid, os.getpid())
+                finally:
+                    lock.release()
+                leftovers = [
+                    p.name
+                    for p in Path(tmp).iterdir()
+                    if ".tomb." in p.name
+                ]
+                self.assertEqual(leftovers, [])
+
+
 if __name__ == "__main__":
     unittest.main()

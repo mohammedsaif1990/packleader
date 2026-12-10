@@ -103,6 +103,47 @@ def _write_entry(path: Path, pid: int) -> None:
     os.close(fd)
 
 
+def _steal(path: Path, is_stale) -> bool:
+    # While _steal holds a live entry in its tomb, path is briefly absent,
+    # so another acquirer's first unguarded _write_entry can create it; the
+    # restore's os.link then gets FileExistsError and the stolen live entry
+    # is lost. This needs three acquirers inside a few microseconds, a much
+    # narrower window than today's check-then-unlink race.
+    tomb = path.with_name(path.name + ".tomb.%d.%d" % (os.getpid(), time.monotonic_ns()))
+    try:
+        os.rename(str(path), str(tomb))
+    except OSError:
+        return False
+    try:
+        data = tomb.read_bytes()
+        mtime = tomb.stat().st_mtime
+    except OSError:
+        stale = False
+    else:
+        stale = bool(is_stale(data, mtime))
+    if stale:
+        try:
+            os.unlink(str(tomb))
+        except OSError:
+            pass
+        return True
+    try:
+        os.link(str(tomb), str(path))
+    except FileExistsError:
+        pass
+    except OSError:
+        if not path.exists():
+            try:
+                os.rename(str(tomb), str(path))
+            except OSError:
+                pass
+    try:
+        os.unlink(str(tomb))
+    except OSError:
+        pass
+    return False
+
+
 def acquire(name: str, pid=None) -> Lock:
     if pid is None:
         pid = os.getpid()
@@ -148,10 +189,8 @@ def acquire(name: str, pid=None) -> Lock:
         else:
             if time.time() - take_mtime < 10:
                 raise LockBusy("%s held" % name)
-            try:
-                os.unlink(str(take))
-            except OSError:
-                pass
+            if not _steal(take, lambda data, mtime: time.time() - mtime >= 10):
+                raise LockBusy("%s held" % name)
             try:
                 fd = os.open(str(take), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
@@ -160,6 +199,10 @@ def acquire(name: str, pid=None) -> Lock:
     else:
         os.close(fd)
     try:
+        try:
+            judged = path.read_bytes()
+        except OSError:
+            judged = None
         kind2, found2, ctime2 = _read_entry(path)
         if kind2 == "pid" and jobs.pid_matches(found2, ctime2):
             raise LockBusy("%s held by pid %d" % (name, found2))
@@ -180,10 +223,8 @@ def acquire(name: str, pid=None) -> Lock:
             except FileExistsError:
                 raise LockBusy("%s held" % name)
             return Lock(name, pid, path)
-        try:
-            os.unlink(str(path))
-        except OSError:
-            pass
+        if judged is None or not _steal(path, lambda data, mtime: data == judged):
+            raise LockBusy("%s held" % name)
         try:
             _write_entry(path, pid)
         except FileExistsError:
