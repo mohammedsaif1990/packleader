@@ -139,6 +139,7 @@ def check(path, block) -> str:
 
 HOOK_COMMAND = "pl rules show"
 NAG_COMMAND = "pl nag || exit 0"
+GUARD_COMMAND = "pl guard-sleep || exit 0"
 
 
 def _ensure_event_hook(event, entry_hook, home=None) -> str:
@@ -250,5 +251,24 @@ def ensure_nag_hook(home=None) -> str:
     return _ensure_event_hook(
         "Stop",
         {"hooks": [{"type": "command", "command": NAG_COMMAND, "timeout": 120}]},
+        home,
+    )
+
+
+def ensure_guard_hook(home=None) -> str:
+    """Register the PreToolUse hook so long sleep polling is refused.
+
+    Returns one word and never raises: "skipped" (no Claude Code, bad
+    settings, or any OSError; nothing is written), "present" (the hook
+    is already registered), or "added" (the hook was appended).
+    """
+    return _ensure_event_hook(
+        "PreToolUse",
+        {
+            "matcher": "Bash|PowerShell",
+            "hooks": [
+                {"type": "command", "command": GUARD_COMMAND, "timeout": 30}
+            ],
+        },
         home,
     )

@@ -121,6 +121,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--backlog", default=None, help="backlog file"
     )
     sub.add_parser("nag", help="Stop hook: point an idle session at the backlog")
+    sub.add_parser("guard-sleep", help="PreToolUse hook: refuse long sleep polling")
     judge_parser = sub.add_parser(
         "judge", help="build judge prompts and score replies"
     )
@@ -433,6 +434,18 @@ def entry(argv=None) -> int:
                     % nag_path,
                     file=sys.stderr,
                 )
+            guard_word = _rules_hook.ensure_guard_hook()
+            if guard_word == "added":
+                guard_path = Path.home() / ".claude" / "settings.json"
+                print(
+                    "packleader: added a PreToolUse hook to %s"
+                    " that refuses sleep of 60 s or more in"
+                    " Bash and PowerShell commands"
+                    " (set PACKLEADER_NO_GUARD=1 to allow,"
+                    " PACKLEADER_NO_HOOK=1 to not register hooks)"
+                    % guard_path,
+                    file=sys.stderr,
+                )
     except Exception:
         pass
     return main(argv)
@@ -624,6 +637,9 @@ def main(argv=None) -> int:
     if args.command == "nag":
         from . import nag as _nag
         return _nag.run(sys.stdin)
+    if args.command == "guard-sleep":
+        from . import guard_sleep as _guard_sleep
+        return _guard_sleep.run(sys.stdin)
     if args.command == "judge":
         if args.judge_command == "prompt":
             from .judge import prompt as _judge_prompt
