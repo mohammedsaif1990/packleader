@@ -274,6 +274,41 @@ class Bl68TokensTest(unittest.TestCase):
         self.assertEqual(len(data["rows"]), 1)
         self.assertEqual(data["rows"][0]["calls"], 2)
 
+    def test_bl70_t8_subfolder_cwd_keeps_session_label(self):
+        with temp_dir() as base:
+            _write_lines(Path(base) / "s.jsonl", [
+                _assistant("2026-12-10", cwd="/w/alpha", mid="m1",
+                           usage={"input_tokens": 1}),
+                _assistant("2026-12-10", cwd="/w/alpha/audit/sub", mid="m2",
+                           usage={"input_tokens": 1}),
+            ])
+            data = tokens.collect(base, today=TODAY)
+        self.assertEqual(len(data["rows"]), 1)
+        self.assertEqual(data["rows"][0]["project"], "alpha")
+        self.assertEqual(data["rows"][0]["calls"], 2)
+        with temp_dir() as base:
+            _write_lines(Path(base) / "s.jsonl", [
+                _assistant("2026-12-10", cwd="/w/alpha", mid="m1",
+                           usage={"input_tokens": 1}),
+                _assistant("2026-12-10", cwd="/w/alpha/audit/sub", mid="m2",
+                           usage={"input_tokens": 1}),
+            ])
+            data = tokens.collect(base, project="alpha", today=TODAY)
+        self.assertEqual(len(data["rows"]), 1)
+        self.assertEqual(data["rows"][0]["calls"], 2)
+
+    def test_bl70_t9_first_cwd_from_user_record(self):
+        with temp_dir() as base:
+            _write_lines(Path(base) / "s.jsonl", [
+                {"type": "user", "cwd": "C:\\w\\beta",
+                 "message": {"content": "hi"}},
+                _assistant("2026-12-10", cwd="C:\\w\\beta\\x", mid="m1",
+                           usage={"input_tokens": 1}),
+            ])
+            data = tokens.collect(base, today=TODAY)
+        self.assertEqual(len(data["rows"]), 1)
+        self.assertEqual(data["rows"][0]["project"], "beta")
+
 
 if __name__ == "__main__":
     unittest.main()

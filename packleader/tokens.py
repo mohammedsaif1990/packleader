@@ -91,6 +91,7 @@ def collect(base, days=7, project=None, today=None) -> dict:
         except OSError:
             continue
         with handle:
+            file_label = None
             for line in handle:
                 try:
                     record = json.loads(line)
@@ -98,6 +99,10 @@ def collect(base, days=7, project=None, today=None) -> dict:
                     continue
                 if not isinstance(record, dict):
                     continue
+                if file_label is None:
+                    cwd = record.get("cwd")
+                    if isinstance(cwd, str) and cwd != "":
+                        file_label = _label_of(record, path)
                 if record.get("type") != "assistant":
                     continue
                 message = record.get("message")
@@ -111,7 +116,7 @@ def collect(base, days=7, project=None, today=None) -> dict:
                     continue
                 if day < since_iso or day > today_iso:
                     continue
-                label = _label_of(record, path)
+                label = file_label if file_label is not None else _label_of(record, path)
                 if wanted is not None and wanted not in label.lower():
                     continue
                 mid = message.get("id")
