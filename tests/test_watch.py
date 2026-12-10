@@ -1,6 +1,7 @@
 """Watch events (B2 item A2, tests T4-T5)."""
 
 import json
+import os
 import time
 import unittest
 from pathlib import Path
@@ -265,6 +266,188 @@ class B2T12WatchFixesTest(unittest.TestCase):
                 first = next(gen)
                 gen.close()
             self.assertEqual(first.kind, "ALIVE")
+
+
+class Bl22bWatchTest(unittest.TestCase):
+    def test_bl22b_t1_unreadable_started(self):
+        with temp_dir(prefix="pl-test-bl22b-t1-") as tmp:
+            job_id = _mk_job(tmp, "j-bl22b-t1")
+            (Path(tmp) / ".packleader" / "jobs" / (job_id + ".json")).write_text(
+                "", encoding="utf-8"
+            )
+            (Path(tmp) / "r.md").write_text("done\n", encoding="utf-8")
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DIED", None, "never started"),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, job_id, poll_s=60.0, report="r.md",
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "DIED")
+
+    def test_bl22b_t2_bad_rc_not_masked(self):
+        with temp_dir(prefix="pl-test-bl22b-t2-") as tmp:
+            job_id = _mk_job(tmp, "j-bl22b-t2")
+            (Path(tmp) / "r.md").write_text("done\n", encoding="utf-8")
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DIED", None, "bad rc file"),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, job_id, poll_s=60.0, report="r.md",
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "DIED")
+            self.assertIn("bad rc file", events[0].line)
+
+    def test_bl22b_t3_fs_clock_behind(self):
+        with temp_dir(prefix="pl-test-bl22b-t3-") as tmp:
+            t = time.time()
+            job_id = _mk_job(tmp, "j-bl22b-t3")
+            jobs_json = Path(tmp) / ".packleader" / "jobs" / (job_id + ".json")
+            os.utime(jobs_json, (t - 5, t - 5))
+            report_path = Path(tmp) / "r.md"
+            report_path.write_text("done\n", encoding="utf-8")
+            os.utime(report_path, (t - 4, t - 4))
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DONE", 0, ""),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, job_id, poll_s=60.0, report="r.md",
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "DONE")
+
+    def test_bl22b_t4_coarse_mtime(self):
+        with temp_dir(prefix="pl-test-bl22b-t4-") as tmp:
+            t = time.time()
+            job_id = _mk_job(tmp, "j-bl22b-t4")
+            jobs_json = Path(tmp) / ".packleader" / "jobs" / (job_id + ".json")
+            os.utime(jobs_json, (t, t))
+            report_path = Path(tmp) / "r.md"
+            report_path.write_text("done\n", encoding="utf-8")
+            os.utime(report_path, (t - 1.5, t - 1.5))
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DONE", 0, ""),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, job_id, poll_s=60.0, report="r.md",
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "DONE")
+
+    def test_bl22b_t5_absolute_activity_glob(self):
+        with temp_dir(prefix="pl-test-bl22b-t5-") as tmp:
+            job_id = _mk_job(tmp, "j-bl22b-t5")
+            logs = Path(tmp) / "logs"
+            logs.mkdir(parents=True, exist_ok=True)
+            (logs / "a.log").write_text("start\n", encoding="utf-8")
+            pattern = str(logs / "*.log")
+            states = [jobs.JobState("RUNNING", None, "")] * 4 + [
+                jobs.JobState("DONE", 0, "")
+            ]
+            calls = {"n": 0}
+
+            def _sleep(seconds):
+                calls["n"] += 1
+                target = logs / "a.log"
+                with open(target, "ab") as handle:
+                    handle.write(b"x")
+                mtime = target.stat().st_mtime + 1.0
+                os.utime(target, (mtime, mtime))
+
+            with mock.patch.object(jobs, "state", side_effect=states):
+                events = list(
+                    jobs.watch(
+                        tmp, job_id, poll_s=60.0, silent_min=1.0,
+                        activity=(pattern,),
+                        sleep=_sleep,
+                    )
+                )
+            kinds = [e.kind for e in events]
+            self.assertNotIn("SILENT", kinds)
+            self.assertEqual(kinds[-1], "DONE")
+
+    def test_bl22b_t6_absolute_report_glob(self):
+        with temp_dir(prefix="pl-test-bl22b-t6-") as tmp:
+            job_id = _mk_job(tmp, "j-bl22b-t6")
+            out_dir = Path(tmp) / "out"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "r1.md").write_text("done\n", encoding="utf-8")
+            report = str(out_dir / "*.md")
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DONE", 0, ""),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, job_id, poll_s=60.0, report=report,
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "DONE")
+
+    def test_bl22b_t8_plain_report_guard(self):
+        with temp_dir(prefix="pl-test-bl22b-t8-") as tmp:
+            job_id = _mk_job(tmp, "j-bl22b-t8")
+            (Path(tmp) / "r.md").write_text("done\n", encoding="utf-8")
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DONE", 0, ""),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, job_id, poll_s=60.0, report="r.md",
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "DONE")
+
+            (Path(tmp) / "r[1].md").write_text("done\n", encoding="utf-8")
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DONE", 0, ""),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, job_id, poll_s=60.0, report="r[1].md",
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "DONE")
+
+            (Path(tmp) / "r.md").unlink()
+            with mock.patch.object(
+                jobs, "state",
+                return_value=jobs.JobState("DONE", 0, ""),
+            ):
+                events = list(
+                    jobs.watch(
+                        tmp, job_id, poll_s=60.0, report="r.md",
+                        sleep=lambda s: None,
+                    )
+                )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].kind, "DIED")
+            self.assertIn("ended without r.md", events[0].line)
 
 
 if __name__ == "__main__":

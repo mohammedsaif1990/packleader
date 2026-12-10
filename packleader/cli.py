@@ -99,7 +99,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         dest="activity",
-        help="activity glob relative to root",
+        help="activity glob (relative to root, or absolute)",
     )
     wait_parser = sub.add_parser("wait", help="wait for jobs to finish")
     wait_parser.add_argument("job_id", nargs="+", help="job id (one or more)")

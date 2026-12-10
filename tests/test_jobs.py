@@ -506,5 +506,27 @@ class Bl20JobsTest(unittest.TestCase):
                     mock_run.assert_not_called()
 
 
+class Bl22bStartTest(unittest.TestCase):
+    def test_bl22b_t7_cleanup_failure_surfaces(self):
+        with temp_dir(prefix="pl-test-bl22b-t7-") as tmp:
+            with mock.patch.object(
+                jobs, "stop",
+                side_effect=jobs.JobError("pid 1 still running"),
+            ):
+                with mock.patch.object(
+                    jobs.subprocess, "Popen",
+                    return_value=mock.MagicMock(pid=os.getpid()),
+                ):
+                    with self.assertRaises(jobs.JobError) as raised:
+                        jobs.start(
+                            tmp,
+                            [sys.executable, "-c", "pass"],
+                            grace_s=0.0,
+                        )
+            text = str(raised.exception)
+            self.assertIn("cleanup stop failed", text)
+            self.assertIn("pid 1 still running", text)
+
+
 if __name__ == "__main__":
     unittest.main()

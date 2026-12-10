@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import dataclasses
+import glob
 import json
 import math
 import os
@@ -311,8 +312,10 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None, ho
         time.sleep(0.1)
     try:
         stop(root, job_id)
-    except JobError:
-        pass
+    except JobError as exc:
+        raise JobError(
+            "job did not start: no %s.out; cleanup stop failed: %s" % (job_id, exc)
+        )
     raise JobError("job did not start: no %s.out" % job_id)
 
 
@@ -574,23 +577,77 @@ def output(root, job_id: str) -> str:
     return _read_out(jobs_dir, job_id)[0]
 
 
-def _started_at(jobs_dir: Path, job_id: str) -> float:
-    data = _read_json(jobs_dir, job_id)
+def _started_at(jobs_dir: Path, job_id: str) -> float | None:
+    path = jobs_dir / (job_id + ".json")
     try:
-        return float(data.get("started", 0.0))
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    started = data.get("started", None)
+    if isinstance(started, bool):
+        return None
+    try:
+        value = float(started)
     except (TypeError, ValueError):
-        return 0.0
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return value
 
 
-def _report_present(root_path: Path, report, started: float) -> bool:
+def _report_present(root_path: Path, report, started: float | None) -> bool:
+    if started is None:
+        return False
     path = root_path / str(report)
     try:
         st = path.stat()
     except OSError:
+        st = None
+    if st is not None:
+        try:
+            is_file = path.is_file()
+        except OSError:
+            return False
+        if is_file:
+            return st.st_mtime >= started - 2.0
+    if not any(char in str(report) for char in "*?["):
         return False
-    if not path.exists():
+    if Path(str(report)).is_absolute():
+        try:
+            names = sorted(glob.glob(str(report), recursive=True))
+        except (ValueError, NotImplementedError, OSError):
+            return False
+        for name in names:
+            match = Path(name)
+            try:
+                if not match.is_file():
+                    continue
+                mtime = match.stat().st_mtime
+            except OSError:
+                continue
+            if mtime >= started - 2.0:
+                return True
         return False
-    return st.st_mtime >= started - 1.0
+    try:
+        matches = sorted(root_path.glob(str(report)), key=str)
+    except (ValueError, NotImplementedError):
+        return False
+    for match in matches:
+        try:
+            if not match.is_file():
+                continue
+            mtime = match.stat().st_mtime
+        except OSError:
+            continue
+        if mtime >= started - 2.0:
+            return True
+    return False
 
 
 def _signature(root_path: Path, out_size: int, report, activity):
@@ -605,16 +662,39 @@ def _signature(root_path: Path, out_size: int, report, activity):
         if Path(pattern).is_absolute():
             path = Path(pattern)
             try:
-                if not path.is_file():
-                    continue
-                st = path.stat()
+                literal = path.is_file()
             except OSError:
                 continue
+            if literal:
+                try:
+                    st = path.stat()
+                except OSError:
+                    continue
+                try:
+                    rel = str(path.relative_to(root_path))
+                except ValueError:
+                    rel = str(path)
+                parts.append((rel, st.st_size, st.st_mtime))
+                continue
+            if not any(char in pattern for char in "*?["):
+                continue
             try:
-                rel = str(path.relative_to(root_path))
-            except ValueError:
-                rel = str(path)
-            parts.append((rel, st.st_size, st.st_mtime))
+                expanded = sorted(glob.glob(pattern, recursive=True))
+            except (ValueError, NotImplementedError, OSError):
+                continue
+            for name in expanded:
+                match = Path(name)
+                try:
+                    if not match.is_file():
+                        continue
+                    st = match.stat()
+                except OSError:
+                    continue
+                try:
+                    rel = str(match.relative_to(root_path))
+                except ValueError:
+                    rel = str(match)
+                parts.append((rel, st.st_size, st.st_mtime))
             continue
         try:
             matches = sorted(root_path.glob(pattern), key=str)
@@ -736,7 +816,10 @@ def watch(
         if current.name == "DIED":
             if report is not None:
                 started = _started_at(jobs_dir, job_id)
-                if _report_present(root_path, report, started):
+                if (
+                    _report_present(root_path, report, started)
+                    and current.detail != "bad rc file"
+                ):
                     yield Event("DONE", "DONE %s (no process)" % _now_hhmm())
                     return
             yield Event("DIED", "DIED %s %s" % (_now_hhmm(), current.detail))
