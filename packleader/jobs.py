@@ -40,7 +40,7 @@ FAIL_REGEX = re.compile(
     re.IGNORECASE,
 )
 
-EXIT_CODES = {"DONE": 0, "FAILED": 1, "DIED": 2, "SILENT": 3, "APPROVAL": 4}
+EXIT_CODES = {"DONE": 0, "FAILED": 1, "DIED": 2, "SILENT": 3, "APPROVAL": 4, "STOPPED": 5}
 
 HOST_FAIL_LIMIT = 3
 
@@ -531,6 +531,22 @@ def state(root, job_id: str) -> JobState:
     return JobState("DIED", None, "no process")
 
 
+def _write_stop_marker(jobs_dir: Path, job_id: str) -> None:
+    try:
+        (jobs_dir / (job_id + ".stopped")).write_text(
+            "%f\n" % time.time(), encoding="utf-8"
+        )
+    except OSError:
+        pass
+
+
+def _clear_stop_marker(jobs_dir: Path, job_id: str) -> None:
+    try:
+        (jobs_dir / (job_id + ".stopped")).unlink()
+    except (FileNotFoundError, OSError):
+        pass
+
+
 def stop(root, job_id: str) -> bool:
     current = state(root, job_id)
     if current.name != "RUNNING":
@@ -545,7 +561,15 @@ def stop(root, job_id: str) -> bool:
         _, pid = _read_int_file(pid_path)
         if pid is None:
             return False
-        return runner.stop(data.get("host"), job_id, pid, host_dir=data.get("host_dir"))
+        _write_stop_marker(jobs_dir, job_id)
+        try:
+            ok = runner.stop(data.get("host"), job_id, pid, host_dir=data.get("host_dir"))
+        except Exception:
+            _clear_stop_marker(jobs_dir, job_id)
+            raise
+        if not ok:
+            _clear_stop_marker(jobs_dir, job_id)
+        return ok
     pid_path = jobs_dir / (job_id + ".pid")
     if not pid_path.exists():
         return False
@@ -554,6 +578,7 @@ def stop(root, job_id: str) -> bool:
         return False
     if not pid_matches(pid, ctime):
         return False
+    _write_stop_marker(jobs_dir, job_id)
     if os.name == "nt":
         try:
             subprocess.run(
@@ -568,6 +593,7 @@ def stop(root, job_id: str) -> bool:
         except ProcessLookupError:
             pass
         except PermissionError:
+            _clear_stop_marker(jobs_dir, job_id)
             raise JobError(
                 "could not stop job %s: pid %d still running" % (job_id, pid)
             )
@@ -583,6 +609,7 @@ def stop(root, job_id: str) -> bool:
         if time.monotonic() >= deadline:
             break
         time.sleep(0.1)
+    _clear_stop_marker(jobs_dir, job_id)
     raise JobError(
         "could not stop job %s: pid %d still running" % (job_id, pid)
     )
@@ -796,6 +823,11 @@ def watch(
         if host_alias is None:
             current = state(root, job_id)
         text, size = _read_out(jobs_dir, job_id)
+        if current.name in ("DONE", "DIED") and (
+            jobs_dir / (job_id + ".stopped")
+        ).exists():
+            yield Event("STOPPED", "STOPPED %s by pl job stop" % _now_hhmm())
+            return
         failed_detail = None
         if not (current.name == "DONE" and current.rc != 0):
             if current.name == "DONE" and current.rc == 0:

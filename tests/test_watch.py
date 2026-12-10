@@ -192,7 +192,7 @@ class WatchSilentTest(unittest.TestCase):
             self.assertEqual(
                 jobs.EXIT_CODES,
                 {"DONE": 0, "FAILED": 1, "DIED": 2, "SILENT": 3,
-                 "APPROVAL": 4},
+                 "APPROVAL": 4, "STOPPED": 5},
             )
 
 
