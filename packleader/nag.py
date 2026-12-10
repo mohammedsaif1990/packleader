@@ -7,18 +7,107 @@ import json
 import os
 import re
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import status
 
 
 NAG_LIMIT = 2
+BUSY_MAX_S = 6 * 3600
+
+
+def _pending_tasks(transcript_path, now=None) -> int:
+    try:
+        if now is None:
+            now = time.time()
+        cutoff = now - BUSY_MAX_S
+        launched: dict = {}
+        finished: set = set()
+        with open(transcript_path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if (
+                    "backgroundTaskId" not in line
+                    and "async_launched" not in line
+                    and "<task-id>" not in line
+                ):
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict) or record.get("type") != "user":
+                    continue
+                if "toolUseResult" in record:
+                    tool_result = record["toolUseResult"]
+                    if not isinstance(tool_result, dict):
+                        continue
+                    task_id = None
+                    background_id = tool_result.get("backgroundTaskId")
+                    if isinstance(background_id, str) and background_id != "":
+                        task_id = background_id
+                    else:
+                        if (
+                            tool_result.get("isAsync") is True
+                            and tool_result.get("status") == "async_launched"
+                        ):
+                            agent_id = tool_result.get("agentId")
+                            if isinstance(agent_id, str) and agent_id != "":
+                                task_id = agent_id
+                    if task_id is None:
+                        continue
+                    stamp = record.get("timestamp")
+                    if not isinstance(stamp, str):
+                        continue
+                    try:
+                        iso = stamp
+                        if iso.endswith("Z"):
+                            iso = iso[:-1] + "+00:00"
+                        moment = datetime.fromisoformat(iso)
+                        if moment.tzinfo is None:
+                            moment = moment.replace(tzinfo=timezone.utc)
+                        launch_time = moment.timestamp()
+                    except Exception:
+                        continue
+                    launched[task_id] = launch_time
+                else:
+                    message = record.get("message")
+                    if not isinstance(message, dict):
+                        continue
+                    content = message.get("content")
+                    if isinstance(content, str):
+                        text = content
+                    elif isinstance(content, list):
+                        parts = []
+                        for block in content:
+                            if (
+                                isinstance(block, dict)
+                                and block.get("type") == "text"
+                            ):
+                                block_text = block.get("text")
+                                if isinstance(block_text, str):
+                                    parts.append(block_text)
+                        text = "".join(parts)
+                    else:
+                        continue
+                    for match in re.finditer(
+                        r"<task-id>([A-Za-z0-9_-]{1,100})</task-id>", text
+                    ):
+                        finished.add(match.group(1))
+        count = 0
+        for task_id, launch_time in launched.items():
+            if task_id not in finished and launch_time >= cutoff:
+                count += 1
+        return count
+    except Exception:
+        return 0
 
 
 def _reason(backlog_path, items) -> str:
     lines = [
-        "Packleader: no job is running and the backlog has open items (%s)."
-        % backlog_path
+        "Packleader: no job or background task is running and the backlog"
+        " has open items (%s)." % backlog_path
     ]
     for item in items:
         lines.append("- %s" % item)
@@ -58,7 +147,7 @@ def run(stream, home=None, out=None) -> int:
             backlog_path = os.path.join(root, "BACKLOG.md")
         if not os.path.exists(backlog_path):
             return 0
-        left = status.read_left(backlog_path)
+        left = status.read_left(backlog_path, by_priority=True)
         if not left or left[0].startswith("left: cannot read"):
             return 0
         try:
@@ -68,6 +157,10 @@ def run(stream, home=None, out=None) -> int:
         if has_jobs:
             collected = status.collect(root, peek=True)
             if collected.get("ongoing"):
+                return 0
+        transcript_path = data.get("transcript_path")
+        if isinstance(transcript_path, str) and transcript_path != "":
+            if _pending_tasks(transcript_path) > 0:
                 return 0
         session_id = data.get("session_id")
         if (

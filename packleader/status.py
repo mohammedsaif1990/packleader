@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -35,7 +36,7 @@ def _read_seen(seen_path: Path) -> set:
     return seen
 
 
-def read_left(backlog) -> list:
+def read_left(backlog, by_priority=False) -> list:
     """Return the Left lines for a backlog file.
 
     The first LEFT_LIMIT lines starting with LEFT_PREFIX, each cut to
@@ -47,6 +48,19 @@ def read_left(backlog) -> list:
             text = handle.read()
     except OSError:
         return ["left: cannot read %s" % backlog]
+    if by_priority:
+        found = [
+            line for line in text.splitlines() if line.startswith(LEFT_PREFIX)
+        ]
+
+        def _priority_rank(line):
+            match = re.search(r"\|\s*P([0-3])\s*\|", line)
+            if match:
+                return int(match.group(1))
+            return 4
+
+        found.sort(key=_priority_rank)
+        return [line[len(LEFT_PREFIX):][:100] for line in found[:LEFT_LIMIT]]
     left: list = []
     for line in text.splitlines():
         if line.startswith(LEFT_PREFIX):
