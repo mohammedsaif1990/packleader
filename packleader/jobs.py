@@ -299,8 +299,8 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None, ho
         except OSError as exc:
             raise JobError("cannot start: %s" % type(exc).__name__)
     assert proc is not None
-    with open(jobs_dir / (job_id + ".pid"), "w", encoding="utf-8") as handle:
-        handle.write("%d\n" % proc.pid)
+    if not (jobs_dir / (job_id + ".pid")).exists():
+        _write_pid_file(jobs_dir, job_id, proc.pid)
     out_path = jobs_dir / (job_id + ".out")
     deadline = time.time() + grace_s
     while True:
@@ -333,6 +333,102 @@ def _read_int_file(path: Path):
         return (True, int(text))
     except ValueError:
         return (True, None)
+
+
+def process_start_time(pid):
+    if os.name == "nt":
+        try:
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            handle = kernel32.OpenProcess(0x1000, False, pid)
+            if not handle:
+                return None
+            try:
+                creation = ctypes.c_ulonglong(0)
+                exit_time = ctypes.c_ulonglong(0)
+                kernel = ctypes.c_ulonglong(0)
+                user = ctypes.c_ulonglong(0)
+                ok = kernel32.GetProcessTimes(
+                    handle,
+                    ctypes.byref(creation),
+                    ctypes.byref(exit_time),
+                    ctypes.byref(kernel),
+                    ctypes.byref(user),
+                )
+                if not ok:
+                    return None
+                return creation.value / 1e7 - 11644473600.0
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            return None
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8") as handle:
+            text = handle.read()
+        after = text.rsplit(")", 1)[1]
+        parts = after.split()
+        ticks = int(parts[19])
+        return ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        return None
+    except Exception:
+        return None
+
+
+def pid_matches(pid, ctime) -> bool:
+    if not pid_alive(pid):
+        return False
+    if ctime is None:
+        return True
+    now = process_start_time(pid)
+    if now is None:
+        return True
+    return abs(now - ctime) <= 1.0
+
+
+def _write_pid_file(jobs_dir: Path, job_id: str, pid: int) -> None:
+    ctime = process_start_time(pid)
+    if ctime is None:
+        content = "%d\n" % pid
+    else:
+        content = "%d\n%r\n" % (pid, ctime)
+    pid_path = jobs_dir / (job_id + ".pid")
+    tmp_path = jobs_dir / (job_id + ".pid.tmp.%d" % os.getpid())
+    tmp_path.write_text(content, encoding="utf-8")
+    for attempt in range(21):
+        try:
+            os.replace(str(tmp_path), str(pid_path))
+            return
+        except OSError:
+            if attempt >= 20:
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+                if pid_path.exists():
+                    return
+                raise
+            time.sleep(0.05)
+
+
+def _read_pid_file(path: Path):
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return (False, None, None)
+    lines = text.splitlines()
+    if not lines:
+        return (True, None, None)
+    try:
+        pid = int(lines[0].strip())
+    except ValueError:
+        return (True, None, None)
+    if len(lines) < 2 or not lines[1].strip():
+        return (True, pid, None)
+    try:
+        ctime = float(lines[1].strip())
+    except ValueError:
+        return (True, pid, None)
+    return (True, pid, ctime)
 
 
 def pid_alive(pid: int) -> bool:
@@ -389,16 +485,18 @@ def state(root, job_id: str) -> JobState:
         if time.time() - started < _STARTING_WINDOW_S:
             return JobState("RUNNING", None, "starting")
         return JobState("DIED", None, "never started")
-    present, pid = _read_int_file(jobs_dir / (job_id + ".pid"))
+    present, pid, ctime = _read_pid_file(jobs_dir / (job_id + ".pid"))
     if not present or pid is None:
         return JobState("DIED", None, "no process")
-    if pid_alive(pid):
+    if pid_matches(pid, ctime):
         return JobState("RUNNING", None, "")
     if (jobs_dir / (job_id + ".done")).exists():
         present, value = _read_int_file(jobs_dir / (job_id + ".rc"))
         if present and value is not None:
             return JobState("DONE", value, "")
         return JobState("DIED", None, "bad rc file")
+    if pid_alive(pid):
+        return JobState("DIED", None, "pid reused")
     return JobState("DIED", None, "no process")
 
 
@@ -420,8 +518,10 @@ def stop(root, job_id: str) -> bool:
     pid_path = jobs_dir / (job_id + ".pid")
     if not pid_path.exists():
         return False
-    _, pid = _read_int_file(pid_path)
+    _, pid, ctime = _read_pid_file(pid_path)
     if pid is None:
+        return False
+    if not pid_matches(pid, ctime):
         return False
     if os.name == "nt":
         try:
@@ -447,7 +547,7 @@ def stop(root, job_id: str) -> bool:
                 os.waitpid(pid, os.WNOHANG)
             except ChildProcessError:
                 pass
-        if not pid_alive(pid):
+        if not pid_matches(pid, ctime):
             return True
         if time.monotonic() >= deadline:
             break

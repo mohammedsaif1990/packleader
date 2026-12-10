@@ -407,8 +407,8 @@ class B3cT1CleanupDirsTest(unittest.TestCase):
                         )
                         try:
                             with open(pid_path, encoding="utf-8") as handle:
-                                pids.append(int(handle.read().strip()))
-                        except (OSError, ValueError):
+                                pids.append(int(handle.read().split()[0]))
+                        except (OSError, ValueError, IndexError):
                             pass
                         raise jobs.JobError("boom")
 

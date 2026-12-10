@@ -18,6 +18,11 @@ def main(argv=None) -> int:
         data = json.load(handle)
     command = data["argv"]
     cwd = data.get("cwd")
+    from packleader import jobs
+    try:
+        jobs._write_pid_file(jobs_dir, job_id, os.getpid())
+    except OSError:
+        pass
     out_path = jobs_dir / (job_id + ".out")
     rc = 0
     with open(out_path, "ab") as out:

@@ -63,15 +63,18 @@ def _read_entry(path: Path):
     try:
         raw = path.read_bytes()
     except OSError:
-        return ("missing", None)
+        return ("missing", None, None)
     try:
         payload = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
-        return ("raw", None)
+        return ("raw", None, None)
     pid = payload.get("pid") if isinstance(payload, dict) else None
     if isinstance(pid, bool) or not isinstance(pid, int):
-        return ("raw", None)
-    return ("pid", pid)
+        return ("raw", None, None)
+    raw_ctime = payload.get("ctime") if isinstance(payload, dict) else None
+    if isinstance(raw_ctime, bool) or not isinstance(raw_ctime, (int, float)):
+        return ("pid", pid, None)
+    return ("pid", pid, raw_ctime)
 
 
 def _write_entry(path: Path, pid: int) -> None:
@@ -79,7 +82,13 @@ def _write_entry(path: Path, pid: int) -> None:
     try:
         os.write(
             fd,
-            json.dumps({"pid": pid, "started": time.time()}).encode("utf-8"),
+            json.dumps(
+                {
+                    "pid": pid,
+                    "ctime": jobs.process_start_time(pid),
+                    "started": time.time(),
+                }
+            ).encode("utf-8"),
         )
     except BaseException:
         try:
@@ -104,8 +113,8 @@ def acquire(name: str, pid=None) -> Lock:
         return Lock(name, pid, path)
     except FileExistsError:
         pass
-    kind, found = _read_entry(path)
-    if kind == "pid" and jobs.pid_alive(found):
+    kind, found, ctime = _read_entry(path)
+    if kind == "pid" and jobs.pid_matches(found, ctime):
         raise LockBusy("%s held by pid %d" % (name, found))
     if kind == "raw":
         try:
@@ -151,8 +160,8 @@ def acquire(name: str, pid=None) -> Lock:
     else:
         os.close(fd)
     try:
-        kind2, found2 = _read_entry(path)
-        if kind2 == "pid" and jobs.pid_alive(found2):
+        kind2, found2, ctime2 = _read_entry(path)
+        if kind2 == "pid" and jobs.pid_matches(found2, ctime2):
             raise LockBusy("%s held by pid %d" % (name, found2))
         if kind2 == "raw":
             try:
@@ -196,9 +205,9 @@ def worktree_key(path) -> str:
 def _held_by_live(name: str) -> bool:
     directory = _lock_dir()
     path = directory / (name + ".lock")
-    kind, found = _read_entry(path)
+    kind, found, ctime = _read_entry(path)
     if kind == "pid":
-        return bool(jobs.pid_alive(found))
+        return bool(jobs.pid_matches(found, ctime))
     if kind == "raw":
         try:
             mtime = path.stat().st_mtime

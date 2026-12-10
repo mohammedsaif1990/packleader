@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from packleader import jobs
+from packleader import _jobrun, jobs
 from tests.support import temp_dir
 
 
@@ -371,6 +371,139 @@ class B3aEnvTest(unittest.TestCase):
                 Path(tmp) / ".packleader" / "jobs" / (job_id + ".out")
             ).read_text(encoding="utf-8", errors="replace").strip()
             self.assertEqual(out, tmp)
+
+
+class Bl20JobsTest(unittest.TestCase):
+    @unittest.skipUnless(
+        jobs.process_start_time(os.getpid()) is not None,
+        "no creation time",
+    )
+    def test_bl20_t1_start_time(self):
+        t = jobs.process_start_time(os.getpid())
+        self.assertIsInstance(t, float)
+        self.assertGreaterEqual(t, 0)
+        self.assertLessEqual(
+            abs(jobs.process_start_time(os.getpid()) - t), 0.01
+        )
+        self.assertIsNone(jobs.process_start_time(0x7FFFFFF0))
+
+    @unittest.skipUnless(
+        jobs.process_start_time(os.getpid()) is not None,
+        "no creation time",
+    )
+    def test_bl20_t2_state_and_stop_refuse_reused_pid(self):
+        with temp_dir(prefix="pl-test-bl20-t2-") as tmp:
+            t = jobs.process_start_time(os.getpid())
+            jobs_dir = _write_json(tmp, "j1")
+            (jobs_dir / "j1.pid").write_text(
+                "%d\n%r\n" % (os.getpid(), t - 1000.0),
+                encoding="utf-8",
+            )
+            current = jobs.state(tmp, "j1")
+            self.assertEqual(current.name, "DIED")
+            self.assertEqual(current.detail, "pid reused")
+            self.assertFalse(jobs.stop(tmp, "j1"))
+            self.assertTrue(jobs.pid_alive(os.getpid()))
+
+    @unittest.skipUnless(
+        jobs.process_start_time(os.getpid()) is not None,
+        "no creation time",
+    )
+    def test_bl20_t3_runner_writes_own_pid(self):
+        with temp_dir(prefix="pl-test-bl20-t3-") as tmp:
+            pid_path = Path(tmp) / ".packleader" / "jobs" / "j3.pid"
+            jobs_dir = _write_json(
+                tmp,
+                "j3",
+                argv=[
+                    sys.executable,
+                    "-c",
+                    "import os, sys; sys.exit(0 if os.path.exists(sys.argv[1]) else 3)",
+                    str(pid_path),
+                ],
+            )
+            self.assertFalse((jobs_dir / "j3.pid").exists())
+            self.assertEqual(_jobrun.main([str(jobs_dir), "j3"]), 0)
+            self.assertEqual(
+                (jobs_dir / "j3.rc").read_text(encoding="utf-8").strip(),
+                "0",
+            )
+            first = (
+                (jobs_dir / "j3.pid")
+                .read_text(encoding="utf-8")
+                .splitlines()[0]
+                .strip()
+            )
+            self.assertEqual(first, str(os.getpid()))
+
+    @unittest.skipUnless(
+        jobs.process_start_time(os.getpid()) is not None,
+        "no creation time",
+    )
+    def test_bl20_t4_real_job_records_ctime(self):
+        with temp_dir(prefix="pl-test-bl20-t4-") as tmp:
+            job_id = jobs.start(
+                tmp,
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+            )
+            try:
+                current = _wait_state(tmp, job_id, ("RUNNING",))
+                self.assertEqual(current.name, "RUNNING")
+                jobs_dir = Path(tmp) / ".packleader" / "jobs"
+                lines = (
+                    (jobs_dir / (job_id + ".pid"))
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                )
+                self.assertGreaterEqual(len(lines), 2)
+                pid = int(lines[0].strip())
+                ctime = float(lines[1].strip())
+                self.assertTrue(jobs.pid_matches(pid, ctime))
+                self.assertTrue(jobs.stop(tmp, job_id))
+                self.assertNotEqual(
+                    jobs.state(tmp, job_id).name, "RUNNING"
+                )
+            finally:
+                try:
+                    jobs.stop(tmp, job_id)
+                except Exception:
+                    pass
+
+    def test_bl20_t5_old_pid_file_guard(self):
+        with temp_dir(prefix="pl-test-bl20-t5-") as tmp:
+            jobs_dir = _write_json(tmp, "j5")
+            (jobs_dir / "j5.pid").write_text(
+                "%d\n" % os.getpid(), encoding="utf-8"
+            )
+            current = jobs.state(tmp, "j5")
+            self.assertEqual(current.name, "RUNNING")
+
+    @unittest.skipUnless(
+        jobs.process_start_time(os.getpid()) is not None,
+        "no creation time",
+    )
+    def test_bl20_t9_stop_rechecks_identity(self):
+        with temp_dir(prefix="pl-test-bl20-t9-") as tmp:
+            t = jobs.process_start_time(os.getpid())
+            jobs_dir = _write_json(tmp, "j9")
+            (jobs_dir / "j9.pid").write_text(
+                "%d\n%r\n" % (os.getpid(), t - 1000.0),
+                encoding="utf-8",
+            )
+            with mock.patch.object(
+                jobs,
+                "state",
+                return_value=jobs.JobState("RUNNING", None, ""),
+            ):
+                with mock.patch.object(
+                    jobs.subprocess, "run"
+                ) as mock_run:
+                    with mock.patch.object(
+                        jobs.os, "killpg", create=True
+                    ) as mock_killpg:
+                        self.assertFalse(jobs.stop(tmp, "j9"))
+                        mock_killpg.assert_not_called()
+                    mock_run.assert_not_called()
 
 
 if __name__ == "__main__":

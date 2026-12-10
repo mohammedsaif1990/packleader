@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from packleader import locks
+from packleader import jobs, locks
 
 
 class LocksTest(unittest.TestCase):
@@ -146,7 +146,7 @@ class B2T13TakeoverGuardTest(unittest.TestCase):
                 )
                 with mock.patch.object(
                     locks, "_read_entry",
-                    side_effect=[("pid", dead_pid), ("pid", os.getpid())],
+                    side_effect=[("pid", dead_pid, None), ("pid", os.getpid(), None)],
                 ):
                     with self.assertRaises(locks.LockBusy):
                         locks.acquire("b2t13reread")
@@ -180,6 +180,70 @@ class B2T13TakeoverGuardTest(unittest.TestCase):
                 ):
                     with self.assertRaises(locks.LockBusy):
                         locks.acquire("b2t13miss")
+
+
+class Bl20LocksTest(unittest.TestCase):
+    @unittest.skipUnless(
+        jobs.process_start_time(os.getpid()) is not None,
+        "no creation time",
+    )
+    def test_bl20_t6_lock_reused_pid_is_stale(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-bl20-t6-") as tmp:
+            with mock.patch.dict(os.environ, {"PACKLEADER_LOCK_DIR": tmp}):
+                t = jobs.process_start_time(os.getpid())
+                now = time.time()
+                path = Path(tmp) / "bl20t6.lock"
+                path.write_text(
+                    json.dumps(
+                        {
+                            "pid": os.getpid(),
+                            "ctime": t - 1000.0,
+                            "started": time.time(),
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                os.utime(path, (now - 60, now - 60))
+                lock = locks.acquire("bl20t6", pid=os.getpid())
+                self.assertEqual(lock.pid, os.getpid())
+                lock.release()
+
+    @unittest.skipUnless(
+        jobs.process_start_time(os.getpid()) is not None,
+        "no creation time",
+    )
+    def test_bl20_t7_lock_records_ctime(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-bl20-t7-") as tmp:
+            with mock.patch.dict(os.environ, {"PACKLEADER_LOCK_DIR": tmp}):
+                lock = locks.acquire("bl20t7")
+                try:
+                    payload = json.loads(
+                        (Path(tmp) / "bl20t7.lock").read_text(
+                            encoding="utf-8"
+                        )
+                    )
+                    self.assertIn("ctime", payload)
+                    self.assertLessEqual(
+                        abs(
+                            payload["ctime"]
+                            - jobs.process_start_time(os.getpid())
+                        ),
+                        1.0,
+                    )
+                finally:
+                    lock.release()
+
+    def test_bl20_t8_old_lock_guard(self):
+        with tempfile.TemporaryDirectory(prefix="pl-test-bl20-t8-") as tmp:
+            with mock.patch.dict(os.environ, {"PACKLEADER_LOCK_DIR": tmp}):
+                (Path(tmp) / "bl20t8.lock").write_text(
+                    json.dumps(
+                        {"pid": os.getpid(), "started": time.time()}
+                    ),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(locks.LockBusy):
+                    locks.acquire("bl20t8")
 
 
 if __name__ == "__main__":
