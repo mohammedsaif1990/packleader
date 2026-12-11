@@ -195,6 +195,9 @@ def _build_parser() -> argparse.ArgumentParser:
     plan_new.add_argument("slug", help="plan slug")
     plan_new.add_argument("--root", default=".", help="project root")
     plan_new.add_argument("--member", default=None, help="member id")
+    plan_split_check = plan_sub.add_parser("split-check", help="check that child plans cover a parent plan")
+    plan_split_check.add_argument("parent", help="parent plan file")
+    plan_split_check.add_argument("children", nargs="+", help="child plan files")
     worktree_parser = sub.add_parser("worktree", help="manage local member worktrees")
     worktree_sub = worktree_parser.add_subparsers(dest="worktree_command")
     worktree_sub.required = True
@@ -788,6 +791,9 @@ def main(argv=None) -> int:
             return _plan.new(
                 args.root, args.slug, member=args.member
             )
+        if args.plan_command == "split-check":
+            from . import plan as _plan
+            return _plan.split_check(args.parent, args.children)
     if args.command == "worktree":
         if args.worktree_command == "add":
             from . import worktree as _worktree
