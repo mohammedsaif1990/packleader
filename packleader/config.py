@@ -383,9 +383,9 @@ def validate(data) -> tuple[list[str], list[str]]:
                         "%s.test_cmd: expected str, got %s"
                         % (dotted, _type_name(test_cmd))
                     )
-                elif "{tests}" not in test_cmd:
+                elif "{tests}" not in test_cmd and "{test_classes}" not in test_cmd:
                     errors.append(
-                        "%s.test_cmd: must contain {tests}" % dotted
+                        "%s.test_cmd: must contain {tests} or {test_classes}" % dotted
                     )
             if "test_globs" in table:
                 test_globs = table["test_globs"]

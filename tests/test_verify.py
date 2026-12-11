@@ -410,6 +410,43 @@ def _assert_only_worktree(test, repo):
     )
 
 
+class Bl56TestClassesTest(unittest.TestCase):
+    def test_bl56_t1_test_classes(self):
+        self.assertEqual(
+            verify_mod._test_classes([
+                "src/test/PinLoginUseCaseTest.kt",
+                "src/test/PinLoginUseCaseTest.java",
+                "tests/test_a.py",
+                "tests/.x",
+            ]),
+            [
+                verify_mod._quote_test_arg("*PinLoginUseCaseTest*"),
+                verify_mod._quote_test_arg("*test_a*"),
+            ],
+        )
+        self.assertEqual(verify_mod._test_classes(["tests/.x"]), [])
+
+    def test_bl56_t2_expand_test_cmd(self):
+        self.assertEqual(
+            verify_mod._expand_test_cmd("g {test_classes}", ["a/FooTest.kt"]),
+            "g " + verify_mod._quote_test_arg("*FooTest*"),
+        )
+        paths = ["a/FooTest.kt", "b/BarTest.kt"]
+        self.assertEqual(
+            verify_mod._expand_test_cmd("g {tests} -- {test_classes}", paths),
+            "g " + " ".join(
+                verify_mod._quote_test_arg(p) for p in paths
+            ) + " -- " + " ".join(verify_mod._test_classes(paths)),
+        )
+        self.assertEqual(
+            verify_mod._expand_test_cmd("g {tests}", paths),
+            "g " + " ".join(verify_mod._quote_test_arg(p) for p in paths),
+        )
+        self.assertIsNone(
+            verify_mod._expand_test_cmd("g {test_classes}", ["tests/.x"])
+        )
+
+
 class RedOnBaseTest(unittest.TestCase):
     def test_b5b3_t1_red_ok(self):
         with temp_dir(prefix="pl-test-verify-b5b3-t1-") as tmp:
@@ -686,6 +723,56 @@ class RedOnBaseTest(unittest.TestCase):
             self.assertEqual(step["outcome"], "fail")
             self.assertEqual(_redbase_paths(tmp), [])
             _assert_only_worktree(self, ctx["repo"])
+
+    def test_bl56_t3_red_on_base_uses_classes(self):
+        with temp_dir(prefix="pl-test-verify-bl56-t3-") as tmp:
+            test_cmd = '"%s" {test_classes}' % sys.executable
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n", base_a=_BASE_F,
+            )
+            _write_config(ctx["root"], test_cmd=test_cmd)
+            (ctx["repo"] / "a.py").write_text(
+                _ROUND_F, encoding="utf-8", newline="\n"
+            )
+            _write_script(
+                ctx["repo"] / "tests" / "PinTest.py", "f() == 2"
+            )
+            with mock.patch.object(
+                verify_mod, "_run_red", return_value=(1, b"", False)
+            ) as run_red:
+                code, out, err = _verify(ctx)
+            self.assertEqual(code, 0)
+            self.assertEqual(run_red.call_count, 1)
+            cmd = run_red.call_args[0][0]
+            self.assertTrue(
+                cmd.endswith(verify_mod._quote_test_arg("*PinTest*")), cmd
+            )
+            self.assertNotIn("PinTest.py", cmd)
+
+    def test_bl56_t4_no_class_name_fails(self):
+        with temp_dir(prefix="pl-test-verify-bl56-t4-") as tmp:
+            test_cmd = '"%s" {test_classes}' % sys.executable
+            ctx = _open_round(
+                tmp, brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="done\n", base_a=_BASE_F,
+            )
+            _write_config(ctx["root"], test_cmd=test_cmd)
+            (ctx["repo"] / "a.py").write_text(
+                _ROUND_F, encoding="utf-8", newline="\n"
+            )
+            hidden = ctx["repo"] / "tests" / ".hidden"
+            hidden.parent.mkdir(parents=True, exist_ok=True)
+            hidden.write_text("x = 1\n", encoding="utf-8", newline="\n")
+            with mock.patch.object(
+                verify_mod, "_run_red", return_value=(1, b"", False)
+            ) as run_red:
+                code, out, err = _verify(ctx)
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "FAIL no test class name in the changed test files", out
+            )
+            self.assertEqual(run_red.call_count, 0)
 
 
 def _pid_alive(pid):

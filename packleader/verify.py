@@ -44,6 +44,35 @@ def _quote_test_arg(path):
     return shlex.quote(path)
 
 
+def _test_classes(paths):
+    """Quoted `*Class*` filters for repo-relative test `paths`."""
+    seen = set()
+    result = []
+    for path in paths:
+        name = path.rsplit("/", 1)[-1].split(".", 1)[0]
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        result.append(_quote_test_arg("*%s*" % name))
+    return result
+
+
+def _expand_test_cmd(test_cmd, paths):
+    """Expand `{tests}`/`{test_classes}`; None when no class name."""
+    classes = _test_classes(paths)
+    if "{test_classes}" in test_cmd and not classes:
+        return None
+    quoted_paths = " ".join(_quote_test_arg(path) for path in paths)
+    quoted_classes = " ".join(classes)
+
+    def repl(match):
+        if match.group(0) == "{tests}":
+            return quoted_paths
+        return quoted_classes
+
+    return re.sub(r"\{tests\}|\{test_classes\}", repl, test_cmd)
+
+
 def _clear_redbase(worktree, red_path):
     """Best-effort removal of the temp base worktree."""
     if not os.path.lexists(red_path):
@@ -405,13 +434,16 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         red_on_base = {"skipped": "no test files changed"}
     else:
         test_cmd = cfg_entry.get("test_cmd")
+        cmd = _expand_test_cmd(test_cmd, new_tests) if isinstance(test_cmd, str) and test_cmd else None
         if not isinstance(test_cmd, str) or not test_cmd:
             red_fail = "test_cmd missing for member %s" % member
             fails.append(red_fail)
             red_on_base = {"rc": None, "ok": False}
+        elif cmd is None:
+            red_fail = "no test class name in the changed test files"
+            fails.append(red_fail)
+            red_on_base = {"rc": None, "ok": False}
         else:
-            quoted = " ".join(_quote_test_arg(path) for path in new_tests)
-            cmd = test_cmd.replace("{tests}", quoted)
             norm_wt = os.path.normpath(worktree)
             red_path = os.path.join(
                 os.path.dirname(norm_wt),

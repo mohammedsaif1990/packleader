@@ -175,7 +175,7 @@ class B5b1T2MemberTest(unittest.TestCase):
 
     def test_b5b1_t2_test_cmd_without_tests(self):
         errors = self._member_errors(test_cmd="pytest")
-        self.assertIn("members.app.test_cmd: must contain {tests}", errors)
+        self.assertIn("members.app.test_cmd: must contain {tests} or {test_classes}", errors)
 
     def test_b5b1_t2_test_cmd_wrong_type(self):
         errors = self._member_errors(test_cmd=1)

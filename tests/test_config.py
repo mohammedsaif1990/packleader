@@ -359,5 +359,20 @@ class Bl57GateCwdErrorsTest(unittest.TestCase):
         )
 
 
+class Bl56TestClassesConfigTest(unittest.TestCase):
+    def test_bl56_t5_config_accepts_test_classes(self):
+        data = _minimal_data()
+        data["members"]["api"]["test_cmd"] = "gradle test {test_classes}"
+        errors, _warnings = config.validate(data)
+        self.assertEqual(errors, [])
+        data = _minimal_data()
+        data["members"]["api"]["test_cmd"] = "gradle test"
+        errors, _warnings = config.validate(data)
+        self.assertIn(
+            "members.api.test_cmd: must contain {tests} or {test_classes}",
+            errors,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
