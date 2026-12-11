@@ -8,9 +8,9 @@ import re
 import tempfile
 from pathlib import Path
 
-RULES_VERSION = 4
+RULES_VERSION = 5
 
-BEGIN = "<!-- packleader:rules begin v4 -->"
+BEGIN = "<!-- packleader:rules begin v5 -->"
 END = "<!-- packleader:rules end -->"
 
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
@@ -52,9 +52,8 @@ def render(pl_notes=DEFAULT_PL_NOTES, rh_notes=DEFAULT_RH_NOTES) -> str:
         "- Finish an implemented round with one background `pl round <batch_dir> -m \"<message>\"` (gate, verify and",
         "  commit in one call); run `pl gate`, `pl verify` or `pl commit` alone only to redo a single step.",
         "- Keep tokens low: every call re-reads the whole session, so cost grows with calls times context size.",
-        "  Work one item per session and `/compact` near 150k tokens of context. Never poll with sleep or check",
-        "  loops: start long work in the background and wait for its completion notice. Batch small reads into",
-        "  one command, or hand a wide search to a subagent that returns only its conclusion.",
+        "  Never poll with sleep or check loops: start long work in the background and wait for its completion notice.",
+        "  Batch small reads into one command, or hand a wide search to a subagent that returns only its conclusion.",
         "- Use the released Packleader (`pl`) and Radarhound (`rh`), installed with `uv tool install packleader@latest`",
         "  and `uv tool install radarhound@latest`; run reviews with the released `rh review`, never a source checkout.",
         "- Never upgrade `pl` or `rh` on your own: uv tools are shared by every session on the machine. An upgrade",

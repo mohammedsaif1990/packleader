@@ -20,7 +20,7 @@ def _read(path):
 class RenderTest(unittest.TestCase):
     def test_bl32_t1_render(self):
         block = rules.render()
-        self.assertEqual(rules.RULES_VERSION, 4)
+        self.assertEqual(rules.RULES_VERSION, 5)
         self.assertTrue(block.startswith(rules.BEGIN))
         self.assertTrue(block.endswith(rules.END))
         self.assertNotIn("\r", block)
@@ -199,14 +199,14 @@ class TokenRulesTest(unittest.TestCase):
     def test_bl60_t1_token_bullet(self):
         block = rules.render()
         self.assertIn("Keep tokens low", block)
-        self.assertIn("`/compact` near 150k", block)
+        self.assertNotIn("/compact", block)
         self.assertIn("Never poll with sleep or check", block)
         self.assertIn("subagent that returns only its conclusion", block)
         lines = block.splitlines()
         start = next(i for i, line in enumerate(lines) if line.startswith("- Keep tokens low"))
         end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("- "))
         bullet = lines[start:end]
-        self.assertEqual(len(bullet), 4)
+        self.assertEqual(len(bullet), 3)
         for line in bullet:
             self.assertLessEqual(len(line), 120)
         low = block.index("Keep tokens low")
@@ -228,13 +228,51 @@ class TokenRulesTest(unittest.TestCase):
                 )
             rules.install(path, block)
             text = _read(path)
-            self.assertEqual(text.count("begin v4"), 1)
+            self.assertEqual(text.count("begin v5"), 1)
             self.assertIn("Keep tokens low", text)
             self.assertNotIn("begin v2", text)
             lines = text.splitlines()
             self.assertEqual(lines.count("x"), 1)
             self.assertEqual(lines.count("y"), 1)
             self.assertNotIn("old", lines)
+
+    def test_bl71_t1_no_compact_rule(self):
+        block = rules.render()
+        self.assertNotIn("one item per session", block)
+        self.assertNotIn("/compact", block)
+        self.assertNotIn("150k", block)
+        self.assertIn("Never poll with sleep or check loops", block)
+        self.assertIn("Batch small reads into one command", block)
+        lines = block.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("- Keep tokens low"))
+        end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("- "))
+        bullet = lines[start:end]
+        self.assertEqual(len(bullet), 3)
+        for line in bullet:
+            self.assertLessEqual(len(line), 120)
+
+    def test_bl71_t2_upgrade_v4_block(self):
+        block = rules.render()
+        with temp_dir(prefix="pl-test-rules-bl71-t2-") as tmp:
+            path = Path(tmp) / "CLAUDE.md"
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(
+                    "x\n"
+                    + "<!-- packleader:rules begin v4 -->\nold\n"
+                    + "<!-- packleader:rules end -->\n"
+                    + "y\n"
+                )
+            self.assertEqual(rules.check(path, block), "outdated")
+            self.assertEqual(rules.install(path, block), "updated")
+            text = _read(path)
+            self.assertEqual(text.count("begin v5"), 1)
+            self.assertNotIn("begin v4", text)
+            self.assertNotIn("/compact", text)
+            lines = text.splitlines()
+            self.assertEqual(lines.count("x"), 1)
+            self.assertEqual(lines.count("y"), 1)
+            self.assertNotIn("old", lines)
+            self.assertEqual(rules.check(path, block), "ok")
 
 
 if __name__ == "__main__":
