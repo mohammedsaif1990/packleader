@@ -24,7 +24,10 @@ _ROLE_NAMES = ("judge", "inventory", "implementer")
 _TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge", "verify")
 _ROLE_FIELDS = ("agent", "model", "effort", "fallback")
 _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths")
-_MEMBER_FIELDS = ("role", "base", "path", "remote", "forge", "host", "gates", "test_cmd", "test_globs")
+_MEMBER_FIELDS = (
+    "role", "base", "path", "remote", "forge", "host", "gates",
+    "test_cmd", "test_globs", "known_failures", "gate_retry",
+)
 
 
 @dataclass
@@ -369,6 +372,27 @@ def validate(data) -> tuple[list[str], list[str]]:
                 ):
                     errors.append(
                         "%s.test_globs: expected list of strings" % dotted
+                    )
+            if "known_failures" in table:
+                known = table["known_failures"]
+                if not isinstance(known, list) or any(
+                    not isinstance(item, str) or not item
+                    for item in known
+                ):
+                    errors.append(
+                        "%s.known_failures: expected list of strings"
+                        % dotted
+                    )
+            if "gate_retry" in table:
+                retry = table["gate_retry"]
+                if (
+                    isinstance(retry, bool)
+                    or not isinstance(retry, int)
+                    or retry < 0
+                    or retry > 3
+                ):
+                    errors.append(
+                        "%s.gate_retry: expected int 0-3" % dotted
                     )
     from .agents.shipped import SHIPPED
 

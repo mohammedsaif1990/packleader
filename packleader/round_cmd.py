@@ -4,12 +4,75 @@ from __future__ import annotations
 
 import sys
 
-from . import config, gate, jobs, verify, commit
+from . import config, gate, gate_report, jobs, verify, commit
 from .pipeline import rounds, state
 
 
 def _error(msg):
     print("packleader: error: %s" % msg, file=sys.stderr)
+
+
+def _gates_jobs_map(batch, member, n) -> dict:
+    """Return the round's `gates` step jobs map (empty when missing)."""
+    try:
+        data = state.load(batch)
+    except (state.StateError, OSError):
+        return {}
+    rnd = rounds.find_round(data, member, n)
+    if not isinstance(rnd, dict):
+        return {}
+    steps = rnd.get("steps")
+    if not isinstance(steps, dict):
+        return {}
+    gates_step = steps.get("gates")
+    if not isinstance(gates_step, dict):
+        return {}
+    kept = gates_step.get("jobs")
+    if not isinstance(kept, dict):
+        return {}
+    return dict(kept)
+
+
+def _wait_state(root, job_id, poll_s):
+    """Wait for `job_id` and return its state (`None` when unreadable)."""
+    try:
+        for _event in jobs.watch(
+            root, job_id, poll_s=poll_s, silent_min=float("inf")
+        ):
+            pass
+    except (jobs.JobError, OSError):
+        pass
+    try:
+        return jobs.state(root, job_id)
+    except (jobs.JobError, OSError):
+        return None
+
+
+def _read_output(root, job_id) -> str:
+    """Return a gate job's output (`""` when unreadable)."""
+    try:
+        return jobs.output(root, job_id)
+    except (jobs.JobError, OSError):
+        return ""
+
+
+def _print_report(found, text) -> None:
+    """Print the short failure report for one gate's last attempt."""
+    if found:
+        for name, reason in found[:20]:
+            if reason:
+                print("  x %s: %s" % (name, reason))
+            else:
+                print("  x %s" % name)
+        if len(found) > 20:
+            print("  ... %d more" % (len(found) - 20))
+        return
+    if text:
+        lines = [
+            line for line in text.splitlines() if line.strip()
+        ][-20:]
+        for line in lines:
+            print("  | %s" % line)
 
 
 def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
@@ -48,21 +111,13 @@ def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
         if rc != 0:
             print("round: stopped at gates (rc %d)" % rc)
             return rc
-        try:
-            data = state.load(batch)
-        except (state.StateError, OSError) as exc:
-            _error(exc)
-            return 2
-        jobs_map: dict = {}
-        rnd = rounds.find_round(data, member, n)
-        if isinstance(rnd, dict):
-            steps = rnd.get("steps")
-            if isinstance(steps, dict):
-                gates_step = steps.get("gates")
-                if isinstance(gates_step, dict):
-                    kept = gates_step.get("jobs")
-                    if isinstance(kept, dict):
-                        jobs_map = kept
+        jobs_map = _gates_jobs_map(batch, member, n)
+        known_cfg = cfg_entry.get("known_failures", [])
+        if not isinstance(known_cfg, list):
+            known_cfg = []
+        retry_cfg = cfg_entry.get("gate_retry", 0)
+        if isinstance(retry_cfg, bool) or not isinstance(retry_cfg, int):
+            retry_cfg = 0
         failures = 0
         for name in declared:
             job_id = jobs_map.get(name)
@@ -70,40 +125,84 @@ def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
                 print("round: gate %s DIED rc -" % name)
                 failures += 1
                 continue
-            try:
-                for _event in jobs.watch(
-                    root, job_id, poll_s=poll_s, silent_min=float("inf")
-                ):
-                    pass
-            except (jobs.JobError, OSError):
-                pass
-            try:
-                current = jobs.state(root, job_id)
-            except (jobs.JobError, OSError):
-                current = None
+            current = _wait_state(root, job_id, poll_s)
             if (
                 current is not None
                 and current.name == "DONE"
                 and current.rc == 0
             ):
                 continue
-            if current is None:
+            text = _read_output(root, job_id)
+            found = gate_report.failures(text)
+            if (
+                current is not None
+                and current.name == "DONE"
+                and current.rc != 0
+                and gate_report.known_only(found, known_cfg)
+            ):
+                print(
+                    "round: gate %s known failures only (%d)"
+                    % (name, len(found))
+                )
+                continue
+            used = 0
+            settled = False
+            last_current = current
+            last_text = text
+            last_found = found
+            while used < retry_cfg:
+                rc = gate.start(
+                    root, batch, [name], member=member, round_n=n
+                )
+                if rc != 0:
+                    break
+                used += 1
+                fresh_map = _gates_jobs_map(batch, member, n)
+                new_id = fresh_map.get(name)
+                if not isinstance(new_id, str) or not new_id:
+                    break
+                job_id = new_id
+                current = _wait_state(root, job_id, poll_s)
+                last_current = current
+                if (
+                    current is not None
+                    and current.name == "DONE"
+                    and current.rc == 0
+                ):
+                    print(
+                        "round: gate %s flaky: passed on retry %d"
+                        % (name, used)
+                    )
+                    settled = True
+                    break
+                last_text = _read_output(root, job_id)
+                last_found = gate_report.failures(last_text)
+                if (
+                    current is not None
+                    and current.name == "DONE"
+                    and current.rc != 0
+                    and gate_report.known_only(last_found, known_cfg)
+                ):
+                    print(
+                        "round: gate %s known failures only (%d)"
+                        % (name, len(last_found))
+                    )
+                    settled = True
+                    break
+            if settled:
+                continue
+            if last_current is None:
                 kind = "DIED"
                 rc_text = "-"
             else:
-                kind = current.name
-                rc_text = str(current.rc) if current.rc is not None else "-"
+                kind = last_current.name
+                rc_text = (
+                    str(last_current.rc)
+                    if last_current.rc is not None
+                    else "-"
+                )
             print("round: gate %s %s rc %s" % (name, kind, rc_text))
-            try:
-                text = jobs.output(root, job_id)
-            except (jobs.JobError, OSError):
-                text = ""
-            if text:
-                lines = [
-                    line for line in text.splitlines() if line.strip()
-                ][-20:]
-                for line in lines:
-                    print("  | %s" % line)
+            _print_report(last_found, last_text)
             failures += 1
         if failures:
             print("round: stopped at gates (rc 1)")
