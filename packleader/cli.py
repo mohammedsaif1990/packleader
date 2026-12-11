@@ -136,7 +136,20 @@ def _build_parser() -> argparse.ArgumentParser:
     policy_verdict.add_argument("--review-major", type=int, required=True)
     policy_verdict.add_argument("--review-fix-rounds", type=int, required=True)
     policy_verdict.add_argument("--stop", action="append", default=[])
-    sub.add_parser("nag", help="Stop hook: point an idle session at the backlog")
+    from . import nag_scan as _nag_scan
+    nag_parser = sub.add_parser("nag", help="Stop hook: point an idle session at the backlog; `scan` and `schedule` for the OS-scheduled check")
+    nag_sub = nag_parser.add_subparsers(dest="nag_action")
+    scan_parser = nag_sub.add_parser("scan", help="list idle sessions with open backlog")
+    scan_parser.add_argument("--home", default=None, help="home directory (default: Path.home())")
+    scan_parser.add_argument("--idle-minutes", type=_nag_scan._non_negative_int, default=30, help="minimum idle minutes (default: 30)")
+    scan_parser.add_argument("--max-age-hours", type=_nag_scan._positive_int, default=24, help="maximum age hours (default: 24)")
+    scan_parser.add_argument("--notify", action="store_true", help="send one desktop notification for new idle sessions")
+    schedule_parser = nag_sub.add_parser("schedule", help="install, remove or show the OS-scheduled check")
+    schedule_sub = schedule_parser.add_subparsers(dest="schedule_action")
+    schedule_sub.required = True
+    schedule_sub.add_parser("install", help="install the OS-scheduled check")
+    schedule_sub.add_parser("remove", help="remove the OS-scheduled check")
+    schedule_sub.add_parser("show", help="show the OS-scheduled check")
     sub.add_parser("guard-sleep", help="PreToolUse hook: refuse long sleep polling")
     tokens_parser = sub.add_parser("tokens", help="token use per day and project from Claude Code transcripts")
     tokens_parser.add_argument("--days", type=int, default=7, help="days to cover (default: 7)")
@@ -668,7 +681,14 @@ def main(argv=None) -> int:
         return 0
     if args.command == "nag":
         from . import nag as _nag
-        return _nag.run(sys.stdin)
+        if args.nag_action is None:
+            return _nag.run(sys.stdin)
+        from . import nag_scan as _nag_scan
+        if args.nag_action == "scan":
+            _scan_home = Path(args.home) if args.home is not None else None
+            return _nag_scan.run_scan(_scan_home, args.idle_minutes, args.max_age_hours, args.notify)
+        if args.nag_action == "schedule":
+            return _nag_scan.schedule(args.schedule_action)
     if args.command == "guard-sleep":
         from . import guard_sleep as _guard_sleep
         return _guard_sleep.run(sys.stdin)
