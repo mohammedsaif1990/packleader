@@ -466,7 +466,7 @@ class BL49T2ClaudeRoUnchangedTest(unittest.TestCase):
     def test_bl49_t2_ro_unchanged(self):
         ro = shipped.SHIPPED["claude"].ro
         self.assertEqual(ro[ro.index("--tools") + 1], "Read,Glob,Grep,Write")
-        self.assertNotIn("--allowedTools", ro)
+        self.assertEqual(ro[ro.index("--allowedTools") + 1], "Read")
 
 
 if __name__ == "__main__":
