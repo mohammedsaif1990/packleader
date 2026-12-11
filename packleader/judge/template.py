@@ -10,7 +10,7 @@ Repository to check against: {repo_path} (branch {branch}, HEAD {sha}). {server_
 ## The source it must cover
 {source}
 
-## The document being scored
+{parent_block}## The document being scored
 {document}
 
 ## Enumerate before you judge

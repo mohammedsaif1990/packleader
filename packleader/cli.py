@@ -203,6 +203,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="allow a try past 3",
     )
+    judge_run.add_argument("--parent", default=None, help="parent plan file (UTF-8): its Goal and Constraints become fixed context")
     plan_parser = sub.add_parser("plan", help="manage audit plans")
     plan_sub = plan_parser.add_subparsers(dest="plan_command")
     plan_sub.required = True
@@ -213,6 +214,7 @@ def _build_parser() -> argparse.ArgumentParser:
     plan_split_check = plan_sub.add_parser("split-check", help="check that child plans cover a parent plan")
     plan_split_check.add_argument("parent", help="parent plan file")
     plan_split_check.add_argument("children", nargs="+", help="child plan files")
+    plan_split_check.add_argument("--root", default=".", help="project root holding .packleader/judge")
     worktree_parser = sub.add_parser("worktree", help="manage local member worktrees")
     worktree_sub = worktree_parser.add_subparsers(dest="worktree_command")
     worktree_sub.required = True
@@ -799,6 +801,7 @@ def main(argv=None) -> int:
                 ref=args.ref,
                 timeout=args.timeout,
                 extra_try=args.extra_try,
+                parent=args.parent,
             )
     if args.command == "policy":
         if args.policy_command == "show":
@@ -815,7 +818,7 @@ def main(argv=None) -> int:
             )
         if args.plan_command == "split-check":
             from . import plan as _plan
-            return _plan.split_check(args.parent, args.children)
+            return _plan.split_check(args.parent, args.children, root=args.root)
     if args.command == "worktree":
         if args.worktree_command == "add":
             from . import worktree as _worktree

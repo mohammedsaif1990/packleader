@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import sys
@@ -175,6 +177,10 @@ _SECTION_LINE_RE = re.compile(r"^-\s+(S[0-9]+):\s*(\S.*)$")
 _PARENT_LINE_RE = re.compile(r"^Parent:\s*(\S.*?)\s*$")
 _COVERS_LINE_RE = re.compile(r"^Covers:\s*(\S.*?)\s*$")
 _COVERS_ID_RE = re.compile(r"^S[0-9]+$")
+_GOAL_HEADING_RE = re.compile(r"^##\s+Goal\s*$", re.IGNORECASE)
+_CONSTRAINTS_HEADING_RE = re.compile(
+    r"^##\s+Constraints\s*$", re.IGNORECASE
+)
 
 
 def _block_lines(lines, heading_re):
@@ -191,6 +197,27 @@ def _block_lines(lines, heading_re):
             break
         collected.append(line)
     return collected
+
+
+def _block_text(lines):
+    cleaned = [line.rstrip() for line in lines]
+    while cleaned and not cleaned[0].strip():
+        del cleaned[0]
+    while cleaned and not cleaned[-1].strip():
+        del cleaned[-1]
+    return "\n".join(cleaned)
+
+
+def parent_context(text):
+    """Return (goal, constraints) from a parent plan, or None without a goal."""
+    lines = text.splitlines()
+    goal = _block_text(_block_lines(lines, _GOAL_HEADING_RE))
+    if not goal:
+        return None
+    constraints = _block_text(
+        _block_lines(lines, _CONSTRAINTS_HEADING_RE)
+    )
+    return (goal, constraints)
 
 
 def _parent_sections(lines):
@@ -246,13 +273,15 @@ def _resolves(child_path, value, parent):
         return False
 
 
-def split_check(parent, children) -> int:
+def split_check(parent, children, root=".") -> int:
     """Check that child plans cover every parent section; return exit code."""
     try:
-        parent_text = Path(parent).read_text(encoding="utf-8")
+        parent_bytes = Path(parent).read_bytes()
+        parent_text = parent_bytes.decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         _error("cannot read %s: %s" % (parent, type(exc).__name__))
         return 2
+    parent_sha = hashlib.sha256(parent_bytes).hexdigest()
     child_texts = []
     for child_path in children:
         try:
@@ -377,11 +406,53 @@ def split_check(parent, children) -> int:
     )
     total = len(distinct_sections)
     percent = (100 * covered // total) if total else 0
+    stale = []
+    for index, child_path in enumerate(children):
+        history_path = (
+            Path(root) / ".packleader" / "judge"
+            / Path(child_path).stem / "history.json"
+        )
+        try:
+            history_text = history_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError):
+            problems.append(
+                "%s: bad judge history" % child_names[index]
+            )
+            continue
+        try:
+            history = json.loads(history_text)
+        except ValueError:
+            problems.append(
+                "%s: bad judge history" % child_names[index]
+            )
+            continue
+        if not isinstance(history, list):
+            problems.append(
+                "%s: bad judge history" % child_names[index]
+            )
+            continue
+        recorded = None
+        for entry in history:
+            if not isinstance(entry, dict):
+                continue
+            value = entry.get("parent_sha256")
+            if not isinstance(value, str):
+                continue
+            recorded = value
+        if recorded is None:
+            continue
+        if recorded != parent_sha:
+            stale.append(child_names[index])
     for problem in problems:
         print("- %s" % problem)
+    for name in stale:
+        print("STALE: %s" % name)
     print("COVERAGE: %d/%d sections (%d%%)" % (covered, total, percent))
-    if problems:
-        print("SPLIT: fail %d problems" % len(problems))
+    failed = len(problems) + len(stale)
+    if failed:
+        print("SPLIT: fail %d problems" % failed)
         return 1
     print("SPLIT: ok")
     return 0

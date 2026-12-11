@@ -11,7 +11,7 @@ class PromptError(ValueError):
     """Raised when the template holds an unknown placeholder."""
 
 
-def build(document, source, repo_path, branch, sha, rules="", server_note=""):
+def build(document, source, repo_path, branch, sha, rules="", server_note="", parent_block=""):
     """Fill the pinned template once; braces inside values stay as written."""
     if rules == "":
         rules_text = "none beyond the repo's own instructions"
@@ -25,6 +25,7 @@ def build(document, source, repo_path, branch, sha, rules="", server_note=""):
         "rules": rules_text,
         "source": source.strip(),
         "document": document.strip(),
+        "parent_block": parent_block,
     }
     unknown = []
 
@@ -42,3 +43,18 @@ def build(document, source, repo_path, branch, sha, rules="", server_note=""):
             "unknown placeholder(s): %s" % ", ".join(unknown)
         )
     return result.rstrip() + "\n"
+
+
+def parent_block(goal, constraints):
+    """Render the fixed parent context block (ends with a blank line)."""
+    if not constraints:
+        constraints = "none stated"
+    return (
+        "## Fixed context: parent plan (not re-judged)\n"
+        "Parent goal (fixed; do not score it or propose changes to it):\n"
+        + goal
+        + "\nParent constraints (fixed):\n"
+        + constraints
+        + "\nJudge the document only against this context:"
+        " a document that contradicts it is a defect.\n\n"
+    )

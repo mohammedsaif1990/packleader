@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .. import config
 from .. import jobs
+from .. import plan
 from ..agents import template
 from ..product import Product
 from . import gate as _gate
@@ -103,8 +104,27 @@ def judge(
     ref="HEAD",
     timeout=None,
     extra_try=False,
+    parent=None,
 ):
     """Run one judged try; return the process exit code."""
+    if parent is not None:
+        try:
+            raw = Path(parent).read_bytes()
+            parent_text = raw.decode("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            _error("cannot read %s: %s" % (parent, type(exc).__name__))
+            return 2
+        found = plan.parent_context(parent_text)
+        if found is None:
+            _error("%s: no ## Goal section" % parent)
+            return 2
+        goal, constraints = found
+        parent_sha = hashlib.sha256(raw).hexdigest()
+        parent_block = _prompt.parent_block(goal, constraints)
+        extra = {"parent_sha256": parent_sha}
+    else:
+        parent_block = ""
+        extra = {}
     loaded = config.load(root)
     for warning in loaded.warnings:
         _warn(warning)
@@ -245,6 +265,7 @@ def judge(
             branch=ref,
             sha=sha,
             rules="; ".join(parts),
+            parent_block=parent_block,
         )
     except _prompt.PromptError as exc:
         _error(exc)
@@ -313,6 +334,7 @@ def judge(
                 "computed": None,
                 "result": "unscorable",
                 "doc_sha1": doc_sha1,
+                **extra,
             }
         )
         try:
@@ -346,6 +368,7 @@ def judge(
                 "computed": None,
                 "result": "job %s" % result.state,
                 "doc_sha1": doc_sha1,
+                **extra,
             }
         )
         try:
@@ -376,6 +399,7 @@ def judge(
                 "computed": None,
                 "result": "unscorable",
                 "doc_sha1": doc_sha1,
+                **extra,
             }
         )
         try:
@@ -414,6 +438,7 @@ def judge(
             "computed": computed,
             "result": word,
             "doc_sha1": doc_sha1,
+            **extra,
         }
     )
     try:
