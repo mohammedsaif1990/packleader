@@ -10,6 +10,7 @@ from pathlib import Path
 PACK_DIR = ".packleader"
 PACK_FILE = "product.toml"
 SCHEMA = 1
+JUDGE_MAX_ITEMS_DEFAULT = 5
 
 _PRODUCT_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
@@ -535,7 +536,7 @@ def validate(data) -> tuple[list[str], list[str]]:
             )
         else:
             for _judge_key in _judge_table:
-                if _judge_key not in ("rules", "gate_modules"):
+                if _judge_key not in ("rules", "gate_modules", "max_items"):
                     warnings.append(
                         "unknown key 'judge.%s' ignored" % _judge_key
                     )
@@ -563,6 +564,16 @@ def validate(data) -> tuple[list[str], list[str]]:
                     for _judge_item in _judge_modules:
                         if not _judge_item:
                             errors.append("judge.gate_modules: empty path")
+            if "max_items" in _judge_table:
+                _judge_max = _judge_table["max_items"]
+                if (
+                    isinstance(_judge_max, bool)
+                    or not isinstance(_judge_max, int)
+                    or _judge_max < 1
+                ):
+                    errors.append(
+                        "judge.max_items: expected integer 1 or more"
+                    )
     if "verify" in data:
         _verify_table = data["verify"]
         if not isinstance(_verify_table, dict):
@@ -651,3 +662,17 @@ def validate(data) -> tuple[list[str], list[str]]:
     errors.sort()
     warnings.sort()
     return (errors, warnings)
+
+
+def judge_max_items(data) -> int:
+    """Return the configured judge Do-section item limit (default 5)."""
+    judge = data.get("judge") if isinstance(data, dict) else None
+    if isinstance(judge, dict):
+        value = judge.get("max_items")
+        if (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and value >= 1
+        ):
+            return value
+    return JUDGE_MAX_ITEMS_DEFAULT

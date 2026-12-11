@@ -208,7 +208,10 @@ def judge(
         module_paths = _judge.get("gate_modules")
     else:
         module_paths = []
-    problems = _gate.check(_gate.document(doc_text), [str(wt_dir)])
+    problems = _gate.check(
+        _gate.document(doc_text), [str(wt_dir)],
+        max_items=config.judge_max_items(loaded.data),
+    )
     problems.extend(
         _gate.run_modules(
             _gate.document(doc_text), [str(wt_dir)], module_paths, root

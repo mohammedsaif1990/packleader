@@ -766,7 +766,8 @@ def main(argv=None) -> int:
                 return 2
             _gate_roots = args.root if args.root else ["."]
             _gate_problems = _judge_gate.check(
-                _judge_gate.document(_gate_text), _gate_roots
+                _judge_gate.document(_gate_text), _gate_roots,
+                max_items=config.judge_max_items(config.load(_gate_roots[0]).data),
             )
             for _gate_problem in _gate_problems:
                 print("- %s" % _gate_problem)

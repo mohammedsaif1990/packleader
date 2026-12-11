@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import cites as _cites
+from .. import config as _config
 
 DOCUMENT_MARKER = "## The document being scored"
 
@@ -17,6 +18,7 @@ ALSO_HEAD = re.compile(r"^##\s+Also\b")
 SECTION_HEAD = re.compile(r"^##\s+")
 SUB_HEAD = re.compile(r"^###\s+")
 STEP_RE = re.compile(r"^(\d+)\. ")
+DEFAULT_MAX_ITEMS = _config.JUDGE_MAX_ITEMS_DEFAULT
 
 INVENTORY_NAMES = (
     "Functions changed",
@@ -119,7 +121,7 @@ def _bullets(lines):
     return out
 
 
-def check(doc, roots):
+def check(doc, roots, max_items=DEFAULT_MAX_ITEMS):
     """Return one plain-text problem per failed gate check, in order."""
     problems = []
     lines = doc.splitlines()
@@ -189,6 +191,12 @@ def check(doc, roots):
                     'Do %s has no test: name it "(Do %s)" in a test bullet, '
                     'or add "No test: Do %s because ..."' % (num, num, num)
                 )
+        if len(steps) > max_items:
+            problems.append(
+                "## Do has %d items, over the limit of %d "
+                "(pl plan split-check checks the children): split this plan"
+                % (len(steps), max_items)
+            )
     if any(ALSO_HEAD.match(line) for line in lines):
         problems.append('"## Also" section: rewrite the item in place')
     if OPEN_QUESTION_RE.search(doc):
