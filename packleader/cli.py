@@ -121,6 +121,11 @@ def _build_parser() -> argparse.ArgumentParser:
     status_parser.add_argument(
         "--backlog", default=None, help="backlog file"
     )
+    policy_parser = sub.add_parser("policy", help="show the auto-merge policy")
+    policy_sub = policy_parser.add_subparsers(dest="policy_command")
+    policy_sub.required = True
+    policy_show = policy_sub.add_parser("show", help="show the effective policy")
+    policy_show.add_argument("--root", default=".", help="project root holding .packleader/product.toml")
     sub.add_parser("nag", help="Stop hook: point an idle session at the backlog")
     sub.add_parser("guard-sleep", help="PreToolUse hook: refuse long sleep polling")
     tokens_parser = sub.add_parser("tokens", help="token use per day and project from Claude Code transcripts")
@@ -785,6 +790,10 @@ def main(argv=None) -> int:
                 timeout=args.timeout,
                 extra_try=args.extra_try,
             )
+    if args.command == "policy":
+        if args.policy_command == "show":
+            from . import policy as _policy
+            return _policy.show(args.root)
     if args.command == "plan":
         if args.plan_command == "new":
             from . import plan as _plan

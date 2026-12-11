@@ -21,7 +21,7 @@ _REVIEWER_VALUES = ("radarhound", "none")
 
 _ROLE_NAMES = ("judge", "inventory", "implementer")
 
-_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge", "verify")
+_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge", "verify", "policy")
 _ROLE_FIELDS = ("agent", "model", "effort", "fallback")
 _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths")
 _MEMBER_FIELDS = (
@@ -587,6 +587,66 @@ def validate(data) -> tuple[list[str], list[str]]:
                 ):
                     errors.append(
                         "verify.flag_keywords: expected list of strings"
+                    )
+    if "policy" in data:
+        _policy_table = data["policy"]
+        if not isinstance(_policy_table, dict):
+            errors.append(
+                "policy: expected table, got %s" % _type_name(_policy_table)
+            )
+        else:
+            for _policy_key in _policy_table:
+                if _policy_key not in (
+                    "auto_merge_when_clean",
+                    "min_judge_score",
+                    "max_review_fix_rounds",
+                    "merged_card_state",
+                    "extra_stop_for",
+                ):
+                    warnings.append(
+                        "unknown key 'policy.%s' ignored" % _policy_key
+                    )
+            if "auto_merge_when_clean" in _policy_table:
+                if not isinstance(
+                    _policy_table["auto_merge_when_clean"], bool
+                ):
+                    errors.append(
+                        "policy.auto_merge_when_clean: expected true or false"
+                    )
+            if "min_judge_score" in _policy_table:
+                _policy_score = _policy_table["min_judge_score"]
+                if (
+                    isinstance(_policy_score, bool)
+                    or not isinstance(_policy_score, int)
+                    or not 1 <= _policy_score <= 10
+                ):
+                    errors.append(
+                        "policy.min_judge_score: expected integer 1 to 10"
+                    )
+            if "max_review_fix_rounds" in _policy_table:
+                _policy_rounds = _policy_table["max_review_fix_rounds"]
+                if (
+                    isinstance(_policy_rounds, bool)
+                    or not isinstance(_policy_rounds, int)
+                    or not 0 <= _policy_rounds <= 10
+                ):
+                    errors.append(
+                        "policy.max_review_fix_rounds: expected integer 0 to 10"
+                    )
+            if "merged_card_state" in _policy_table:
+                _policy_state = _policy_table["merged_card_state"]
+                if not isinstance(_policy_state, str) or not _policy_state.strip():
+                    errors.append(
+                        "policy.merged_card_state: expected non-empty string"
+                    )
+            if "extra_stop_for" in _policy_table:
+                _policy_extra = _policy_table["extra_stop_for"]
+                if not isinstance(_policy_extra, list) or any(
+                    not isinstance(_policy_item, str) or not _policy_item.strip()
+                    for _policy_item in _policy_extra
+                ):
+                    errors.append(
+                        "policy.extra_stop_for: expected list of strings"
                     )
     errors.sort()
     warnings.sort()
