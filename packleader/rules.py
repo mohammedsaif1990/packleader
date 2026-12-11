@@ -8,9 +8,9 @@ import re
 import tempfile
 from pathlib import Path
 
-RULES_VERSION = 5
+RULES_VERSION = 6
 
-BEGIN = "<!-- packleader:rules begin v5 -->"
+BEGIN = "<!-- packleader:rules begin v6 -->"
 END = "<!-- packleader:rules end -->"
 
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
@@ -51,6 +51,9 @@ def render(pl_notes=DEFAULT_PL_NOTES, rh_notes=DEFAULT_RH_NOTES) -> str:
         "- When nothing is running, take the next open task from the backlog instead of waiting.",
         "- Finish an implemented round with one background `pl round <batch_dir> -m \"<message>\"` (gate, verify and",
         "  commit in one call); run `pl gate`, `pl verify` or `pl commit` alone only to redo a single step.",
+        "- Before you open or merge an MR, run `pl policy show` and follow its `action:` line: with auto-merge on, a clean",
+        "  round is merged without asking the owner and you report afterwards; every `stop_for` item still needs the",
+        "  owner. With auto-merge off, ask the owner first.",
         "- Keep tokens low: every call re-reads the whole session, so cost grows with calls times context size.",
         "  Never poll with sleep or check loops: start long work in the background and wait for its completion notice.",
         "  Batch small reads into one command, or hand a wide search to a subagent that returns only its conclusion.",

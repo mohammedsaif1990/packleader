@@ -182,7 +182,7 @@ class RulesV2Test(unittest.TestCase):
                 self.assertIn("Never upgrade", block)
                 self.assertTrue(
                     block.startswith(
-                        "<!-- packleader:rules begin v5 -->"
+                        "<!-- packleader:rules begin v6 -->"
                     )
                 )
                 path = (
