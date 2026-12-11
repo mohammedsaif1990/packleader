@@ -615,6 +615,111 @@ def stop(root, job_id: str) -> bool:
     )
 
 
+_WIN_PROC_CMD = "Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeSeconds() } }"
+
+
+def _descendants(table, root_pid, since) -> list[int]:
+    children: dict = {}
+    starts: dict = {}
+    for pid, ppid, start in table:
+        children.setdefault(ppid, []).append(pid)
+        try:
+            value = float(start)
+        except (TypeError, ValueError):
+            continue
+        if pid not in starts:
+            starts[pid] = value
+    cutoff = float(since) - 2.0
+    ordered: list = []
+    seen = {root_pid}
+    stack = [root_pid]
+    while stack:
+        current = stack.pop()
+        for pid in children.get(current, ()):
+            if pid in seen:
+                continue
+            seen.add(pid)
+            if starts.get(pid) is None or starts[pid] < cutoff:
+                continue
+            stack.append(pid)
+            ordered.append(pid)
+    return sorted(ordered)
+
+
+def _win_proc_table() -> list:
+    proc = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WIN_PROC_CMD],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if proc.returncode != 0:
+        return []
+    rows = []
+    for line in proc.stdout.splitlines():
+        parts = line.split()
+        if len(parts) != 3:
+            continue
+        try:
+            rows.append((int(parts[0]), int(parts[1]), float(parts[2])))
+        except ValueError:
+            continue
+    return rows
+
+
+def kill_leftovers(root, job_id) -> bool:
+    try:
+        jobs_dir = _jobs_dir(root)
+        data = _read_json(jobs_dir, job_id)
+        if data.get("host") is not None:
+            return False
+        present, pid, ctime = _read_pid_file(jobs_dir / (job_id + ".pid"))
+        if not present or pid is None:
+            return False
+        if os.name != "nt":
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except (ChildProcessError, OSError):
+                pass
+        if not (jobs_dir / (job_id + ".done")).exists():
+            return False
+        if os.name != "nt":
+            try:
+                os.killpg(pid, 0)
+            except (ProcessLookupError, PermissionError):
+                return False
+            os.killpg(pid, signal.SIGTERM)
+            deadline = time.time() + 2.0
+            while True:
+                try:
+                    os.killpg(pid, 0)
+                except ProcessLookupError:
+                    break
+                except OSError:
+                    pass
+                if time.time() >= deadline:
+                    try:
+                        os.killpg(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    break
+                time.sleep(0.1)
+            return True
+        table = _win_proc_table()
+        kids = _descendants(table, pid, ctime or 0.0)
+        for child in kids:
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/PID", str(child)],
+                    capture_output=True,
+                )
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        return bool(kids)
+    except (OSError, ValueError, subprocess.SubprocessError, JobError):
+        return False
+
+
 def _read_out(jobs_dir: Path, job_id: str):
     path = jobs_dir / (job_id + ".out")
     try:

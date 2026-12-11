@@ -453,6 +453,12 @@ def run_canary(
             except (jobs.JobError, OSError):
                 continue
             if not running:
+                if jobs.kill_leftovers(work, job_path.stem):
+                    print(
+                        "canary: cleanup killed leftover processes of job %s"
+                        % job_path.stem,
+                        file=sys.stderr,
+                    )
                 continue
             try:
                 jobs.stop(work, job_path.stem)

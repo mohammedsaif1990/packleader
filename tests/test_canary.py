@@ -776,5 +776,68 @@ class BL28Test(unittest.TestCase):
                 self.assertEqual(call[1]["workdir"], expected)
 
 
+class Bl35CleanupLeftoversTest(unittest.TestCase):
+    def test_bl35_t5_canary_cleanup_kills_leftovers(self):
+        with temp_dir(prefix="pl-test-bl35-t5-") as tmp:
+            script = _write_fake(tmp)
+            job_tpl = _make_tpl(script, "good")
+            victim_tpl = _make_tpl(script, "good")
+            with temp_dir(
+                prefix="pl-test-bl35-t5-cache-"
+            ) as cache:
+                with mock.patch.dict(
+                    os.environ, {"PACKLEADER_CANARY_DIR": cache}
+                ):
+                    started = []
+
+                    def _boom(root, tpl_arg, form, **kwargs):
+                        job_id = template.run_agent(
+                            root,
+                            job_tpl,
+                            "rw",
+                            workdir=root,
+                            prompt="x",
+                        )
+                        deadline = time.time() + 20.0
+                        while (
+                            jobs.state(root, job_id).name != "DONE"
+                        ):
+                            if time.time() >= deadline:
+                                raise AssertionError(
+                                    "job %s not DONE after 20 s"
+                                    % job_id
+                                )
+                            time.sleep(0.1)
+                        started.append(job_id)
+                        raise jobs.JobError("boom")
+
+                    buf = io.StringIO()
+                    with mock.patch.object(
+                        template, "run_and_wait", side_effect=_boom
+                    ):
+                        with mock.patch.object(
+                            canary.jobs,
+                            "kill_leftovers",
+                            return_value=True,
+                        ) as kl:
+                            with contextlib.redirect_stderr(buf):
+                                with self.assertRaises(jobs.JobError):
+                                    canary.run_canary(
+                                        victim_tpl,
+                                        timeout_s=60,
+                                        poll_s=0.1,
+                                    )
+                    self.assertTrue(started)
+                    self.assertTrue(kl.call_args_list)
+                    self.assertEqual(
+                        kl.call_args_list[0][0][1], started[0]
+                    )
+                    self.assertIn(
+                        "canary: cleanup killed leftover processes of job %s"
+                        % started[0],
+                        buf.getvalue(),
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
