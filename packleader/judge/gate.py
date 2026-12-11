@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.util
 import re
+import sys
+from pathlib import Path
 
 from . import cites as _cites
 
@@ -196,4 +199,61 @@ def check(doc, roots):
     cite_problems, _ = _cites.scan(doc, roots)
     for item in cite_problems:
         problems.append("cite: " + item)
+    return problems
+
+
+def run_modules(doc, roots, paths, base):
+    """Run project gate modules; return one plain-text problem per failure."""
+    problems = []
+    for index, path in enumerate(paths):
+        label = "rule " + Path(path).name
+        candidate = Path(path)
+        if candidate.is_absolute():
+            full = candidate
+        else:
+            full = Path(base) / path
+        try:
+            saved = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True
+            try:
+                spec = importlib.util.spec_from_file_location(
+                    "pl_gate_module_%d" % index, str(full)
+                )
+                if spec is None or spec.loader is None:
+                    raise ImportError("no loader for this file")
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+            finally:
+                sys.dont_write_bytecode = saved
+        except (Exception, SystemExit) as exc:
+            text = " ".join(str(exc).split())
+            problems.append(
+                "%s: cannot load (%s: %s)"
+                % (label, type(exc).__name__, text)
+            )
+            continue
+        check = getattr(module, "check", None)
+        if not callable(check):
+            problems.append(
+                "%s: no check(doc, roots) function" % label
+            )
+            continue
+        try:
+            result = check(doc, list(roots))
+        except (Exception, SystemExit) as exc:
+            text = " ".join(str(exc).split())
+            problems.append(
+                "%s: check raised %s: %s"
+                % (label, type(exc).__name__, text)
+            )
+            continue
+        if not isinstance(result, (list, tuple)) or any(
+            not isinstance(item, str) for item in result
+        ):
+            problems.append(
+                "%s: check must return a list of strings" % label
+            )
+            continue
+        for item in result:
+            problems.append("%s: %s" % (label, item))
     return problems

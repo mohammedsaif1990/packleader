@@ -535,7 +535,7 @@ def validate(data) -> tuple[list[str], list[str]]:
             )
         else:
             for _judge_key in _judge_table:
-                if _judge_key != "rules":
+                if _judge_key not in ("rules", "gate_modules"):
                     warnings.append(
                         "unknown key 'judge.%s' ignored" % _judge_key
                     )
@@ -550,6 +550,19 @@ def validate(data) -> tuple[list[str], list[str]]:
                     for _judge_item in _judge_rules:
                         if not _judge_item:
                             errors.append("judge.rules: empty path")
+            if "gate_modules" in _judge_table:
+                _judge_modules = _judge_table["gate_modules"]
+                if not isinstance(_judge_modules, list) or any(
+                    not isinstance(_judge_item, str)
+                    for _judge_item in _judge_modules
+                ):
+                    errors.append(
+                        "judge.gate_modules: expected list of strings"
+                    )
+                else:
+                    for _judge_item in _judge_modules:
+                        if not _judge_item:
+                            errors.append("judge.gate_modules: empty path")
     if "verify" in data:
         _verify_table = data["verify"]
         if not isinstance(_verify_table, dict):

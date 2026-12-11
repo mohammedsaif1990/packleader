@@ -4,6 +4,7 @@ import contextlib
 import io
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -347,6 +348,113 @@ class GateCliTest(unittest.TestCase):
             )
             self.assertEqual(code, 1)
             self.assertIn("!! ", out)
+
+
+class GateModulesTest(unittest.TestCase):
+    def test_bl53_t2_module_runs_and_prefixes(self):
+        with temp_dir(prefix="pl-test-gate-modules-") as tmp:
+            (Path(tmp) / "my_rule.py").write_text(
+                "def check(doc, roots):\n"
+                '    return ["len=%d first=%s roots=%s"'
+                ' % (len(doc), doc.splitlines()[0], roots)]\n',
+                encoding="utf-8",
+            )
+            (Path(tmp) / "ok_rule.py").write_text(
+                "def check(doc, roots):\n"
+                "    return []\n",
+                encoding="utf-8",
+            )
+            found = gate.run_modules(
+                "a b\nc\n", ["R"], ["my_rule.py", "ok_rule.py"], tmp
+            )
+            self.assertEqual(
+                found, ["rule my_rule.py: len=6 first=a b roots=['R']"]
+            )
+            abs_found = gate.run_modules(
+                "a b\nc\n", ["R"], [str(Path(tmp) / "my_rule.py")], tmp
+            )
+            self.assertEqual(
+                abs_found, ["rule my_rule.py: len=6 first=a b roots=['R']"]
+            )
+            self.assertEqual(gate.run_modules("x", [], [], tmp), [])
+
+    def test_bl53_t3_broken_modules_are_problems(self):
+        with temp_dir(prefix="pl-test-gate-modules-") as tmp:
+            (Path(tmp) / "syntax.py").write_text(
+                "def check(\n", encoding="utf-8"
+            )
+            (Path(tmp) / "boom_load.py").write_text(
+                'raise ValueError("bad  load")\n', encoding="utf-8"
+            )
+            (Path(tmp) / "nocheck.py").write_text(
+                "x = 1\n", encoding="utf-8"
+            )
+            (Path(tmp) / "boom_run.py").write_text(
+                "def check(doc, roots):\n"
+                '    raise KeyError("k")\n',
+                encoding="utf-8",
+            )
+            (Path(tmp) / "wrong_type.py").write_text(
+                'def check(doc, roots):\n'
+                '    return "oops"\n',
+                encoding="utf-8",
+            )
+            found = gate.run_modules(
+                "d",
+                [],
+                [
+                    "syntax.py",
+                    "boom_load.py",
+                    "nocheck.py",
+                    "boom_run.py",
+                    "wrong_type.py",
+                    "missing.py",
+                ],
+                tmp,
+            )
+            self.assertEqual(len(found), 6)
+            self.assertTrue(
+                found[0].startswith("rule syntax.py: cannot load (SyntaxError: ")
+            )
+            self.assertEqual(
+                found[1],
+                "rule boom_load.py: cannot load (ValueError: bad load)",
+            )
+            self.assertEqual(
+                found[2], "rule nocheck.py: no check(doc, roots) function"
+            )
+            self.assertEqual(
+                found[3], "rule boom_run.py: check raised KeyError: 'k'"
+            )
+            self.assertEqual(
+                found[4],
+                "rule wrong_type.py: check must return a list of strings",
+            )
+            self.assertTrue(
+                found[5].startswith(
+                    "rule missing.py: cannot load (FileNotFoundError: "
+                )
+            )
+
+    def test_bl53_t4_no_bytecode_in_the_pack(self):
+        with temp_dir(prefix="pl-test-gate-modules-") as tmp:
+            (Path(tmp) / "my_rule.py").write_text(
+                "def check(doc, roots):\n"
+                "    return []\n",
+                encoding="utf-8",
+            )
+            saved = sys.dont_write_bytecode
+            try:
+                sys.dont_write_bytecode = False
+                gate.run_modules("d", [], ["my_rule.py"], tmp)
+                self.assertFalse((Path(tmp) / "__pycache__").exists())
+                self.assertFalse(sys.dont_write_bytecode)
+                sys.dont_write_bytecode = True
+                gate.run_modules("d", [], ["my_rule.py"], tmp)
+                self.assertFalse((Path(tmp) / "__pycache__").exists())
+                self.assertTrue(sys.dont_write_bytecode)
+            finally:
+                sys.dont_write_bytecode = saved
 
 
 if __name__ == "__main__":

@@ -183,7 +183,17 @@ def judge(
         if added is None:
             _error(add_err)
             return 2
+    _judge = loaded.data.get("judge")
+    if isinstance(_judge, dict) and isinstance(_judge.get("gate_modules"), list):
+        module_paths = _judge.get("gate_modules")
+    else:
+        module_paths = []
     problems = _gate.check(_gate.document(doc_text), [str(wt_dir)])
+    problems.extend(
+        _gate.run_modules(
+            _gate.document(doc_text), [str(wt_dir)], module_paths, root
+        )
+    )
     if problems:
         for problem in problems:
             print("- %s" % problem)

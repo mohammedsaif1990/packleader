@@ -475,6 +475,39 @@ class RunConfigTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(warnings, [])
 
+    def test_bl53_t1_config_gate_modules(self):
+        from packleader import config
+
+        def minimal():
+            return {
+                "version": "0.0.1",
+                "schema": 1,
+                "product": "acme",
+                "members": {"api": {"role": "api", "base": "main"}},
+            }
+
+        data = minimal()
+        data["judge"] = {"gate_modules": ["r.py"]}
+        errors, warnings = config.validate(data)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        data = minimal()
+        data["judge"] = {"gate_modules": "r.py"}
+        errors, _ = config.validate(data)
+        self.assertIn(
+            "judge.gate_modules: expected list of strings", errors
+        )
+        data = minimal()
+        data["judge"] = {"gate_modules": [""]}
+        errors, _ = config.validate(data)
+        self.assertIn("judge.gate_modules: empty path", errors)
+        data = minimal()
+        data["judge"] = {"gate_modules": [3]}
+        errors, _ = config.validate(data)
+        self.assertIn(
+            "judge.gate_modules: expected list of strings", errors
+        )
+
 
 @needs_git
 class RunOutputErrorTest(unittest.TestCase):
@@ -530,6 +563,47 @@ class RunConstantsTest(unittest.TestCase):
             "Follow the judge prompt in .pl-judge-prompt.md exactly "
             "(read it first). You are read-only. End with only the JSON line.",
         )
+
+
+@needs_git
+class RunGateModulesTest(unittest.TestCase):
+    def test_bl53_t5_judge_run_reports_module_problem(self):
+        with temp_dir(prefix="pl-test-judge-run-") as tmp:
+            paths = _write_repo(tmp)
+            (Path(tmp) / "rule_x.py").write_text(
+                "def check(doc, roots):\n"
+                '    return ["needs a rollback note"]\n',
+                encoding="utf-8",
+            )
+            product_path = Path(tmp) / ".packleader" / "product.toml"
+            text = product_path.read_text(encoding="utf-8")
+            text = text.replace(
+                'rules = ["rules.md"]',
+                'rules = ["rules.md"]\ngate_modules = ["rule_x.py"]',
+            )
+            product_path.write_text(text, encoding="utf-8")
+            with mock.patch(
+                "packleader.agents.template.run_and_wait",
+                return_value=RunResult("j1", "DONE", 0, 1.0, False),
+            ) as mock_run, mock.patch(
+                "packleader.jobs.output", return_value=PASS_RAW
+            ):
+                code, out, _ = _run_cli(
+                    ["judge", "run", paths["doc"],
+                     "--source", paths["source"], "--root", tmp]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "- rule rule_x.py: needs a rollback note", out
+            )
+            self.assertIn("GATE: fail 1 problems", out)
+            mock_run.assert_not_called()
+            self.assertFalse(
+                (
+                    Path(tmp) / ".packleader" / "judge" / "doc"
+                    / "history.json"
+                ).exists()
+            )
 
 
 if __name__ == "__main__":
