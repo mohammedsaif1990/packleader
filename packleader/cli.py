@@ -254,6 +254,7 @@ def _build_parser() -> argparse.ArgumentParser:
     gate_run_parser = sub.add_parser("_gate-run", help=argparse.SUPPRESS)
     gate_run_parser.add_argument("worktree", help="worktree directory")
     gate_run_parser.add_argument("gate_command", metavar="command", help="shell command to run")
+    gate_run_parser.add_argument("--cwd", default=None, help="directory to run the command in (default: the worktree)")
     role_parser = sub.add_parser("_role-run", help=argparse.SUPPRESS)
     role_parser.add_argument("batch_dir", help="batch directory holding state.json")
     role_parser.add_argument("member", help="member id")
@@ -863,7 +864,7 @@ def main(argv=None) -> int:
         )
     if args.command == "_gate-run":
         from . import gate as _gate
-        return _gate.gate_run(args.worktree, args.gate_command)
+        return _gate.gate_run(args.worktree, args.gate_command, cwd=args.cwd)
     if args.command == "agent":
         data: dict = {}
         pack_path = os.path.join(args.root, ".packleader", "product.toml")

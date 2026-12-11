@@ -531,5 +531,140 @@ class B5b1T9HiddenTest(unittest.TestCase):
         self.assertEqual(args.command, "_gate-run")
 
 
+class Bl57T1PlaceholdersTest(unittest.TestCase):
+    def test_bl57_t1_placeholders_expand(self):
+        with temp_dir(prefix="pl-test-bl57-t1-") as tmp:
+            root = os.path.join(tmp, "root")
+            os.mkdir(root)
+            member_extra = (
+                'gates = {test = "run {branch} {base_sha} {worktree} {branch}", '
+                'plain = "echo ${HOME}"}\n'
+                'test_cmd = "python -m unittest {tests}"\n'
+                'test_globs = ["tests/**"]'
+            )
+            _write_pack(root, member_extra=member_extra)
+            batch = _new_batch(root)
+            _add_round(batch)
+            with mock.patch.object(
+                gate.jobs, "start", side_effect=["j1", "j2"]
+            ) as started:
+                code, _, _ = _run_cli(
+                    ["gate", batch, "test", "plain", "--root", root]
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(started.call_count, 2)
+            batch_abs = os.path.abspath(batch)
+            self.assertEqual(
+                started.call_args_list[0][0][1][-3:],
+                ["_gate-run", batch_abs, "run b h %s b" % batch_abs],
+            )
+            self.assertEqual(
+                started.call_args_list[1][0][1][-3:],
+                ["_gate-run", batch_abs, "echo ${HOME}"],
+            )
+
+
+class Bl57T2MissingValueTest(unittest.TestCase):
+    def test_bl57_t2_missing_value_is_an_error(self):
+        with temp_dir(prefix="pl-test-bl57-t2-") as tmp:
+            root = os.path.join(tmp, "root")
+            os.mkdir(root)
+            member_extra = 'gates = {test = "run {base_sha}", plain = "x"}'
+            _write_pack(root, member_extra=member_extra)
+            batch = _new_batch(root)
+            _add_round(batch)
+            data = state.load(batch)
+            for rnd in data["members"]["app"]["rounds"]:
+                if rnd["n"] == 1:
+                    rnd["base_sha"] = ""
+            state.save(batch, data)
+            with mock.patch.object(gate.jobs, "start") as started:
+                code, _, err = _run_cli(
+                    ["gate", batch, "plain", "test", "--root", root]
+                )
+            self.assertEqual(code, 2)
+            self.assertIn(
+                "gate test: command uses {base_sha} "
+                "but round 1 of app has no base_sha",
+                err,
+            )
+            self.assertEqual(started.call_count, 0)
+
+
+class Bl57T3RootCwdTest(unittest.TestCase):
+    def test_bl57_t3_root_cwd_argv(self):
+        with temp_dir(prefix="pl-test-bl57-t3-") as tmp:
+            root = os.path.join(tmp, "root")
+            os.mkdir(root)
+            member_extra = (
+                'gates = {a = "x", b = "y"}\n'
+                'gate_cwd = {b = "root"}'
+            )
+            _write_pack(root, member_extra=member_extra)
+            batch = _new_batch(root)
+            _add_round(batch)
+            with mock.patch.object(
+                gate.jobs, "start", side_effect=["j1", "j2"]
+            ) as started:
+                code, _, _ = _run_cli(
+                    ["gate", batch, "a", "b", "--root", root]
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(started.call_count, 2)
+            first_argv = started.call_args_list[0][0][1]
+            self.assertEqual(
+                first_argv[-3:], ["_gate-run", os.path.abspath(batch), "x"]
+            )
+            self.assertNotIn("--cwd", first_argv)
+            self.assertEqual(
+                started.call_args_list[1][0][1][-5:],
+                [
+                    "_gate-run", "--cwd",
+                    os.path.abspath(root), os.path.abspath(batch), "y",
+                ],
+            )
+
+
+class Bl57T4GateRunCwdTest(unittest.TestCase):
+    def _write_command(self, exit_code):
+        argv = [
+            sys.executable, "-c",
+            "import sys; open('wrote.txt', 'w').write('x'); "
+            "sys.exit(%d)" % exit_code,
+        ]
+        if os.name == "nt":
+            return subprocess.list2cmdline(argv)
+        return shlex.join(argv)
+
+    def test_bl57_t4_gate_run_cwd(self):
+        with temp_dir(prefix="pl-test-bl57-t4-") as tmp:
+            work = os.path.join(tmp, "work")
+            os.mkdir(work)
+            other = os.path.join(tmp, "other")
+            os.mkdir(other)
+            lockdir = os.path.join(tmp, "locks")
+            os.mkdir(lockdir)
+            with mock.patch.dict(
+                os.environ, {"PACKLEADER_LOCK_DIR": lockdir}
+            ):
+                rc = gate.gate_run(work, self._write_command(4), cwd=other)
+            self.assertEqual(rc, 4)
+            self.assertTrue(
+                os.path.isfile(os.path.join(other, "wrote.txt"))
+            )
+            self.assertFalse(
+                os.path.isfile(os.path.join(work, "wrote.txt"))
+            )
+            self.assertEqual(os.listdir(lockdir), [])
+            with mock.patch.dict(
+                os.environ, {"PACKLEADER_LOCK_DIR": lockdir}
+            ):
+                rc = gate.gate_run(work, self._write_command(0))
+            self.assertEqual(rc, 0)
+            self.assertTrue(
+                os.path.isfile(os.path.join(work, "wrote.txt"))
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

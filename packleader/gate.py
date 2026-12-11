@@ -17,6 +17,14 @@ def _error(msg):
     print("packleader: error: %s" % msg, file=sys.stderr)
 
 
+def _expand(command, values):
+    text = command
+    for token, value in values.items():
+        if token in text:
+            text = text.replace(token, value)
+    return text
+
+
 def _base_argv():
     """Return `[pl]` when installed, else `[python, -m, packleader]`."""
     if install_check.status() == "release":
@@ -128,10 +136,36 @@ def start(root, batch_dir, names, member=None, round_n=None) -> int:
     worktree_abs = os.path.abspath(worktree)
     tree = fingerprint.tree_fingerprint(worktree_abs)
     base = _base_argv()
+    gate_cwd = cfg_entry.get("gate_cwd")
+    if not isinstance(gate_cwd, dict):
+        gate_cwd = {}
+    values = {
+        "{branch}": rnd.get("branch"),
+        "{worktree}": worktree_abs,
+        "{base_sha}": rnd.get("base_sha"),
+    }
+    _missing_key = {"{branch}": "branch", "{base_sha}": "base_sha"}
+    for name in names:
+        command = gates_cfg[name]
+        for token, key in _missing_key.items():
+            if token in command:
+                value = values[token]
+                if not isinstance(value, str) or not value:
+                    _error(
+                        "gate %s: command uses %s but round %s of %s has no %s"
+                        % (name, token, n, member, key)
+                    )
+                    return 2
     started: list = []
     try:
         for name in names:
-            argv = list(base) + ["_gate-run", worktree_abs, gates_cfg[name]]
+            command = _expand(gates_cfg[name], values)
+            if gate_cwd.get(name, "worktree") == "root":
+                argv = list(base) + [
+                    "_gate-run", "--cwd", root_abs, worktree_abs, command
+                ]
+            else:
+                argv = list(base) + ["_gate-run", worktree_abs, command]
             job_id = jobs.start(
                 root, argv, cwd=root_abs, tag="gate-%s" % name
             )
@@ -151,7 +185,7 @@ def start(root, batch_dir, names, member=None, round_n=None) -> int:
 _LOCK_POLL_S = 1.0
 
 
-def gate_run(worktree, command) -> int:
+def gate_run(worktree, command, cwd=None) -> int:
     """Run one gate `command` in `worktree` under the gate lock; exit code."""
     waited = False
     while True:
@@ -167,7 +201,9 @@ def gate_run(worktree, command) -> int:
                 waited = True
             time.sleep(_LOCK_POLL_S)
     try:
-        proc = subprocess.run(command, shell=True, cwd=worktree)
+        proc = subprocess.run(
+            command, shell=True, cwd=cwd if cwd is not None else worktree
+        )
         return proc.returncode
     finally:
         lock.release()

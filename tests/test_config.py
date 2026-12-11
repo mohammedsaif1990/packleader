@@ -321,5 +321,43 @@ class Bl64RoleEmptyTest(unittest.TestCase):
         )
 
 
+class Bl57GateCwdOkTest(unittest.TestCase):
+    def test_bl57_t5_gate_cwd_config_ok(self):
+        data = _minimal_data()
+        data["members"]["api"]["gates"] = {"a": "x", "b": "y"}
+        data["members"]["api"]["gate_cwd"] = {"a": "root", "b": "worktree"}
+        errors, warnings = config.validate(data)
+        self.assertEqual(errors, [])
+        self.assertFalse(
+            [w for w in warnings if "gate_cwd" in w]
+        )
+
+
+class Bl57GateCwdErrorsTest(unittest.TestCase):
+    def test_bl57_t6_gate_cwd_config_errors(self):
+        data = _minimal_data()
+        data["members"]["api"]["gate_cwd"] = "root"
+        errors, _warnings = config.validate(data)
+        self.assertIn(
+            "members.api.gate_cwd: expected table, got str", errors
+        )
+        data = _minimal_data()
+        data["members"]["api"]["gates"] = {"a": "x"}
+        data["members"]["api"]["gate_cwd"] = {"a": "elsewhere"}
+        errors, _warnings = config.validate(data)
+        self.assertIn(
+            "members.api.gate_cwd.a: expected 'worktree' or 'root'",
+            errors,
+        )
+        data = _minimal_data()
+        data["members"]["api"]["gates"] = {"a": "x"}
+        data["members"]["api"]["gate_cwd"] = {"zz": "root"}
+        errors, _warnings = config.validate(data)
+        self.assertIn(
+            "members.api.gate_cwd.zz: no such gate in members.api.gates",
+            errors,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

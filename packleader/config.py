@@ -27,6 +27,7 @@ _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths")
 _MEMBER_FIELDS = (
     "role", "base", "path", "remote", "forge", "host", "gates",
     "test_cmd", "test_globs", "known_failures", "gate_retry",
+    "gate_cwd",
 )
 
 
@@ -352,6 +353,28 @@ def validate(data) -> tuple[list[str], list[str]]:
                             errors.append(
                                 "%s.gates.%s: expected non-empty str"
                                 % (dotted, gate_name)
+                            )
+            if "gate_cwd" in table:
+                gate_cwd = table["gate_cwd"]
+                if not isinstance(gate_cwd, dict):
+                    errors.append(
+                        "%s.gate_cwd: expected table, got %s"
+                        % (dotted, _type_name(gate_cwd))
+                    )
+                else:
+                    gates_table = table.get("gates")
+                    if not isinstance(gates_table, dict):
+                        gates_table = {}
+                    for gate_name, choice in gate_cwd.items():
+                        if choice not in ("worktree", "root"):
+                            errors.append(
+                                "%s.gate_cwd.%s: expected 'worktree' or 'root'"
+                                % (dotted, gate_name)
+                            )
+                        if gate_name not in gates_table:
+                            errors.append(
+                                "%s.gate_cwd.%s: no such gate in %s.gates"
+                                % (dotted, gate_name, dotted)
                             )
             if "test_cmd" in table:
                 test_cmd = table["test_cmd"]
