@@ -7,6 +7,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -29,6 +30,7 @@ _TEST_NAME_RE = re.compile(r"(?<![\w/\]])test_[A-Za-z0-9_]+(?![\w.])")
 _BRIEF_BULLET_RE = re.compile(r"^- T\d+", re.MULTILINE)
 
 _RED_TIMEOUT_S = 1800
+_KILL_WAIT_S = 10
 
 
 def _quote_test_arg(path):
@@ -49,6 +51,72 @@ def _clear_redbase(worktree, red_path):
     _git_bytes(worktree, "worktree", "remove", "--force", red_path)
     shutil.rmtree(red_path, ignore_errors=True)
     _git_bytes(worktree, "worktree", "prune")
+
+
+def _kill_tree_posix(pid):
+    """Kill a red-command process group (POSIX)."""
+    try:
+        os.killpg(pid, getattr(signal, "SIGKILL", 9))
+    except OSError:
+        pass
+
+
+def _kill_tree_nt(pid):
+    """Kill a red-command process tree (Windows)."""
+    extra = {}
+    flag = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if flag:
+        extra["creationflags"] = flag
+    try:
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            **extra,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _kill_tree(proc):
+    """Kill the whole tree of a timed-out red command."""
+    if os.name == "nt":
+        _kill_tree_nt(proc.pid)
+    else:
+        _kill_tree_posix(proc.pid)
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def _run_red(cmd, cwd, timeout_s):
+    """Run the red-on-base command; return (returncode, output, timed_out)."""
+    extra = {}
+    if os.name != "nt":
+        extra["start_new_session"] = True
+    proc = subprocess.Popen(
+        cmd, shell=True, cwd=cwd,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        **extra,
+    )
+    try:
+        try:
+            out, _ = proc.communicate(timeout=timeout_s)
+        except subprocess.TimeoutExpired as exc:
+            _kill_tree(proc)
+            try:
+                out, _ = proc.communicate(timeout=_KILL_WAIT_S)
+            except subprocess.TimeoutExpired as exc2:
+                out = exc2.stdout or exc.stdout or b""
+            return (None, out or b"", True)
+        return (proc.returncode, out or b"", False)
+    finally:
+        try:
+            if proc.stdout is not None:
+                proc.stdout.close()
+        except OSError:
+            pass
 
 
 def _error(msg):
@@ -367,42 +435,34 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
                             wt_path.joinpath(*rel.split("/")).read_bytes()
                         )
                     timeout_s = _RED_TIMEOUT_S
-                    try:
-                        proc = subprocess.run(
-                            cmd, shell=True, cwd=red_path,
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT,
-                            timeout=timeout_s,
-                        )
-                    except subprocess.TimeoutExpired as exc:
+                    rc, out, timed_out = _run_red(cmd, red_path, timeout_s)
+                    if timed_out:
                         red_fail = (
                             "red-on-base timed out after %s s" % timeout_s
                         )
                         fails.append(red_fail)
                         red_on_base = {"rc": None, "ok": False}
-                        partial = exc.stdout or b""
-                        if partial:
-                            lines = partial.decode(
+                        if out:
+                            lines = out.decode(
                                 "utf-8", errors="replace"
                             ).splitlines()[-20:]
                             red_tail = ["  | %s" % line for line in lines]
+                    elif rc != 0:
+                        red_on_base = {
+                            "rc": rc, "ok": True,
+                        }
                     else:
-                        if proc.returncode != 0:
-                            red_on_base = {
-                                "rc": proc.returncode, "ok": True,
-                            }
-                        else:
-                            red_fail = (
-                                "new tests pass on base "
-                                "(red-on-base rc 0)"
-                            )
-                            fails.append(red_fail)
-                            red_on_base = {"rc": 0, "ok": False}
-                            text = (proc.stdout or b"").decode(
-                                "utf-8", errors="replace"
-                            )
-                            tail = text.splitlines()[-20:]
-                            red_tail = ["  | %s" % line for line in tail]
+                        red_fail = (
+                            "new tests pass on base "
+                            "(red-on-base rc 0)"
+                        )
+                        fails.append(red_fail)
+                        red_on_base = {"rc": 0, "ok": False}
+                        text = (out or b"").decode(
+                            "utf-8", errors="replace"
+                        )
+                        tail = text.splitlines()[-20:]
+                        red_tail = ["  | %s" % line for line in tail]
                 finally:
                     _clear_redbase(worktree, red_path)
     total_added = sum(entry["added"] for entry in changed.values())

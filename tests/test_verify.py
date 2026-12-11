@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -480,14 +481,14 @@ class RedOnBaseTest(unittest.TestCase):
                 _ROUND_F, encoding="utf-8", newline="\n"
             )
             _add_test_file(ctx["repo"])
-            real_run = subprocess.run
+            real_popen = subprocess.Popen
 
-            def _fail_shell(cmd, **kwargs):
+            def _fail_popen(cmd, **kwargs):
                 if isinstance(cmd, str) and kwargs.get("shell"):
                     raise RuntimeError("boom")
-                return real_run(cmd, **kwargs)
+                return real_popen(cmd, **kwargs)
 
-            with mock.patch("subprocess.run", side_effect=_fail_shell):
+            with mock.patch("subprocess.Popen", side_effect=_fail_popen):
                 with self.assertRaises(RuntimeError):
                     _verify(ctx)
             self.assertEqual(_redbase_paths(tmp), [])
@@ -664,6 +665,159 @@ class RedOnBaseTest(unittest.TestCase):
             self.assertEqual(step["outcome"], "fail")
             self.assertEqual(_redbase_paths(tmp), [])
             _assert_only_worktree(self, ctx["repo"])
+
+
+def _pid_alive(pid):
+    """True when the process `pid` is still alive."""
+    if os.name == "nt":
+        proc = subprocess.run(
+            ["tasklist", "/FI", "PID eq %d" % pid, "/NH"],
+            capture_output=True, text=True,
+        )
+        out = proc.stdout or ""
+        return str(pid) in out.split()
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _force_kill(pid):
+    """Best-effort kill of a leftover test process."""
+    if os.name == "nt":
+        extra = {}
+        flag = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if flag:
+            extra["creationflags"] = flag
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/PID", str(pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                **extra,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
+
+
+class RedOnBaseTreeTest(unittest.TestCase):
+    def test_bl58_t1_timeout_kills_grandchild_and_cleans_up(self):
+        with temp_dir(prefix="pl-test-verify-bl58-t1-") as tmp:
+            script = Path(tmp) / "spawn.py"
+            pidfile = Path(tmp) / "grandchild.pid"
+            script.write_text(
+                "import os, subprocess, sys, time\n"
+                "p = subprocess.Popen("
+                "[sys.executable, "
+                "\"-c\", \"import time; time.sleep(300)\"])\n"
+                "open(sys.argv[1], \"w\").write(str(p.pid))\n"
+                "time.sleep(300)\n",
+                encoding="utf-8", newline="\n",
+            )
+            ctx = _open_round(
+                tmp, brief_text="brief\n", report_text="done\n",
+            )
+            _write_config(
+                ctx["root"],
+                test_cmd='"%s" "%s" "%s" {tests}' % (
+                    sys.executable, script.as_posix(),
+                    pidfile.as_posix(),
+                ),
+            )
+            _add_test_file(ctx["repo"])
+            pid = None
+            try:
+                with mock.patch.object(
+                    verify_mod, "_RED_TIMEOUT_S", 10
+                ):
+                    code, out, err = _verify(ctx)
+                self.assertEqual(code, 1)
+                self.assertIn(
+                    "FAIL red-on-base timed out after 10 s", out
+                )
+                self.assertEqual(_redbase_paths(tmp), [])
+                pid = int(pidfile.read_text(
+                    encoding="utf-8").strip())
+                deadline = time.monotonic() + 5
+                while _pid_alive(pid):
+                    if time.monotonic() >= deadline:
+                        raise AssertionError(
+                            "grandchild %d survived the timeout"
+                            % pid
+                        )
+                    time.sleep(0.1)
+            finally:
+                if pid is not None:
+                    _force_kill(pid)
+
+    def test_bl58_t2_run_red_ok(self):
+        with temp_dir(prefix="pl-test-verify-bl58-t2-") as tmp:
+            rc, out, timed_out = verify_mod._run_red(
+                '"%s" -c "print(7)"' % sys.executable, tmp, 30
+            )
+            self.assertEqual(rc, 0)
+            self.assertIn(b"7", out)
+            self.assertIs(timed_out, False)
+
+    def test_bl58_t3_run_red_timeout_partial_output(self):
+        with temp_dir(prefix="pl-test-verify-bl58-t3-") as tmp:
+            start = time.monotonic()
+            rc, out, timed_out = verify_mod._run_red(
+                '"%s" -c "import sys, time; print(\'hello\', '
+                'flush=True); time.sleep(60)"' % sys.executable,
+                tmp, 2,
+            )
+            elapsed = time.monotonic() - start
+            self.assertIsNone(rc)
+            self.assertIn(b"hello", out)
+            self.assertIs(timed_out, True)
+            self.assertLess(elapsed, 30)
+
+    def test_bl58_t4_kill_tree_nt_argv(self):
+        with mock.patch.object(
+            verify_mod.subprocess, "run"
+        ) as fake_run:
+            verify_mod._kill_tree_nt(123)
+            self.assertEqual(fake_run.call_count, 1)
+            self.assertEqual(
+                fake_run.call_args[0][0],
+                ["taskkill", "/T", "/F", "/PID", "123"],
+            )
+
+    def test_bl58_t5_kill_tree_posix_group(self):
+        with mock.patch.object(
+            verify_mod.os, "killpg", create=True
+        ) as fake_killpg:
+            verify_mod._kill_tree_posix(123)
+            fake_killpg.assert_called_once_with(123, 9)
+        with mock.patch.object(
+            verify_mod.os, "killpg", create=True,
+            side_effect=ProcessLookupError,
+        ):
+            verify_mod._kill_tree_posix(123)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX only")
+    def test_bl58_t6_run_red_new_session_on_posix(self):
+        with mock.patch.object(
+            verify_mod.subprocess, "Popen"
+        ) as fake_popen:
+            fake_popen.return_value.communicate.return_value = (
+                b"", None
+            )
+            fake_popen.return_value.returncode = 0
+            verify_mod._run_red("echo x", ".", 5)
+            self.assertEqual(fake_popen.call_count, 1)
+            kwargs = fake_popen.call_args[1]
+            self.assertTrue(kwargs.get("start_new_session"))
+            self.assertTrue(kwargs.get("shell"))
 
 
 if __name__ == "__main__":
