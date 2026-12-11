@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import config
+from . import config, fingerprint
 from .pipeline import rounds, state
 
 
@@ -227,6 +227,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         "-c", "core.quotepath=false",
         "diff", "--no-color", "--no-ext-diff", "--no-renames",
     ]
+    tree = fingerprint.tree_fingerprint(worktree)
     numstat_out, numstat_err = _git_bytes(
         worktree, *(diff_args + ["--numstat", base_sha])
     )
@@ -501,6 +502,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
                 "removed": total_removed,
             },
             red_on_base=red_on_base,
+            tree=tree,
         )
         state.save(batch, fresh)
         state.write_tracker(batch, fresh)

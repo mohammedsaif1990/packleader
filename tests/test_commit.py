@@ -9,6 +9,7 @@ from unittest import mock
 
 from packleader import cli
 from packleader import commit as commit_mod
+from packleader import fingerprint
 from packleader import locks
 from packleader.jobs import JobError, JobState
 from packleader.pipeline import state
@@ -16,18 +17,29 @@ from tests.support import temp_dir
 from tests.test_verify import _git, _open_round, _run, _write_config
 
 
-def _set_verify_ok(ctx, outcome="ok"):
+def _set_verify_ok(ctx, outcome="ok", tree=None):
     """Record a verify step with `outcome` and save the state."""
     data = state.load(ctx["batch"])
-    state.set_step(data, "app", ctx["n"], "verify", outcome=outcome)
+    if tree is None:
+        state.set_step(data, "app", ctx["n"], "verify", outcome=outcome)
+    else:
+        state.set_step(
+            data, "app", ctx["n"], "verify", outcome=outcome, tree=tree
+        )
     state.save(ctx["batch"], data)
     state.write_tracker(ctx["batch"], data)
 
 
-def _set_gate_jobs(ctx, mapping):
+def _set_gate_jobs(ctx, mapping, trees=None):
     """Record `steps.gates.jobs` and save the state."""
     data = state.load(ctx["batch"])
-    state.set_step(data, "app", ctx["n"], "gates", jobs=dict(mapping))
+    if trees is None:
+        state.set_step(data, "app", ctx["n"], "gates", jobs=dict(mapping))
+    else:
+        state.set_step(
+            data, "app", ctx["n"], "gates",
+            jobs=dict(mapping), trees=dict(trees),
+        )
     state.save(ctx["batch"], data)
     state.write_tracker(ctx["batch"], data)
 
@@ -326,6 +338,77 @@ class CommitLockAndCliTest(unittest.TestCase):
                 cli.main(["--help"])
         self.assertEqual(raised.exception.code, 0)
         self.assertIn("commit", out.getvalue())
+
+
+class CommitTreeTest(unittest.TestCase):
+    def test_bl59_t6_commit_refuses_changed_after_verify(self):
+        with temp_dir(prefix="pl-test-commit-bl59-t6-") as tmp:
+            ctx = _open_round(tmp)
+            repo = ctx["repo"]
+            (repo / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+            fp = fingerprint.tree_fingerprint(repo)
+            _set_verify_ok(ctx, tree=fp)
+            old_head = _head(repo)
+            (repo / "a.py").write_text("x = 3\n", encoding="utf-8", newline="\n")
+            code, out, err = _commit(ctx, "-m", "m")
+            self.assertEqual(code, 1, out + err)
+            self.assertIn(
+                "REFUSED verify ran on an older tree "
+                "(changed after verify; run pl verify again)",
+                out,
+            )
+            self.assertIn("commit: refused", out)
+            self.assertEqual(_head(repo), old_head)
+
+    def test_bl59_t7_commit_ok_when_tree_matches(self):
+        with temp_dir(prefix="pl-test-commit-bl59-t7-") as tmp:
+            ctx = _open_round(tmp)
+            repo = ctx["repo"]
+            (repo / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+            fp = fingerprint.tree_fingerprint(repo)
+            _set_verify_ok(ctx, tree=fp)
+            code, out, err = _commit(ctx, "-m", "m")
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("commit: ok", out)
+
+    def test_bl59_t8_commit_refuses_gate_on_older_tree(self):
+        with temp_dir(prefix="pl-test-commit-bl59-t8-") as tmp:
+            ctx = _open_round(tmp)
+            repo = ctx["repo"]
+            (repo / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+            fp = fingerprint.tree_fingerprint(repo)
+            _set_verify_ok(ctx, tree=fp)
+            _set_gate_jobs(ctx, {"unit": "j-unit-1"}, trees={"unit": "0" * 40})
+            with mock.patch.object(
+                commit_mod.jobs, "state",
+                return_value=JobState("DONE", 0, ""),
+            ):
+                code, out, err = _commit(ctx, "-m", "m")
+            self.assertEqual(code, 1, out + err)
+            self.assertIn(
+                "REFUSED gate unit ran on an older tree "
+                "(changed after the gate; run pl gate unit again)",
+                out,
+            )
+            self.assertNotIn("verify ran on an older tree", out)
+
+    def test_bl59_t9_commit_refuses_unreadable_fingerprint(self):
+        with temp_dir(prefix="pl-test-commit-bl59-t9-") as tmp:
+            ctx = _open_round(tmp)
+            repo = ctx["repo"]
+            (repo / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+            _set_verify_ok(ctx, tree="f" * 40)
+            with mock.patch.object(
+                commit_mod.fingerprint, "tree_fingerprint",
+                return_value=None,
+            ):
+                code, out, err = _commit(ctx, "-m", "m")
+            self.assertEqual(code, 1, out + err)
+            self.assertIn(
+                "REFUSED tree fingerprint unreadable "
+                "(verify and gates cannot be checked)",
+                out,
+            )
 
 
 if __name__ == "__main__":

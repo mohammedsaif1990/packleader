@@ -350,6 +350,52 @@ class B5b1T4StartTest(unittest.TestCase):
                 {"test": "j2", "lint-x": "j3"},
             )
 
+    def test_bl59_t5_gate_records_trees_per_gate(self):
+        with temp_dir(prefix="pl-test-b5b1-bl59-t5-") as tmp:
+            root = os.path.join(tmp, "root")
+            os.mkdir(root)
+            _write_pack(root, member_extra=_GATES_EXTRA)
+            batch = _new_batch(root)
+            _add_round(batch)
+            with mock.patch.object(
+                gate.jobs, "start", side_effect=["j1", "j2", "j3"]
+            ):
+                with mock.patch.object(
+                    gate.fingerprint, "tree_fingerprint",
+                    side_effect=["fp1", "fp2"],
+                ):
+                    code, out, _ = _run_cli(
+                        ["gate", batch, "test", "--root", root]
+                    )
+                    self.assertEqual(code, 0, out)
+                    self.assertEqual(
+                        _step(batch, "app", 1, "gates")["trees"],
+                        {"test": "fp1"},
+                    )
+                    code, out, _ = _run_cli(
+                        ["gate", batch, "test", "lint-x", "--root", root]
+                    )
+                    self.assertEqual(code, 0, out)
+            self.assertEqual(
+                _step(batch, "app", 1, "gates")["trees"],
+                {"test": "fp2", "lint-x": "fp2"},
+            )
+            with mock.patch.object(
+                gate.jobs, "start", side_effect=["j4"]
+            ):
+                with mock.patch.object(
+                    gate.fingerprint, "tree_fingerprint",
+                    return_value=None,
+                ):
+                    code, out, _ = _run_cli(
+                        ["gate", batch, "lint-x", "--root", root]
+                    )
+            self.assertEqual(code, 0, out)
+            self.assertEqual(
+                _step(batch, "app", 1, "gates")["trees"],
+                {"test": "fp2"},
+            )
+
 
 class B5b1T5GateRunTest(unittest.TestCase):
     def _shell_command(self):

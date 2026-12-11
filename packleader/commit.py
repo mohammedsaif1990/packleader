@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import sys
 
-from . import config, jobs, locks
+from . import config, fingerprint, jobs, locks
 from .pipeline import rounds, state
 from .verify import _git_bytes
 
@@ -107,6 +107,39 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
         if current.name != "DONE" or current.rc != 0:
             rc = "-" if current.rc is None else current.rc
             refused.append("gate %s: %s rc %s" % (name, current.name, rc))
+    recorded_verify = None
+    if isinstance(verify_step, dict):
+        value = verify_step.get("tree")
+        if isinstance(value, str):
+            recorded_verify = value
+    recorded_gates: dict = {}
+    if isinstance(gates_step, dict):
+        trees = gates_step.get("trees")
+        if isinstance(trees, dict):
+            for name in ran:
+                value = trees.get(name)
+                if isinstance(value, str):
+                    recorded_gates[name] = value
+    if recorded_verify is not None or recorded_gates:
+        current = fingerprint.tree_fingerprint(worktree)
+        if current is None:
+            refused.append(
+                "tree fingerprint unreadable (verify and gates cannot be checked)"
+            )
+        else:
+            if recorded_verify is not None and current != recorded_verify:
+                refused.append(
+                    "verify ran on an older tree "
+                    "(changed after verify; run pl verify again)"
+                )
+            for name in sorted(ran):
+                recorded = recorded_gates.get(name)
+                if isinstance(recorded, str) and current != recorded:
+                    refused.append(
+                        "gate %s ran on an older tree "
+                        "(changed after the gate; run pl gate %s again)"
+                        % (name, name)
+                    )
     status_out, status_err = _git_bytes(
         worktree, "-c", "core.quotepath=false", "status", "--porcelain"
     )

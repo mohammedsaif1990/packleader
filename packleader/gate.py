@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from . import config, install_check, jobs
+from . import config, fingerprint, install_check, jobs
 from . import locks
 from .pipeline import rounds, state
 
@@ -26,7 +26,7 @@ def _base_argv():
     return [sys.executable, "-m", "packleader"]
 
 
-def _store(batch, member, n, started) -> bool:
+def _store(batch, member, n, started, tree=None) -> bool:
     """Reload the state and store the `gates` step merged; `False` on error."""
     try:
         data = state.load(batch)
@@ -34,6 +34,7 @@ def _store(batch, member, n, started) -> bool:
         _error(exc)
         return False
     earlier: dict = {}
+    earlier_trees: dict = {}
     rnd = rounds.find_round(data, member, n)
     if rnd is not None:
         steps = rnd.get("steps")
@@ -43,11 +44,20 @@ def _store(batch, member, n, started) -> bool:
                 kept = current.get("jobs")
                 if isinstance(kept, dict):
                     earlier = dict(kept)
+                kept_trees = current.get("trees")
+                if isinstance(kept_trees, dict):
+                    earlier_trees = dict(kept_trees)
     merged = dict(earlier)
     for name, job_id in started:
         merged[name] = job_id
+    merged_trees = dict(earlier_trees)
+    for name, job_id in started:
+        if isinstance(tree, str):
+            merged_trees[name] = tree
+        else:
+            merged_trees.pop(name, None)
     try:
-        state.set_step(data, member, n, "gates", jobs=merged)
+        state.set_step(data, member, n, "gates", jobs=merged, trees=merged_trees)
         state.save(batch, data)
         state.write_tracker(batch, data)
     except (state.StateError, OSError) as exc:
@@ -116,6 +126,7 @@ def start(root, batch_dir, names, member=None, round_n=None) -> int:
         return 2
     root_abs = os.path.abspath(str(root))
     worktree_abs = os.path.abspath(worktree)
+    tree = fingerprint.tree_fingerprint(worktree_abs)
     base = _base_argv()
     started: list = []
     try:
@@ -126,10 +137,10 @@ def start(root, batch_dir, names, member=None, round_n=None) -> int:
             )
             started.append((name, job_id))
     except (jobs.JobError, OSError) as exc:
-        _store(batch, member, n, started)
+        _store(batch, member, n, started, tree)
         _error(exc)
         return 2
-    if not _store(batch, member, n, started):
+    if not _store(batch, member, n, started, tree):
         return 2
     for name, job_id in started:
         print("job=%s gate=%s" % (job_id, name))

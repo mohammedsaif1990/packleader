@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from packleader import cli
+from packleader import fingerprint
 from packleader import verify as verify_mod
 from packleader.pipeline import state
 from tests.support import temp_dir
@@ -152,6 +153,26 @@ class VerifyOkTest(unittest.TestCase):
             data = state.load(ctx["batch"])
             rnd = data["members"]["app"]["rounds"][0]
             self.assertEqual(rnd["steps"]["verify"]["outcome"], "ok")
+
+    def test_bl59_t4_verify_records_tree(self):
+        with temp_dir(prefix="pl-test-verify-bl59-t4-") as tmp:
+            ctx = _open_round(
+                tmp,
+                brief_text="# brief\n\n- T1 do the thing\n",
+                report_text="Implemented; test_alpha passes.\n",
+            )
+            (ctx["repo"] / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+            _add_test_file(ctx["repo"])
+            code, out, err = _verify(ctx)
+            self.assertEqual(code, 0, out + err)
+            data = state.load(ctx["batch"])
+            tree = data["members"]["app"]["rounds"][0]["steps"]["verify"]["tree"]
+            self.assertIsInstance(tree, str)
+            self.assertEqual(len(tree), 40)
+            self.assertRegex(tree, r"\A[0-9a-f]{40}\Z")
+            self.assertEqual(
+                tree, fingerprint.tree_fingerprint(ctx["repo"])
+            )
 
 
 class VerifyReportTest(unittest.TestCase):
