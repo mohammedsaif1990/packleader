@@ -126,6 +126,16 @@ def _build_parser() -> argparse.ArgumentParser:
     policy_sub.required = True
     policy_show = policy_sub.add_parser("show", help="show the effective policy")
     policy_show.add_argument("--root", default=".", help="project root holding .packleader/product.toml")
+    policy_verdict = policy_sub.add_parser("verdict", help="print whether a clean round may auto-merge")
+    policy_verdict.add_argument("--root", default=".", help="project root holding .packleader/product.toml")
+    policy_verdict.add_argument("--judge-score", type=int, required=True)
+    policy_verdict.add_argument("--judge-tries", type=int, required=True)
+    policy_verdict.add_argument("--diff-verified", action="store_true", default=False)
+    policy_verdict.add_argument("--gates-green", action="store_true", default=False)
+    policy_verdict.add_argument("--preexisting-ok", action="store_true", default=False)
+    policy_verdict.add_argument("--review-major", type=int, required=True)
+    policy_verdict.add_argument("--review-fix-rounds", type=int, required=True)
+    policy_verdict.add_argument("--stop", action="append", default=[])
     sub.add_parser("nag", help="Stop hook: point an idle session at the backlog")
     sub.add_parser("guard-sleep", help="PreToolUse hook: refuse long sleep polling")
     tokens_parser = sub.add_parser("tokens", help="token use per day and project from Claude Code transcripts")
@@ -794,6 +804,9 @@ def main(argv=None) -> int:
         if args.policy_command == "show":
             from . import policy as _policy
             return _policy.show(args.root)
+        if args.policy_command == "verdict":
+            from . import policy as _policy
+            return _policy.verdict_cli(args.root, {"judge_score": args.judge_score, "judge_tries": args.judge_tries, "diff_verified": args.diff_verified, "gates_green": args.gates_green, "failures_proven_preexisting": args.preexisting_ok, "review_critical_or_major": args.review_major, "review_fix_rounds": args.review_fix_rounds, "stops_hit": args.stop})
     if args.command == "plan":
         if args.plan_command == "new":
             from . import plan as _plan

@@ -83,3 +83,75 @@ def show(root=".") -> int:
         lines.append("action: ask the owner before opening or merging an MR")
     print("\n".join(lines))
     return 0
+
+
+def verdict(policy, facts) -> tuple[bool, list[str]]:
+    """Decide AUTO-MERGE from the effective policy and driver-supplied facts."""
+    if not policy.get("auto_merge_when_clean"):
+        return (False, ["policy off"])
+    reasons: list[str] = []
+    if facts["judge_score"] < policy["min_judge_score"]:
+        reasons.append("judge score under minimum")
+    if not facts["diff_verified"]:
+        reasons.append("diff not verified")
+    if not facts["gates_green"] and not facts["failures_proven_preexisting"]:
+        reasons.append("gates or tests not green")
+    if facts["review_critical_or_major"] > 0:
+        reasons.append("review has a Critical or Major finding")
+    if facts["review_fix_rounds"] > policy["max_review_fix_rounds"]:
+        reasons.append("review fix rounds over maximum")
+    stop_for = list(policy.get("stop_for", []))
+    seen: set = set()
+    distinct: list = []
+    for item in facts["stops_hit"]:
+        if item not in seen:
+            seen.add(item)
+            distinct.append(item)
+    stop_set = set(stop_for)
+    ordered = [s for s in stop_for if s in seen]
+    ordered.extend(x for x in distinct if x not in stop_set)
+    for item in ordered:
+        reasons.append("stop: %s" % item)
+    return (reasons == [], reasons)
+
+
+def verdict_cli(root, facts) -> int:
+    """Print the AUTO-MERGE verdict for ``facts``; return the exit code."""
+    score = facts.get("judge_score")
+    if isinstance(score, bool) or not isinstance(score, int) or not 1 <= score <= 10:
+        print("packleader: error: --judge-score must be 1 to 10", file=sys.stderr)
+        return 2
+    tries = facts.get("judge_tries")
+    if isinstance(tries, bool) or not isinstance(tries, int) or tries < 1:
+        print("packleader: error: --judge-tries must be >= 1", file=sys.stderr)
+        return 2
+    major = facts.get("review_critical_or_major")
+    if isinstance(major, bool) or not isinstance(major, int) or major < 0:
+        print("packleader: error: --review-major must be >= 0", file=sys.stderr)
+        return 2
+    rounds = facts.get("review_fix_rounds")
+    if isinstance(rounds, bool) or not isinstance(rounds, int) or rounds < 0:
+        print("packleader: error: --review-fix-rounds must be >= 0", file=sys.stderr)
+        return 2
+    raw_stops = facts.get("stops_hit", [])
+    stripped = [s.strip() if isinstance(s, str) else s for s in raw_stops]
+    for item in stripped:
+        if not isinstance(item, str) or item == "":
+            print("packleader: error: --stop must not be empty", file=sys.stderr)
+            return 2
+    loaded = config.load(root)
+    for warning in loaded.warnings:
+        print("packleader: warning: %s" % warning, file=sys.stderr)
+    if loaded.errors:
+        for error in loaded.errors:
+            print("packleader: error: %s" % error, file=sys.stderr)
+        return 2
+    policy = effective(loaded.data)
+    clean_facts = dict(facts)
+    clean_facts["stops_hit"] = stripped
+    ok, reasons = verdict(policy, clean_facts)
+    if ok:
+        print("AUTO-MERGE: yes")
+        return 0
+    print("AUTO-MERGE: no (%s)" % "; ".join(reasons))
+    return 1
