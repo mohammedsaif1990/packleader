@@ -80,6 +80,20 @@ class ForeignHookTest(unittest.TestCase):
 
 
 class CiWorkflowTest(unittest.TestCase):
+    def test_bl72_t3_ci_fail_fast_off(self):
+        text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("fail-fast: false", text)
+        self.assertLess(
+            text.index("strategy:"),
+            text.index("fail-fast: false"),
+        )
+        self.assertLess(
+            text.index("fail-fast: false"),
+            text.index("matrix:"),
+        )
+
     def test_b1b_t9_ci_workflow_content(self):
         text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
             encoding="utf-8"

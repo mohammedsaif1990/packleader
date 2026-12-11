@@ -4,6 +4,7 @@ import glob
 import io
 import json
 import os
+import subprocess
 import sys
 import time
 import unittest
@@ -189,6 +190,85 @@ class RemotePosixTest(unittest.TestCase):
                 current = _wait_state(root, job_id)
                 self.assertEqual(current.name, "DONE")
                 self.assertEqual(current.rc, 3)
+
+    def test_bl72_t1_stop_kills_grandchild_of_non_leader(self):
+        with _FakeCwd(self) as login:
+            script = r"""sh -c 'sh -c "sleep 300 & echo \$! > child.pid; wait"; :' & echo $! > root.pid; wait"""
+            proc = subprocess.Popen(["sh", "-c", script], cwd=login)
+            try:
+                root_pid = None
+                child_pid = None
+                deadline = time.time() + 10.0
+                while True:
+                    try:
+                        with open(
+                            os.path.join(login, "root.pid"), encoding="utf-8"
+                        ) as handle:
+                            text = handle.read().strip()
+                        if text:
+                            root_pid = int(text)
+                    except (OSError, ValueError):
+                        root_pid = None
+                    try:
+                        with open(
+                            os.path.join(login, "child.pid"), encoding="utf-8"
+                        ) as handle:
+                            text = handle.read().strip()
+                        if text:
+                            child_pid = int(text)
+                    except (OSError, ValueError):
+                        child_pid = None
+                    if root_pid is not None and child_pid is not None:
+                        break
+                    if time.time() >= deadline:
+                        raise AssertionError("root.pid/child.pid never appeared")
+                    time.sleep(0.2)
+                self.assertTrue(remote_posix.stop(FAKE_HOST, "j1", root_pid))
+                gone_by = time.time() + 5.0
+                while True:
+                    try:
+                        os.kill(child_pid, 0)
+                    except ProcessLookupError:
+                        break
+                    except PermissionError:
+                        pass
+                    if time.time() >= gone_by:
+                        raise AssertionError(
+                            "grandchild %d still running after stop" % child_pid
+                        )
+                    time.sleep(0.2)
+            finally:
+                try:
+                    os.kill(child_pid, 0)
+                except ProcessLookupError:
+                    pass
+                except TypeError:
+                    pass
+                except PermissionError:
+                    try:
+                        os.kill(child_pid, 9)
+                    except OSError:
+                        pass
+                else:
+                    try:
+                        os.kill(child_pid, 9)
+                    except OSError:
+                        pass
+                proc.wait(timeout=10)
+
+
+class RemotePosixStopScriptTest(unittest.TestCase):
+    def test_bl72_t2_stop_script_collects_tree(self):
+        with mock.patch.object(
+            remote_posix, "run_sh", mock.Mock(return_value="STOPPED\n")
+        ) as m:
+            self.assertTrue(remote_posix.stop("h", "j", 123))
+        self.assertEqual(m.call_count, 1)
+        script = m.call_args[0][1]
+        self.assertIn("ps -A -o pid= -o ppid=", script)
+        self.assertIn("kill -TERM 123 $tree", script)
+        self.assertIn("kill -KILL 123 $tree", script)
+        self.assertNotIn("pkill", script)
 
 
 class RemotePosixUnitTest(unittest.TestCase):

@@ -122,15 +122,19 @@ def stop(alias, job_id, pid, host_dir=None) -> bool:
     """Kill the remote *pid* and wait up to 5 s for it to go (D5)."""
     script = "\n".join(
         [
-            "kill -TERM -%d 2>/dev/null || { pkill -TERM -P %d 2>/dev/null; kill -TERM %d 2>/dev/null; }" % (pid, pid, pid),
+            "tree=$( { ps -A -o pid= -o ppid= 2>/dev/null || ps -e -o pid= -o ppid= 2>/dev/null; } | awk -v root=%d '{p[$1]=$2} END{d[root]=1; do{c=0; for(k in p){if(!(k in d) && (p[k] in d)){d[k]=1;c=1}}}while(c); for(k in d) print k}' )" % pid,
+            "kill -TERM -%d 2>/dev/null; kill -TERM %d $tree 2>/dev/null" % (pid, pid),
             "i=0",
             "while [ $i -lt 25 ]; do",
             "if ! kill -0 %d 2>/dev/null; then break; fi" % pid,
             "sleep 0.2",
             "i=$((i+1))",
             "done",
-            "if kill -0 %d 2>/dev/null; then" % pid,
-            "kill -KILL -%d 2>/dev/null || { pkill -KILL -P %d 2>/dev/null; kill -KILL %d 2>/dev/null; }" % (pid, pid, pid),
+            "alive=0",
+            "if kill -0 %d 2>/dev/null; then alive=1; fi" % pid,
+            "for p in $tree; do if kill -0 $p 2>/dev/null; then alive=1; fi; done",
+            "if [ $alive -eq 1 ]; then",
+            "kill -KILL -%d 2>/dev/null; kill -KILL %d $tree 2>/dev/null" % (pid, pid),
             "fi",
             "if kill -0 %d 2>/dev/null; then echo \"ALIVE\"; else echo \"STOPPED\"; fi" % pid,
         ]
