@@ -223,7 +223,7 @@ class WorktreeTest(unittest.TestCase):
                 ["worktree", "add", "feat-e", "--root", repo]
             )
             self.assertEqual(code, 2)
-            self.assertIn("worktrees on remote hosts come later", err)
+            self.assertIn("needs an absolute path on host box", err)
 
     def test_b5a1_t6_two_members_need_flag(self):
         with temp_dir(prefix="pl-test-worktree-") as tmp:

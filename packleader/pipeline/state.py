@@ -114,7 +114,7 @@ def save(batch_dir, data):
     os.replace(tmp, dst)
 
 
-def add_round(data, member, *, brief, brief_sha1, worktree, branch, base_sha):
+def add_round(data, member, *, brief, brief_sha1, worktree, branch, base_sha, host=None):
     """Append a round for `member`; return its `n`."""
     members = data.setdefault("members", {})
     entry = members.setdefault(member, {"rounds": []})
@@ -125,17 +125,18 @@ def add_round(data, member, *, brief, brief_sha1, worktree, branch, base_sha):
         if isinstance(num, int) and not isinstance(num, bool) and num > highest:
             highest = num
     num = highest + 1
-    rounds.append(
-        {
-            "n": num,
-            "brief": brief,
-            "brief_sha1": brief_sha1,
-            "worktree": worktree,
-            "branch": branch,
-            "base_sha": base_sha,
-            "steps": {},
-        }
-    )
+    item = {
+        "n": num,
+        "brief": brief,
+        "brief_sha1": brief_sha1,
+        "worktree": worktree,
+        "branch": branch,
+        "base_sha": base_sha,
+        "steps": {},
+    }
+    if host is not None:
+        item["host"] = host
+    rounds.append(item)
     return num
 
 

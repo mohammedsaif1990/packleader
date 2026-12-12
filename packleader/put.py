@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import remote_git
 from . import worktree
 from .agents import template
 from .pipeline import state
@@ -90,6 +91,70 @@ def run(root, batch_dir, brief, slug, member=None) -> int:
     if found is None:
         return code
     wt_path, member_id = found
+    host, host_code = worktree.host_of(root, member)
+    if host_code != 0:
+        return host_code
+    if host is not None:
+        wt_text = str(wt_path)
+        base_sha, base_err = remote_git.run_git(
+            host, wt_text, "rev-parse", "HEAD"
+        )
+        if base_sha is None:
+            _error(base_err)
+            return 1
+        try:
+            data = state.load(batch_dir)
+        except (state.StateError, OSError) as exc:
+            _error(exc)
+            return 2
+        highest = 0
+        members = data.get("members")
+        if isinstance(members, dict):
+            current = members.get(member_id)
+            if isinstance(current, dict):
+                for rnd in current.get("rounds", []):
+                    num = rnd.get("n") if isinstance(rnd, dict) else None
+                    if isinstance(num, int) and not isinstance(num, bool):
+                        if num > highest:
+                            highest = num
+        n_next = highest + 1
+        dest_rel = ".packleader/run/brief_%s_r%d.md" % (member_id, n_next)
+        run_dir = remote_git.join(wt_text, ".packleader/run")
+        made, made_err = remote_git.mkdir(host, run_dir)
+        if made is None:
+            _error(made_err)
+            return 2
+        wrote, wrote_err = remote_git.write_ignore(host, wt_text)
+        if wrote is None:
+            _error(wrote_err)
+            return 2
+        remote_dest = remote_git.join(wt_text, dest_rel)
+        up_err = remote_git.upload(host, str(brief), remote_dest)
+        if up_err is not None:
+            _error(up_err)
+            return 2
+        n = state.add_round(
+            data,
+            member_id,
+            brief=str(brief),
+            brief_sha1=sha,
+            worktree=wt_text,
+            branch=slug,
+            base_sha=base_sha,
+            host=host.name,
+        )
+        report_rel = ".packleader/run/report_%s_r%d.md" % (member_id, n)
+        try:
+            state.set_step(data, member_id, n, "put", dest=dest_rel)
+            state.save(batch_dir, data)
+            state.write_tracker(batch_dir, data)
+        except (state.StateError, OSError) as exc:
+            _error(exc)
+            return 2
+        print("round %d for %s on %s in %s" % (n, member_id, host.name, wt_text))
+        print("brief %s" % dest_rel)
+        print("prompt: %s" % template.implementer_prompt(dest_rel, report_rel))
+        return 0
     base_sha, base_err = _git(str(wt_path), "rev-parse", "HEAD")
     if base_sha is None:
         _error(base_err)

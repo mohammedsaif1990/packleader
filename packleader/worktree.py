@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import config
+from . import remote_git
 from .plan import SLUG_RE
 from .product import Product
 
@@ -49,7 +50,16 @@ def _norm_path(path):
     return text
 
 
-def _load_member(root, member):
+def _remote_paths(repo_dir):
+    """Split a remote repo string into (norm, parent, name, wt_root)."""
+    norm = str(repo_dir).replace("\\", "/")
+    cut = norm.rfind("/")
+    parent = norm[:cut]
+    name = norm[cut + 1:]
+    return (norm, parent, name, parent + "/" + name + "-wt")
+
+
+def _load_member(root, member, allow_remote=False):
     """Load the pack and pick the member.
 
     Return ((repo_dir, member_id, entry), 0), or (None, 2) after printing.
@@ -79,11 +89,26 @@ def _load_member(root, member):
         return (None, 2)
     entry = product.members[member_id]
     if entry.host != "local":
-        _error(
-            "member %s runs on host %s; worktrees on remote hosts come later"
-            % (member_id, entry.host)
-        )
-        return (None, 2)
+        if not allow_remote:
+            _error(
+                "member %s runs on host %s; worktrees on remote hosts come later"
+                % (member_id, entry.host)
+            )
+            return (None, 2)
+        host_entry = product.hosts.get(entry.host)
+        if host_entry is None:
+            _error("unknown host %s" % entry.host)
+            return (None, 2)
+        if not host_entry.ssh:
+            _error("host %s has no ssh alias" % entry.host)
+            return (None, 2)
+        if not remote_git.is_abs(entry.path):
+            _error(
+                "member %s needs an absolute path on host %s"
+                % (member_id, entry.host)
+            )
+            return (None, 2)
+        return ((entry.path, member_id, entry), 0)
     if entry.path:
         candidate = Path(entry.path)
         if candidate.is_absolute():
@@ -93,6 +118,57 @@ def _load_member(root, member):
     else:
         repo_dir = str(root)
     return ((repo_dir, member_id, entry), 0)
+
+
+def host_of(root, member):
+    """Return ((host entry or None), code) for `member`."""
+    loaded = config.load(root)
+    if loaded.errors:
+        for msg in loaded.errors:
+            _error(msg)
+        return (None, 2)
+    try:
+        product = Product.from_config(loaded.data)
+    except ValueError as exc:
+        _error(exc)
+        return (None, 2)
+    if member is not None:
+        if member not in product.members:
+            _error("unknown member %s" % member)
+            return (None, 2)
+        member_id = member
+    elif len(product.members) == 1:
+        member_id = next(iter(product.members))
+    else:
+        _error(
+            "--member is required (members: %s)"
+            % ", ".join(product.members)
+        )
+        return (None, 2)
+    entry = product.members[member_id]
+    if entry.host == "local":
+        return (None, 0)
+    host_entry = product.hosts.get(entry.host)
+    if host_entry is None:
+        _error("unknown host %s" % entry.host)
+        return (None, 2)
+    if not host_entry.ssh:
+        _error("host %s has no ssh alias" % entry.host)
+        return (None, 2)
+    if not remote_git.is_abs(entry.path):
+        _error(
+            "member %s needs an absolute path on host %s"
+            % (member_id, entry.host)
+        )
+        return (None, 2)
+    return (host_entry, 0)
+
+
+def _remote_host(root, host_name):
+    """Return the Host entry for a validated remote member."""
+    loaded = config.load(root)
+    product = Product.from_config(loaded.data)
+    return product.hosts[host_name]
 
 
 def _places(repo_dir):
@@ -108,13 +184,25 @@ def locate(root, slug, member=None):
     Return `((wt_path, member_id), 0)`, or `(None, code)` after
     printing the error.
     """
-    loaded, code = _load_member(root, member)
+    loaded, code = _load_member(root, member, allow_remote=True)
     if loaded is None:
         return (None, code)
     repo_dir, member_id, _entry = loaded
     if not SLUG_RE.match(slug):
         _error("slug must match ^[a-z0-9][a-z0-9-]{0,39}$")
         return (None, 2)
+    if _entry.host != "local":
+        _norm, _parent, _name, wt_root = _remote_paths(repo_dir)
+        wt_path = wt_root + "/" + slug
+        host = _remote_host(root, _entry.host)
+        got, _err = remote_git.run_git(host, wt_path, "rev-parse", "--git-dir")
+        if got is None:
+            _error(
+                "no worktree %s under %s (run pl worktree add %s)"
+                % (slug, wt_root, slug)
+            )
+            return (None, 2)
+        return ((wt_path, member_id), 0)
     _repo_resolved, wt_root = _places(repo_dir)
     wt_path = wt_root / slug
     if not (wt_path / ".git").exists():
@@ -152,13 +240,74 @@ def _porcelain_entries(text):
 
 def add(root, slug, member=None, base=None) -> int:
     """Add `<wt_root>/<slug>` on a new branch; return the exit code."""
-    loaded, code = _load_member(root, member)
+    loaded, code = _load_member(root, member, allow_remote=True)
     if loaded is None:
         return code
     repo_dir, _member_id, entry = loaded
     if not SLUG_RE.match(slug):
         _error("slug must match ^[a-z0-9][a-z0-9-]{0,39}$")
         return 2
+    if entry.host != "local":
+        _norm, _parent, _name, wt_root = _remote_paths(repo_dir)
+        wt_path = wt_root + "/" + slug
+        host = _remote_host(root, entry.host)
+        want = base if base is not None else entry.base
+        sha, _sha_err = remote_git.run_git(
+            host, repo_dir, "rev-parse", "--verify", want + "^{commit}"
+        )
+        if sha is None:
+            _error("cannot resolve %s" % want)
+            return 2
+        text, list_err = remote_git.run_git(
+            host, repo_dir, "worktree", "list", "--porcelain"
+        )
+        if text is None:
+            _error(list_err)
+            return 1
+        if host.os == "windows":
+            want_cmp = wt_path.replace("\\", "/").lower()
+            listed = any(
+                p.replace("\\", "/").lower() == want_cmp
+                for p, _head, _branch in _porcelain_entries(text)
+            )
+        else:
+            listed = any(
+                p == wt_path
+                for p, _head, _branch in _porcelain_entries(text)
+            )
+        if listed:
+            _error("%s exists" % wt_path)
+            return 2
+        found, _found_err = remote_git.run_git(
+            host,
+            repo_dir,
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "refs/heads/" + slug,
+        )
+        if found is not None:
+            _error("branch %s exists" % slug)
+            return 2
+        added, add_err = remote_git.run_git(
+            host, repo_dir, "worktree", "add", "-b", slug, wt_path, sha
+        )
+        if added is None:
+            _error(add_err)
+            return 1
+        run_dir = remote_git.join(wt_path, ".packleader/run")
+        made, made_err = remote_git.mkdir(host, run_dir)
+        if made is None:
+            _error(made_err)
+            return 2
+        wrote, wrote_err = remote_git.write_ignore(host, wt_path)
+        if wrote is None:
+            _error(wrote_err)
+            return 2
+        print("worktree %s" % wt_path)
+        print("branch %s from %s (%s)" % (slug, want, sha[:12]))
+        print("host %s" % entry.host)
+        return 0
     _repo_resolved, wt_root = _places(repo_dir)
     wt_path = wt_root / slug
     want = base if base is not None else entry.base
@@ -195,10 +344,58 @@ def add(root, slug, member=None, base=None) -> int:
 
 def listing(root, member=None) -> int:
     """List worktrees directly under `<repo>-wt`; return the exit code."""
-    loaded, code = _load_member(root, member)
+    loaded, code = _load_member(root, member, allow_remote=True)
     if loaded is None:
         return code
     repo_dir, _member_id, _entry = loaded
+    if _entry.host != "local":
+        _norm, _parent, _name, wt_root = _remote_paths(repo_dir)
+        host = _remote_host(root, _entry.host)
+        text, list_err = remote_git.run_git(
+            host, repo_dir, "worktree", "list", "--porcelain"
+        )
+        if text is None:
+            _error(list_err)
+            return 1
+        rows = []
+        if host.os == "windows":
+            wt_prefix = wt_root.replace("\\", "/").lower() + "/"
+            for path, head, branch in _porcelain_entries(text):
+                norm = path.replace("\\", "/").lower()
+                if not norm.startswith(wt_prefix):
+                    continue
+                rest = norm[len(wt_prefix):]
+                if not rest or "/" in rest:
+                    continue
+                if branch is not None and branch.startswith("refs/heads/"):
+                    name = branch[len("refs/heads/"):]
+                elif branch:
+                    name = branch
+                else:
+                    name = "(detached)"
+                rows.append((rest, name, (head or "")[:12], path))
+        else:
+            prefix = wt_root + "/"
+            for path, head, branch in _porcelain_entries(text):
+                if not path.startswith(prefix):
+                    continue
+                rest = path[len(prefix):]
+                if not rest or "/" in rest:
+                    continue
+                if branch is not None and branch.startswith("refs/heads/"):
+                    name = branch[len("refs/heads/"):]
+                elif branch:
+                    name = branch
+                else:
+                    name = "(detached)"
+                rows.append((rest, name, (head or "")[:12], path))
+        rows.sort(key=lambda row: row[0])
+        if not rows:
+            print("no worktrees under %s" % wt_root)
+            return 0
+        for slug, name, short, path in rows:
+            print("%s %s %s %s" % (slug, name, short, path))
+        return 0
     _repo_resolved, wt_root = _places(repo_dir)
     wt_norm = _norm_path(wt_root)
     text, list_err = _git(repo_dir, "worktree", "list", "--porcelain")
@@ -232,13 +429,57 @@ def listing(root, member=None) -> int:
 
 def remove(root, slug, member=None) -> int:
     """Remove `<wt_root>/<slug>` (keeping its branch); return the exit code."""
-    loaded, code = _load_member(root, member)
+    loaded, code = _load_member(root, member, allow_remote=True)
     if loaded is None:
         return code
     repo_dir, _member_id, _entry = loaded
     if not SLUG_RE.match(slug):
         _error("slug must match ^[a-z0-9][a-z0-9-]{0,39}$")
         return 2
+    if _entry.host != "local":
+        _norm, _parent, _name, wt_root = _remote_paths(repo_dir)
+        wt_path = wt_root + "/" + slug
+        host = _remote_host(root, _entry.host)
+        text, list_err = remote_git.run_git(
+            host, repo_dir, "worktree", "list", "--porcelain"
+        )
+        if text is None:
+            _error(list_err)
+            return 1
+        if host.os == "windows":
+            want = wt_path.replace("\\", "/").lower()
+            found = any(
+                p.replace("\\", "/").lower() == want
+                for p, _head, _branch in _porcelain_entries(text)
+            )
+        else:
+            found = any(
+                p == wt_path
+                for p, _head, _branch in _porcelain_entries(text)
+            )
+        if not found:
+            _error("no worktree %s under %s" % (slug, wt_root))
+            return 2
+        status, status_err = remote_git.run_git(
+            host, wt_path, "status", "--porcelain"
+        )
+        if status is None:
+            _error(status_err)
+            return 1
+        if status:
+            _error(
+                "worktree %s has changes; commit or discard them first" % slug
+            )
+            return 2
+        gone, remove_err = remote_git.run_git(
+            host, repo_dir, "worktree", "remove", wt_path
+        )
+        if gone is None:
+            _error(remove_err)
+            return 1
+        print("removed %s" % wt_path)
+        print("branch %s kept" % slug)
+        return 0
     _repo_resolved, wt_root = _places(repo_dir)
     wt_path = wt_root / slug
     text, list_err = _git(repo_dir, "worktree", "list", "--porcelain")
