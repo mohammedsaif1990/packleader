@@ -1,6 +1,6 @@
 {
   "name": "packleader",
-  "version": "0.0.14",
+  "version": "0.0.15",
   "description": "Packleader: a delivery pipeline for Claude Code",
   "bin": {
     "pl": "bin/packleader.js",
