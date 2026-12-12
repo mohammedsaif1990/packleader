@@ -102,6 +102,27 @@ def run_git(host, repo, *args):
     return _split(out, "git %s" % " ".join(str_args))
 
 
+def which(host, exe):
+    """Check *exe* is on the PATH of *host*."""
+    name = str(exe)
+    if host.os == "windows":
+        text = "if (Get-Command %s -ErrorAction SilentlyContinue) { Write-Output \"__PL_RC=0\" } else { Write-Output \"__PL_RC=1\" }" % _ps_quote(
+            name
+        )
+    else:
+        text = "command -v %s >/dev/null 2>&1\necho \"__PL_RC=$?\"" % shlex.quote(
+            name
+        )
+    try:
+        out = _remote(host, text)
+    except JobError as exc:
+        return (False, str(exc))
+    first, _message = _split(out, "which %s" % name)
+    if first is None:
+        return (False, "agent CLI %s not found on host %s" % (name, host.name))
+    return (True, "")
+
+
 def mkdir(host, path):
     """Create *path* on *host* (parents included)."""
     text_path = str(path)

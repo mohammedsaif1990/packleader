@@ -189,12 +189,34 @@ def role_run(root, batch_dir, member, round_n) -> int:
         return 2
     brief_rel = put.get("dest")
     report_rel = ".packleader/run/report_%s_r%s.md" % (member, n)
+    host_name = rnd.get("host")
+    host_kw: dict = {}
+    if host_name:
+        from . import worktree
+
+        found_host, host_code = worktree.host_of(root, member)
+        if host_code != 0:
+            return 2
+        if found_host is None:
+            _error(
+                "round %s of %s was put for host %s, but the member is local"
+                % (n, member, host_name)
+            )
+            return 2
+        if found_host.name != host_name:
+            _error(
+                "round %s of %s was put for host %s, but the member is on %s"
+                % (n, member, host_name, found_host.name)
+            )
+            return 2
+        host_kw["host"] = found_host
     workdir = rnd.get("worktree") or root
     try:
         prompt = template.implementer_prompt(brief_rel, report_rel)
         res = fallback.run_role(
             root, loaded.data, "implementer", "rw",
             workdir=workdir, prompt=prompt, tag="implementer",
+            **host_kw,
         )
     except (template.AgentError, jobs.JobError, OSError) as exc:
         _record(batch, member, n, "FAILED", None, None, str(exc), [])

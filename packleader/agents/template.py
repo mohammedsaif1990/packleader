@@ -61,10 +61,21 @@ def _abs_workdir(workdir):
     return workdir_s
 
 
-def _values(tpl, *, workdir, prompt, model, effort, task_file):
-    workdir_s = _abs_workdir(workdir)
+def _values(tpl, *, workdir, prompt, model, effort, task_file, remote=False):
     model_s = tpl.model if model is None else str(model)
     effort_s = tpl.effort if effort is None else str(effort)
+    if remote:
+        if task_file is not None:
+            raise AgentError("task file is not supported on a remote host")
+        return {
+            "model": model_s,
+            "effort": effort_s,
+            "workdir": str(workdir),
+            "prompt": str(prompt),
+            "task_file": "",
+            "task_rel": "",
+        }
+    workdir_s = _abs_workdir(workdir)
     if task_file is None:
         task_file_s = ""
         task_rel_s = ""
@@ -114,6 +125,7 @@ def render(
     task_file=None,
     resolve_exe=True,
     env=None,
+    remote=False,
 ) -> list[str]:
     """Render ``tpl`` in ``form`` to an argv list."""
     if form != "rw" and form != "ro":
@@ -130,6 +142,7 @@ def render(
         model=model,
         effort=effort,
         task_file=task_file,
+        remote=remote,
     )
     out: list[str] = []
     for element in argv_tpl:
@@ -306,8 +319,40 @@ def run_agent(
     effort=None,
     task_file=None,
     tag="agent",
+    host=None,
 ) -> str:
     """Render ``tpl`` and start it as a job; return the job id."""
+    if host is not None:
+        if not host.ssh:
+            raise AgentError("host %s has no ssh alias" % host.name)
+        workdir_s = str(workdir)
+        env = render_env(tpl, workdir=workdir_s)
+        if env:
+            raise AgentError(
+                "agent %s sets env; not supported on host %s"
+                % (tpl.name, host.name)
+            )
+        argv = render(
+            tpl,
+            form,
+            workdir=workdir_s,
+            prompt=prompt,
+            model=model,
+            effort=effort,
+            task_file=task_file,
+            resolve_exe=False,
+            remote=True,
+        )
+        from .. import remote_git
+
+        found, message = remote_git.which(host, argv[0])
+        if not found:
+            raise AgentError(message)
+        host_os = "windows" if host.os == "windows" else "posix"
+        return jobs.start(
+            root, argv, cwd=workdir_s, tag=tag,
+            host=host.ssh, host_os=host_os,
+        )
     workdir_abs = _abs_workdir(workdir)
     env = render_env(tpl, workdir=workdir_abs)
     argv = render(
@@ -348,12 +393,16 @@ def run_and_wait(
     poll_s=1.0,
     clock=time.monotonic,
     sleep=time.sleep,
+    host=None,
 ) -> RunResult:
     """Render ``tpl``, start it and poll until it ends or ``timeout_s`` kills it."""
     limit = tpl.timeout_s if timeout_s is None else timeout_s
     if limit <= 0:
         raise AgentError("timeout must be positive")
     t0 = clock()
+    extra: dict = {}
+    if host is not None:
+        extra["host"] = host
     job_id = run_agent(
         root,
         tpl,
@@ -364,6 +413,7 @@ def run_and_wait(
         effort=effort,
         task_file=task_file,
         tag=tag,
+        **extra,
     )
     while True:
         current = jobs.state(root, job_id)

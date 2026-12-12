@@ -102,6 +102,7 @@ def run_role(
     tag="role",
     timeout_s=None,
     poll_s=1.0,
+    host=None,
 ) -> RoleResult:
     items = chain(data, role)
     tpls = [template.resolve(name, data) for name, _, _ in items]
@@ -109,6 +110,9 @@ def run_role(
     for index, (name, model, effort) in enumerate(items):
         tpl = tpls[index]
         try:
+            extra: dict = {}
+            if host is not None:
+                extra["host"] = host
             res = template.run_and_wait(
                 root,
                 tpl,
@@ -121,6 +125,7 @@ def run_role(
                 tag=tag,
                 timeout_s=timeout_s,
                 poll_s=poll_s,
+                **extra,
             )
         except (template.AgentError, jobs.JobError, OSError) as exc:
             attempts.append(Attempt(name, model, "error", ""))
