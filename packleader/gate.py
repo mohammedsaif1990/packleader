@@ -34,6 +34,15 @@ def _base_argv():
     return [sys.executable, "-m", "packleader"]
 
 
+def _remote_argv(host, command):
+    """Return the host-job argv running `command` on `host`."""
+    if host.os == "windows":
+        if host.shell == "powershell":
+            return ["powershell", "-NoProfile", "-Command", command]
+        return ["cmd", "/c", command]
+    return ["sh", "-c", command]
+
+
 def _store(batch, member, n, started, tree=None) -> bool:
     """Reload the state and store the `gates` step merged; `False` on error."""
     try:
@@ -107,6 +116,101 @@ def start(root, batch_dir, names, member=None, round_n=None) -> int:
         entry = members_cfg.get(member)
         if isinstance(entry, dict):
             cfg_entry = entry
+    host_name = rnd.get("host")
+    if host_name:
+        from . import remote_git as _remote_git
+        from . import worktree as _wt
+
+        found_host, host_code = _wt.host_of(root, member)
+        if host_code != 0:
+            return 2
+        if found_host is None:
+            _error(
+                "round %s of %s was put for host %s, but the member is local"
+                % (n, member, host_name)
+            )
+            return 2
+        if found_host.name != host_name:
+            _error(
+                "round %s of %s was put for host %s, but the member is on %s"
+                % (n, member, host_name, found_host.name)
+            )
+            return 2
+        worktree = rnd.get("worktree")
+        if not isinstance(worktree, str) or not worktree:
+            _error(
+                "worktree %s for round %s of %s is not set"
+                % (worktree, n, member)
+            )
+            return 2
+        remote_gates = cfg_entry.get("gates")
+        if not isinstance(remote_gates, dict):
+            remote_gates = {}
+        for name in names:
+            if name not in remote_gates:
+                declared = (
+                    ", ".join(sorted(remote_gates))
+                    if remote_gates
+                    else "none"
+                )
+                _error(
+                    "unknown gate %s for member %s (declared: %s)"
+                    % (name, member, declared)
+                )
+                return 2
+        remote_cwd = cfg_entry.get("gate_cwd")
+        if not isinstance(remote_cwd, dict):
+            remote_cwd = {}
+        for name in names:
+            if remote_cwd.get(name, "worktree") == "root":
+                _error(
+                    "gate %s: gate_cwd root is not supported for a remote member"
+                    % name
+                )
+                return 2
+        remote_values = {
+            "{branch}": rnd.get("branch"),
+            "{worktree}": worktree,
+            "{base_sha}": rnd.get("base_sha"),
+        }
+        _remote_missing = {"{branch}": "branch", "{base_sha}": "base_sha"}
+        for name in names:
+            command = remote_gates[name]
+            for token, key in _remote_missing.items():
+                if token in command:
+                    value = remote_values[token]
+                    if not isinstance(value, str) or not value:
+                        _error(
+                            "gate %s: command uses %s but round %s of %s has no %s"
+                            % (name, token, n, member, key)
+                        )
+                        return 2
+        tree = _remote_git.tree_fingerprint(found_host, worktree)
+        started: list = []
+        try:
+            for name in names:
+                command = _expand(remote_gates[name], remote_values)
+                argv = _remote_argv(found_host, command)
+                job_id = jobs.start(
+                    root, argv, cwd=worktree, tag="gate-%s" % name,
+                    host=found_host.ssh,
+                    host_os=(
+                        "windows"
+                        if found_host.os == "windows"
+                        else "posix"
+                    ),
+                )
+                started.append((name, job_id))
+        except (jobs.JobError, OSError) as exc:
+            _store(batch, member, n, started, tree)
+            _error(exc)
+            return 2
+        if not _store(batch, member, n, started, tree):
+            return 2
+        for name, job_id in started:
+            print("job=%s gate=%s" % (job_id, name))
+        print("wait with: pl wait %s" % " ".join(job for _, job in started))
+        return 0
     host = cfg_entry.get("host")
     if host is not None and host != "local":
         _error(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 import subprocess
 
@@ -121,6 +122,60 @@ def which(host, exe):
     if first is None:
         return (False, "agent CLI %s not found on host %s" % (name, host.name))
     return (True, "")
+
+
+_HEX40_RE = re.compile(r"[0-9a-fA-F]{40}\Z")
+
+
+def tree_fingerprint(host, wt) -> str | None:
+    """Return the git tree id of the remote worktree's working state.
+
+    Computed without touching the working tree or the real index by
+    using a temporary ``GIT_INDEX_FILE``. Returns ``None`` when the
+    fingerprint is unreadable (not a repo, unborn HEAD, host failure).
+    """
+    text_wt = str(wt)
+    if host.os == "windows":
+        repo_q = _ps_quote(text_wt)
+        text = (
+            "$idx = Join-Path $env:TEMP "
+            "(\"pl-fp-\" + [Guid]::NewGuid().ToString() + \".idx\"); "
+            "$env:GIT_INDEX_FILE = $idx; "
+            "try { "
+            "& git -C %s read-tree HEAD 2>&1; "
+            "if ($LASTEXITCODE -eq 0) "
+            "{ & git -C %s -c core.autocrlf=false add -A 2>&1; } "
+            "if ($LASTEXITCODE -eq 0) "
+            "{ & git -C %s write-tree 2>&1; } "
+            "Write-Output \"__PL_RC=$LASTEXITCODE\" "
+            "} finally "
+            "{ Remove-Item -Force $idx -ErrorAction SilentlyContinue }"
+        ) % (repo_q, repo_q, repo_q)
+    else:
+        repo_q = shlex.quote(text_wt)
+        text = (
+            "IDX=$(mktemp -u); export GIT_INDEX_FILE=\"$IDX\"; "
+            "git -C %s read-tree HEAD 2>&1; RC=$?; "
+            "if [ $RC -eq 0 ]; then "
+            "git -C %s -c core.autocrlf=false add -A 2>&1; RC=$?; fi; "
+            "if [ $RC -eq 0 ]; then "
+            "git -C %s write-tree 2>&1; RC=$?; fi; "
+            "rm -f \"$IDX\"; echo \"__PL_RC=$RC\""
+        ) % (repo_q, repo_q, repo_q)
+    try:
+        out = _remote(host, text)
+    except JobError:
+        return None
+    body, _message = _split(out, "fingerprint")
+    if body is None:
+        return None
+    lines = body.splitlines()
+    if not lines:
+        return None
+    candidate = lines[-1].strip()
+    if not _HEX40_RE.match(candidate):
+        return None
+    return candidate
 
 
 def mkdir(host, path):
