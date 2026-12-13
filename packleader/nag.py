@@ -112,6 +112,9 @@ def _reason(backlog_path, items) -> str:
     for item in items:
         lines.append("- %s" % item)
     lines.append(
+        "If a job you started has not reported for 10 minutes, read its .rc, .done and .out files before anything else; a completion notice may never come."
+    )
+    lines.append(
         "Take the next item you can do without the owner. If every open item"
         " waits on the owner, say so in one line and stop."
     )

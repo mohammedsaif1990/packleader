@@ -8,9 +8,9 @@ import re
 import tempfile
 from pathlib import Path
 
-RULES_VERSION = 6
+RULES_VERSION = 7
 
-BEGIN = "<!-- packleader:rules begin v6 -->"
+BEGIN = "<!-- packleader:rules begin v7 -->"
 END = "<!-- packleader:rules end -->"
 
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
@@ -57,6 +57,9 @@ def render(pl_notes=DEFAULT_PL_NOTES, rh_notes=DEFAULT_RH_NOTES) -> str:
         "- Keep tokens low: every call re-reads the whole session, so cost grows with calls times context size.",
         "  Never poll with sleep or check loops: start long work in the background and wait for its completion notice.",
         "  Batch small reads into one command, or hand a wide search to a subagent that returns only its conclusion.",
+        "- Never sit idle on a running job: while Spark, a judge, gates or a review run, start the next independent task (brief or read the next item, write notes, work in another worktree) and run independent work side by side.",
+        "- Start every long command in the background so its completion reaches you, and set one fallback check at 10 to 20 minutes: read the job's .rc, .done and .out files yourself.",
+        "  When you have been silent for 10 minutes, ask why, check that the process is alive and the output grows, and carry on; a completion notice may never come.",
         "- Use the released Packleader (`pl`) and Radarhound (`rh`), installed with `uv tool install packleader@latest`",
         "  and `uv tool install radarhound@latest`; run reviews with the released `rh review`, never a source checkout.",
         "- Never upgrade `pl` or `rh` on your own: uv tools are shared by every session on the machine. An upgrade",
