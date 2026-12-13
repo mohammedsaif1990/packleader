@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 
 from . import config, fingerprint
+from . import remote_git
+from . import verify_remote
 from .pipeline import rounds, state
 
 
@@ -216,12 +218,39 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         )
         return 2
     worktree = rnd.get("worktree")
-    if not isinstance(worktree, str) or not os.path.isdir(worktree):
-        _error(
-            "worktree %s for round %s of %s is not a directory"
-            % (worktree, n, member)
-        )
-        return 2
+    host_name = rnd.get("host")
+    host = None
+    if not host_name:
+        if not isinstance(worktree, str) or not os.path.isdir(worktree):
+            _error(
+                "worktree %s for round %s of %s is not a directory"
+                % (worktree, n, member)
+            )
+            return 2
+    else:
+        from . import worktree as _wt
+
+        host, code = _wt.host_of(root, member)
+        if code != 0:
+            return 2
+        if host is None:
+            _error(
+                "round %s of %s was put for host %s, but the member is local"
+                % (n, member, host_name)
+            )
+            return 2
+        if host.name != host_name:
+            _error(
+                "round %s of %s was put for host %s, but the member is on %s"
+                % (n, member, host_name, host.name)
+            )
+            return 2
+        if not isinstance(worktree, str) or not worktree:
+            _error(
+                "worktree %s for round %s of %s is not set"
+                % (worktree, n, member)
+            )
+            return 2
     base_sha = rnd.get("base_sha")
     if not isinstance(base_sha, str) or not base_sha:
         _error("round %s of %s has no base commit" % (n, member))
@@ -256,25 +285,34 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         "-c", "core.quotepath=false",
         "diff", "--no-color", "--no-ext-diff", "--no-renames",
     ]
-    tree = fingerprint.tree_fingerprint(worktree)
-    numstat_out, numstat_err = _git_bytes(
-        worktree, *(diff_args + ["--numstat", base_sha])
-    )
-    if numstat_out is None:
-        _error(numstat_err)
-        return 2
-    unified_out, unified_err = _git_bytes(
-        worktree, *(diff_args + ["--unified=0", base_sha])
-    )
-    if unified_out is None:
-        _error(unified_err)
-        return 2
-    listed_out, listed_err = _git_bytes(
-        worktree, "ls-files", "-z", "--others", "--exclude-standard"
-    )
-    if listed_out is None:
-        _error(listed_err)
-        return 2
+    if host_name:
+        tree, numstat_out, unified_out, remote_err = verify_remote.collect(
+            host, worktree, base_sha
+        )
+        if remote_err is not None:
+            _error(remote_err)
+            return 2
+        listed_out = b""
+    else:
+        tree = fingerprint.tree_fingerprint(worktree)
+        numstat_out, numstat_err = _git_bytes(
+            worktree, *(diff_args + ["--numstat", base_sha])
+        )
+        if numstat_out is None:
+            _error(numstat_err)
+            return 2
+        unified_out, unified_err = _git_bytes(
+            worktree, *(diff_args + ["--unified=0", base_sha])
+        )
+        if unified_out is None:
+            _error(unified_err)
+            return 2
+        listed_out, listed_err = _git_bytes(
+            worktree, "ls-files", "-z", "--others", "--exclude-standard"
+        )
+        if listed_out is None:
+            _error(listed_err)
+            return 2
     changed = {}
     for raw in numstat_out.split(b"\n"):
         if not raw:
@@ -354,18 +392,30 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         }
     brief_rel = ".packleader/run/brief_%s_r%d.md" % (member, n)
     report_rel = ".packleader/run/report_%s_r%d.md" % (member, n)
-    try:
-        brief_text = wt_path.joinpath(
-            *brief_rel.split("/")
-        ).read_bytes().decode("utf-8", errors="replace")
-    except OSError:
-        brief_text = ""
-    try:
-        report_text = wt_path.joinpath(
-            *report_rel.split("/")
-        ).read_bytes().decode("utf-8", errors="replace")
-    except OSError:
-        report_text = None
+    if host_name:
+        brief_raw = verify_remote.read_rel(host, worktree, tree, brief_rel)
+        if brief_raw is None:
+            brief_text = ""
+        else:
+            brief_text = brief_raw.decode("utf-8", errors="replace")
+        report_raw = verify_remote.read_rel(host, worktree, tree, report_rel)
+        if report_raw is None:
+            report_text = None
+        else:
+            report_text = report_raw.decode("utf-8", errors="replace")
+    else:
+        try:
+            brief_text = wt_path.joinpath(
+                *brief_rel.split("/")
+            ).read_bytes().decode("utf-8", errors="replace")
+        except OSError:
+            brief_text = ""
+        try:
+            report_text = wt_path.joinpath(
+                *report_rel.split("/")
+            ).read_bytes().decode("utf-8", errors="replace")
+        except OSError:
+            report_text = None
     fails = []
     if report_text is None or not report_text.strip():
         fails.append("report %s is missing or empty" % report_rel)
@@ -380,28 +430,45 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         for path in sorted(changed):
             if not _matches_globs(path, test_globs):
                 continue
-            try:
-                bodies.append(
-                    wt_path.joinpath(
-                        *path.split("/")
-                    ).read_bytes().decode("utf-8", errors="replace")
-                )
-            except OSError:
-                continue
+            if host_name:
+                raw = verify_remote.read_rel(host, worktree, tree, path)
+                if raw is None:
+                    continue
+                bodies.append(raw.decode("utf-8", errors="replace"))
+            else:
+                try:
+                    bodies.append(
+                        wt_path.joinpath(
+                            *path.split("/")
+                        ).read_bytes().decode("utf-8", errors="replace")
+                    )
+                except OSError:
+                    continue
         for name in names:
             if not any(name in body for body in bodies):
                 fails.append(
                     "report names %s, which no changed test file contains"
                     % name
                 )
+    eol_remote_flag = None
     if eol == "lf":
-        for path in sorted(changed):
-            entry = changed[path]
-            if entry["binary"]:
-                continue
-            if any(line.endswith(b"\r") for line in entry["added_lines"]):
-                fails.append("%s: added line ends with CR" % path)
+        if host_name:
+            cr_found = remote_git.cr_paths(host, worktree, base_sha, tree)
+            if cr_found is None:
+                eol_remote_flag = "eol: not checked on this host"
+            else:
+                for path in cr_found:
+                    fails.append("%s: added line ends with CR" % path)
+        else:
+            for path in sorted(changed):
+                entry = changed[path]
+                if entry["binary"]:
+                    continue
+                if any(line.endswith(b"\r") for line in entry["added_lines"]):
+                    fails.append("%s: added line ends with CR" % path)
     flags = []
+    if eol_remote_flag is not None:
+        flags.append(eol_remote_flag)
     for path in sorted(changed):
         entry = changed[path]
         if entry["binary"] or not entry["added_lines"]:
@@ -414,11 +481,18 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
             if any(keyword.lower() in text for text in texts):
                 flags.append("%s: %s" % (path, keyword))
     has_bullets = _BRIEF_BULLET_RE.search(brief_text) is not None
-    new_tests = sorted(
-        path for path, entry in changed.items()
-        if not entry["binary"] and _matches_globs(path, test_globs)
-        and wt_path.joinpath(*path.split("/")).is_file()
-    )
+    if host_name:
+        new_tests = sorted(
+            path for path, entry in changed.items()
+            if not entry["binary"] and _matches_globs(path, test_globs)
+            and verify_remote.read_rel(host, worktree, tree, path) is not None
+        )
+    else:
+        new_tests = sorted(
+            path for path, entry in changed.items()
+            if not entry["binary"] and _matches_globs(path, test_globs)
+            and wt_path.joinpath(*path.split("/")).is_file()
+        )
     red_on_base = None
     red_tail = []
     red_fail = None
@@ -444,31 +518,18 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
             fails.append(red_fail)
             red_on_base = {"rc": None, "ok": False}
         else:
-            norm_wt = os.path.normpath(worktree)
-            red_path = os.path.join(
-                os.path.dirname(norm_wt),
-                ".redbase-%s-r%d" % (os.path.basename(norm_wt), n),
-            )
-            _clear_redbase(worktree, red_path)
-            add_out, add_err = _git_bytes(
-                worktree, "worktree", "add", "--detach", red_path,
-                base_sha,
-            )
-            if add_out is None:
-                red_fail = "red-on-base: %s" % add_err
-                fails.append(red_fail)
-                red_on_base = {"rc": None, "ok": False}
-                _clear_redbase(worktree, red_path)
-            else:
+            if host_name:
+                timeout_s = _RED_TIMEOUT_S
                 try:
-                    for rel in new_tests:
-                        dest = Path(red_path, *rel.split("/"))
-                        dest.parent.mkdir(parents=True, exist_ok=True)
-                        dest.write_bytes(
-                            wt_path.joinpath(*rel.split("/")).read_bytes()
-                        )
-                    timeout_s = _RED_TIMEOUT_S
-                    rc, out, timed_out = _run_red(cmd, red_path, timeout_s)
+                    rc, out, timed_out = verify_remote.red_run(
+                        root, host, worktree, base_sha, n, tree,
+                        new_tests, cmd, timeout_s,
+                    )
+                except verify_remote.VerifyRemoteError as exc:
+                    red_fail = "red-on-base: %s" % exc
+                    fails.append(red_fail)
+                    red_on_base = {"rc": None, "ok": False}
+                else:
                     if timed_out:
                         red_fail = (
                             "red-on-base timed out after %s s" % timeout_s
@@ -496,8 +557,61 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
                         )
                         tail = text.splitlines()[-20:]
                         red_tail = ["  | %s" % line for line in tail]
-                finally:
+            else:
+                norm_wt = os.path.normpath(worktree)
+                red_path = os.path.join(
+                    os.path.dirname(norm_wt),
+                    ".redbase-%s-r%d" % (os.path.basename(norm_wt), n),
+                )
+                _clear_redbase(worktree, red_path)
+                add_out, add_err = _git_bytes(
+                    worktree, "worktree", "add", "--detach", red_path,
+                    base_sha,
+                )
+                if add_out is None:
+                    red_fail = "red-on-base: %s" % add_err
+                    fails.append(red_fail)
+                    red_on_base = {"rc": None, "ok": False}
                     _clear_redbase(worktree, red_path)
+                else:
+                    try:
+                        for rel in new_tests:
+                            dest = Path(red_path, *rel.split("/"))
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            dest.write_bytes(
+                                wt_path.joinpath(*rel.split("/")).read_bytes()
+                            )
+                        timeout_s = _RED_TIMEOUT_S
+                        rc, out, timed_out = _run_red(cmd, red_path, timeout_s)
+                        if timed_out:
+                            red_fail = (
+                                "red-on-base timed out after %s s" % timeout_s
+                            )
+                            fails.append(red_fail)
+                            red_on_base = {"rc": None, "ok": False}
+                            if out:
+                                lines = out.decode(
+                                    "utf-8", errors="replace"
+                                ).splitlines()[-20:]
+                                red_tail = ["  | %s" % line for line in lines]
+                        elif rc != 0:
+                            red_on_base = {
+                                "rc": rc, "ok": True,
+                            }
+                        else:
+                            red_fail = (
+                                "new tests pass on base "
+                                "(red-on-base rc 0)"
+                            )
+                            fails.append(red_fail)
+                            red_on_base = {"rc": 0, "ok": False}
+                            text = (out or b"").decode(
+                                "utf-8", errors="replace"
+                            )
+                            tail = text.splitlines()[-20:]
+                            red_tail = ["  | %s" % line for line in tail]
+                    finally:
+                        _clear_redbase(worktree, red_path)
     total_added = sum(entry["added"] for entry in changed.values())
     total_removed = sum(entry["removed"] for entry in changed.values())
     outcome = "fail" if fails else "ok"

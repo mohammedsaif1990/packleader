@@ -254,3 +254,72 @@ def upload(host, local_file, remote_path):
     if code != 0:
         return err_text or ("scp exited %d" % code)
     return None
+
+
+def cat(host, path) -> str | None:
+    """Return the text of *path* on *host*; None when unreadable."""
+    text_path = str(path)
+    if host.os == "windows":
+        text = (
+            "Get-Content -Raw -Encoding UTF8 -LiteralPath %s 2>&1\n"
+            "if ($?) { Write-Output \"__PL_RC=0\" } "
+            "else { Write-Output \"__PL_RC=1\" }"
+        ) % _ps_quote(text_path)
+    else:
+        text = "cat %s 2>/dev/null\necho \"__PL_RC=$?\"" % shlex.quote(
+            text_path
+        )
+    try:
+        out = _remote(host, text)
+    except JobError:
+        return None
+    body, _message = _split(out, "cat %s" % text_path)
+    if body is None or body == "":
+        return None
+    return body
+
+
+def rmtree(host, path) -> None:
+    """Best-effort removal of *path* on *host*; errors are ignored."""
+    text_path = str(path)
+    if host.os == "windows":
+        text = (
+            "Remove-Item -Recurse -Force -LiteralPath %s "
+            "-ErrorAction SilentlyContinue"
+        ) % _ps_quote(text_path)
+    else:
+        text = "rm -rf %s" % shlex.quote(text_path)
+    try:
+        _remote(host, text)
+    except JobError:
+        pass
+    return None
+
+
+def cr_paths(host, wt, base_sha, tree) -> list[str] | None:
+    """Return sorted paths with CR-added lines; None when not checkable."""
+    if host.os == "windows":
+        return None
+    str_args = [
+        "-c", "core.autocrlf=false",
+        "-c", "core.quotepath=false",
+        "diff", "--no-color", "--no-ext-diff", "--no-renames",
+        "--unified=0", str(base_sha), str(tree),
+    ]
+    _check_args(str(wt), str_args)
+    repo_q = shlex.quote(str(wt))
+    args_q = " ".join(shlex.quote(a) for a in str_args)
+    awk = "/^\\+\\+\\+ /{f=substr($0,7)} /^\\+.*\\r$/{print f}"
+    text = "git -C %s %s 2>&1 | awk '%s' | sort -u\necho \"__PL_RC=$?\"" % (
+        repo_q,
+        args_q,
+        awk,
+    )
+    try:
+        out = _remote(host, text)
+    except JobError:
+        return None
+    body, _message = _split(out, "git diff --unified=0")
+    if body is None:
+        return None
+    return [line for line in body.splitlines() if line]
