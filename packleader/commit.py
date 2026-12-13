@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 
-from . import config, fingerprint, jobs, locks
+from . import config, fingerprint, jobs, locks, remote_git
 from .pipeline import rounds, state
 from .verify import _git_bytes
 
@@ -52,19 +53,60 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
             % (n, member)
         )
         return 2
-    worktree = rnd.get("worktree")
-    if not isinstance(worktree, str) or not os.path.isdir(worktree):
-        _error(
-            "worktree %s for round %s of %s is not a directory"
-            % (worktree, n, member)
-        )
-        return 2
+    host_name = rnd.get("host")
+    if host_name:
+        from . import remote_git as _commit_remote_git
+        from . import worktree as _wt
+
+        _found_host, _host_code = _wt.host_of(root, member)
+        if _host_code != 0:
+            return 2
+        if _found_host is None:
+            _error(
+                "round %s of %s was put for host %s, but the member is local"
+                % (n, member, host_name)
+            )
+            return 2
+        if _found_host.name != host_name:
+            _error(
+                "round %s of %s was put for host %s, but the member is on %s"
+                % (n, member, host_name, _found_host.name)
+            )
+            return 2
+        worktree = rnd.get("worktree")
+        if not isinstance(worktree, str) or not worktree:
+            _error(
+                "worktree %s for round %s of %s is not set"
+                % (worktree, n, member)
+            )
+            return 2
+        host = _found_host
+        remote = True
+    else:
+        host = None
+        remote = False
+        worktree = rnd.get("worktree")
+        if not isinstance(worktree, str) or not os.path.isdir(worktree):
+            _error(
+                "worktree %s for round %s of %s is not a directory"
+                % (worktree, n, member)
+            )
+            return 2
+
+    def git(*args):
+        if remote:
+            body, err = _commit_remote_git.run_git(host, worktree, *args)
+            if body is None:
+                return (None, err)
+            return (body.encode("utf-8"), "")
+        return _git_bytes(worktree, *args)
+
     base_sha = rnd.get("base_sha")
     if not isinstance(base_sha, str) or not base_sha:
         _error("round %s of %s has no base commit" % (n, member))
         return 2
     refused: list = []
-    head_out, head_err = _git_bytes(worktree, "rev-parse", "HEAD")
+    head_out, head_err = git("rev-parse", "HEAD")
     if head_out is None:
         refused.append("HEAD unreadable: %s" % head_err)
         head = None
@@ -121,7 +163,10 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
                 if isinstance(value, str):
                     recorded_gates[name] = value
     if recorded_verify is not None or recorded_gates:
-        current = fingerprint.tree_fingerprint(worktree)
+        if remote:
+            current = remote_git.tree_fingerprint(host, worktree)
+        else:
+            current = fingerprint.tree_fingerprint(worktree)
         if current is None:
             refused.append(
                 "tree fingerprint unreadable (verify and gates cannot be checked)"
@@ -140,8 +185,8 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
                         "(changed after the gate; run pl gate %s again)"
                         % (name, name)
                     )
-    status_out, status_err = _git_bytes(
-        worktree, "-c", "core.quotepath=false", "status", "--porcelain"
+    status_out, status_err = git(
+        "-c", "core.quotepath=false", "status", "--porcelain"
     )
     if status_out is None:
         refused.append("git status failed: %s" % status_err)
@@ -152,33 +197,61 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
             print("REFUSED %s" % text)
         print("commit: refused")
         return 1
+    if remote:
+        lock = None
+    else:
+        try:
+            lock = locks.gate_lock(worktree)
+        except locks.LockBusy as exc:
+            print("REFUSED worktree busy: %s" % exc)
+            print("commit: refused")
+            return 1
     try:
-        lock = locks.gate_lock(worktree)
-    except locks.LockBusy as exc:
-        print("REFUSED worktree busy: %s" % exc)
-        print("commit: refused")
-        return 1
-    try:
-        add_out, add_err = _git_bytes(worktree, "add", "-A")
+        add_out, add_err = git("add", "-A")
         if add_out is None:
             print("FAIL add: %s" % add_err)
             print("commit: fail")
             return 1
-        commit_out, commit_err = _git_bytes(
-            worktree, "commit", "-q", "-m", message
-        )
+        if remote:
+            remote_path = remote_git.join(
+                worktree,
+                ".packleader/run/commit_msg_%s_r%s.txt" % (member, n),
+            )
+            fd, tmp_path = tempfile.mkstemp()
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(
+                        message if message.endswith("\n") else message + "\n"
+                    )
+                up_err = remote_git.upload(host, tmp_path, remote_path)
+                if up_err is not None:
+                    print("FAIL upload message: %s" % up_err)
+                    print("commit: fail")
+                    return 1
+                commit_out, commit_err = git(
+                    "commit", "-q", "-F", remote_path
+                )
+            finally:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+        else:
+            commit_out, commit_err = git(
+                "commit", "-q", "-m", message
+            )
         if commit_out is None:
             print("FAIL commit: %s" % commit_err)
             print("commit: fail")
             return 1
-        new_out, _new_err = _git_bytes(worktree, "rev-parse", "HEAD")
+        new_out, _new_err = git("rev-parse", "HEAD")
         new_head = None if new_out is None else _decode(new_out).strip()
         if new_head is None or new_head == head:
             print("FAIL HEAD did not move")
             print("commit: fail")
             return 1
-        clean_out, _clean_err = _git_bytes(
-            worktree, "-c", "core.quotepath=false", "status", "--porcelain"
+        clean_out, _clean_err = git(
+            "-c", "core.quotepath=false", "status", "--porcelain"
         )
         if clean_out is None or _decode(clean_out).strip():
             if clean_out is None:
@@ -189,7 +262,8 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
             print("commit: fail")
             return 1
     finally:
-        lock.release()
+        if lock is not None:
+            lock.release()
     try:
         fresh = state.load(batch)
     except (state.StateError, OSError) as exc:
