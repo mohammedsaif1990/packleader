@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import sys
+import tomllib
+from pathlib import Path
 
 from . import config
 
@@ -16,12 +19,42 @@ STOP_FOR = (
 )
 
 
-def effective(data) -> dict:
+def user_auto_merge() -> bool | None:
+    """Return the user-level auto-merge default, or None when absent."""
+    try:
+        raw = os.environ.get("PACKLEADER_USER_POLICY")
+        if raw:
+            path = Path(raw)
+        else:
+            path = Path.home() / ".packleader" / "policy.toml"
+        with open(path, "rb") as handle:
+            data = tomllib.load(handle)
+        if not isinstance(data, dict):
+            return None
+        table = data.get("policy")
+        if not isinstance(table, dict):
+            return None
+        if "auto_merge_when_clean" not in table:
+            return None
+        value = table["auto_merge_when_clean"]
+        if isinstance(value, bool):
+            return value
+        return None
+    except Exception:
+        return None
+
+
+def effective(data, user_auto=None) -> dict:
     """Return the effective policy for a validated config dict."""
     table = data.get("policy") if isinstance(data, dict) else None
     if not isinstance(table, dict):
         table = {}
-    auto = table.get("auto_merge_when_clean", False)
+    if "auto_merge_when_clean" in table:
+        auto = table["auto_merge_when_clean"]
+    elif isinstance(user_auto, bool):
+        auto = user_auto
+    else:
+        auto = False
     score = table.get("min_judge_score", 8)
     rounds = table.get("max_review_fix_rounds", 2)
     state = table.get("merged_card_state", "REVIEW")
@@ -54,12 +87,22 @@ def show(root=".") -> int:
         for error in loaded.errors:
             print("packleader: error: %s" % error, file=sys.stderr)
         return 2
-    policy = effective(loaded.data)
+    user_auto = user_auto_merge()
+    policy = effective(loaded.data, user_auto)
     lines = []
+    table = loaded.data.get("policy") if isinstance(loaded.data, dict) else None
+    has_key = isinstance(table, dict) and "auto_merge_when_clean" in table
+    use_suffix = (not has_key) and isinstance(user_auto, bool)
     if policy["auto_merge_when_clean"]:
-        lines.append("auto_merge_when_clean: on")
+        if use_suffix:
+            lines.append("auto_merge_when_clean: on (user default)")
+        else:
+            lines.append("auto_merge_when_clean: on")
     else:
-        lines.append("auto_merge_when_clean: off")
+        if use_suffix:
+            lines.append("auto_merge_when_clean: off (user default)")
+        else:
+            lines.append("auto_merge_when_clean: off")
     lines.append("min_judge_score: %s" % policy["min_judge_score"])
     lines.append("max_review_fix_rounds: %s" % policy["max_review_fix_rounds"])
     lines.append("merged_card_state: %s" % policy["merged_card_state"])
@@ -146,7 +189,7 @@ def verdict_cli(root, facts) -> int:
         for error in loaded.errors:
             print("packleader: error: %s" % error, file=sys.stderr)
         return 2
-    policy = effective(loaded.data)
+    policy = effective(loaded.data, user_auto_merge())
     clean_facts = dict(facts)
     clean_facts["stops_hit"] = stripped
     ok, reasons = verdict(policy, clean_facts)

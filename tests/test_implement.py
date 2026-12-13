@@ -16,6 +16,18 @@ from packleader.agents.fallback import Attempt, RoleResult
 from packleader.pipeline import state
 from tests.support import temp_dir
 
+_ENV = None
+
+
+def setUpModule():
+    global _ENV
+    _ENV = mock.patch.dict(os.environ, {"PACKLEADER_USER_POLICY": os.path.join(os.path.dirname(os.path.abspath(__file__)), "no_such_user_policy.toml")})
+    _ENV.start()
+
+
+def tearDownModule():
+    _ENV.stop()
+
 
 def _run_cli(argv):
     out = io.StringIO()

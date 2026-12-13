@@ -1,10 +1,24 @@
 """Rules policy bullet tests for BL-73c (Do 3)."""
 
+import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from packleader import rules
 from tests.support import temp_dir
+
+_ENV = None
+
+
+def setUpModule():
+    global _ENV
+    _ENV = mock.patch.dict(os.environ, {"PACKLEADER_USER_POLICY": os.path.join(os.path.dirname(os.path.abspath(__file__)), "no_such_user_policy.toml")})
+    _ENV.start()
+
+
+def tearDownModule():
+    _ENV.stop()
 
 
 class Bl73cRulesPolicyTest(unittest.TestCase):
