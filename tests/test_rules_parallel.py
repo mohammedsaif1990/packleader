@@ -15,10 +15,10 @@ NAG_JOB_LINE = "If a job you started has not reported for 10 minutes, read its .
 
 class Bl81aRulesParallelTest(unittest.TestCase):
     def test_bl81a_t1_block_v7_has_idle_and_stall_bullets(self):
-        self.assertEqual(rules.RULES_VERSION, 7)
+        self.assertEqual(rules.RULES_VERSION, 8)
         block = rules.render()
         self.assertTrue(
-            block.startswith("<!-- packleader:rules begin v7 -->")
+            block.startswith("<!-- packleader:rules begin v8 -->")
         )
         lines = block.split("\n")
         self.assertIn(IDLE_LINE, lines)
@@ -65,7 +65,7 @@ class Bl81aRulesParallelTest(unittest.TestCase):
             self.assertEqual(rules.install(path, block), "updated")
             with open(path, "r", encoding="utf-8", newline="\n") as handle:
                 text = handle.read()
-            self.assertEqual(text.count("begin v7"), 1)
+            self.assertEqual(text.count("begin v8"), 1)
             self.assertNotIn("begin v6", text)
             self.assertTrue(text.startswith(before))
             self.assertTrue(text.endswith(after))

@@ -8,9 +8,9 @@ import re
 import tempfile
 from pathlib import Path
 
-RULES_VERSION = 7
+RULES_VERSION = 8
 
-BEGIN = "<!-- packleader:rules begin v7 -->"
+BEGIN = "<!-- packleader:rules begin v8 -->"
 END = "<!-- packleader:rules end -->"
 
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
@@ -60,6 +60,8 @@ def render(pl_notes=DEFAULT_PL_NOTES, rh_notes=DEFAULT_RH_NOTES) -> str:
         "- Never sit idle on a running job: while Spark, a judge, gates or a review run, start the next independent task (brief or read the next item, write notes, work in another worktree) and run independent work side by side.",
         "- Start every long command in the background so its completion reaches you, and set one fallback check at 10 to 20 minutes: read the job's .rc, .done and .out files yourself.",
         "  When you have been silent for 10 minutes, ask why, check that the process is alive and the output grows, and carry on; a completion notice may never come.",
+        "- Never end a reply with \"I will go on when X ends\" unless a watcher for X runs: for a build, a review or any process or file that is not a `pl` job, start `pl waitfor --pid <pid>` or `pl waitfor --file <path> --timeout <minutes>` with run_in_background, so its notice wakes you.",
+        "  `pl wait <job id>` stays the way to wait for a `pl` job.",
         "- Use the released Packleader (`pl`) and Radarhound (`rh`), installed with `uv tool install packleader@latest`",
         "  and `uv tool install radarhound@latest`; run reviews with the released `rh review`, never a source checkout.",
         "- Never upgrade `pl` or `rh` on your own: uv tools are shared by every session on the machine. An upgrade",
