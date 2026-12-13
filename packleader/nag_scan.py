@@ -140,7 +140,12 @@ def _candidates(home, idle_minutes, max_age_hours, now=None):
                     collected = _status.collect(cwd, peek=True)
                 except Exception:
                     continue
-                if collected.get("ongoing"):
+                moving = [
+                    item
+                    for item in (collected.get("ongoing") or [])
+                    if not item.get("stalled")
+                ]
+                if moving:
                     continue
             try:
                 pending = _nag._pending_tasks(str(transcript), now=now)
