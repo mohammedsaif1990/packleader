@@ -14,6 +14,22 @@ SEEN_NAME = ".status_seen"
 DONE_LIMIT = 20
 LEFT_LIMIT = 5
 LEFT_PREFIX = "- [ ] "
+STALL_MIN = 10
+
+
+def _quiet_min(jobs_dir, job_id, started, now) -> int:
+    try:
+        mtime = (Path(jobs_dir) / (job_id + ".out")).stat().st_mtime
+    except OSError:
+        mtime = None
+    if mtime is not None and mtime > started:
+        base = mtime
+    else:
+        base = started
+    delta = now - base
+    if delta <= 0:
+        return 0
+    return int(delta // 60)
 
 
 def _tag_of(job_id: str) -> str:
@@ -114,6 +130,13 @@ def collect(root, peek=False, backlog=None) -> dict:
             "argv": list(argv),
             "host": host,
         }
+        if name == "RUNNING" and host is None:
+            quiet_min = _quiet_min(jobs_dir, job_id, started, time.time())
+            item["quiet_min"] = quiet_min
+            item["stalled"] = quiet_min >= STALL_MIN
+        else:
+            item["quiet_min"] = None
+            item["stalled"] = False
         if name in ("RUNNING", "UNKNOWN"):
             ongoing.append(item)
         else:
@@ -232,6 +255,8 @@ def render(data: dict) -> str:
                 line += " host %s" % item["host"]
             if item["detail"]:
                 line += " %s" % item["detail"]
+            if item.get("stalled"):
+                line += " quiet %d min, check it" % item["quiet_min"]
             lines.append("  " + line)
     else:
         lines.append("  none")

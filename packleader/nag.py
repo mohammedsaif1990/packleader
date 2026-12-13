@@ -104,11 +104,23 @@ def _pending_tasks(transcript_path, now=None) -> int:
         return 0
 
 
-def _reason(backlog_path, items) -> str:
-    lines = [
-        "Packleader: no job or background task is running and the backlog"
-        " has open items (%s)." % backlog_path
-    ]
+def _reason(backlog_path, items, stalled=()) -> str:
+    if stalled:
+        lines = [
+            "Packleader: a job looks stalled and the backlog has open items"
+            " (%s)." % backlog_path
+        ]
+        for job_id, quiet_min in stalled:
+            lines.append(
+                "Stalled job %s: no output for %d min. Is its process alive?"
+                " Did its .rc or .done file appear? Read its .out, then carry"
+                " on instead of waiting for a notice." % (job_id, quiet_min)
+            )
+    else:
+        lines = [
+            "Packleader: no job or background task is running and the backlog"
+            " has open items (%s)." % backlog_path
+        ]
     for item in items:
         lines.append("- %s" % item)
     lines.append(
@@ -157,9 +169,16 @@ def run(stream, home=None, out=None) -> int:
             has_jobs = (Path(root) / ".packleader" / "jobs").is_dir()
         except OSError:
             has_jobs = False
+        stalled: list = []
         if has_jobs:
             collected = status.collect(root, peek=True)
-            if collected.get("ongoing"):
+            ongoing = collected.get("ongoing")
+            stalled = [
+                (item["id"], item["quiet_min"])
+                for item in (ongoing or [])
+                if item.get("stalled")
+            ]
+            if ongoing and len(stalled) != len(ongoing):
                 return 0
         transcript_path = data.get("transcript_path")
         if isinstance(transcript_path, str) and transcript_path != "":
@@ -202,7 +221,7 @@ def run(stream, home=None, out=None) -> int:
         except OSError:
             pass
         out.write(
-            json.dumps({"decision": "block", "reason": _reason(backlog_path, left)})
+            json.dumps({"decision": "block", "reason": _reason(backlog_path, left, stalled)})
             + "\n"
         )
         return 0
