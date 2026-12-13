@@ -108,6 +108,15 @@ def _build_parser() -> argparse.ArgumentParser:
     wait_parser.add_argument(
         "--poll", type=float, default=60.0, help="poll interval in seconds"
     )
+    waitfor_parser = sub.add_parser("waitfor", help="wait for a process to exit or a file to appear")
+    waitfor_parser.add_argument("--pid", type=int, default=None)
+    waitfor_parser.add_argument("--file", default=None, dest="file_path")
+    waitfor_parser.add_argument(
+        "--poll", type=float, default=5.0, help="poll interval in seconds"
+    )
+    waitfor_parser.add_argument(
+        "--timeout", type=float, default=None, help="give up after this many minutes"
+    )
     status_parser = sub.add_parser("status", help="show job status")
     status_parser.add_argument("--root", default=".", help="project root")
     status_parser.add_argument(
@@ -662,6 +671,33 @@ def main(argv=None) -> int:
             if codes[_job_id] != 0:
                 return codes[_job_id]
         return 0
+    if args.command == "waitfor":
+        if _bad_poll(args.poll):
+            print(
+                "packleader: error: --poll must be > 0",
+                file=sys.stderr,
+            )
+            return 2
+        if (args.pid is None) == (args.file_path is None):
+            print(
+                "packleader: error: give exactly one of --pid and --file",
+                file=sys.stderr,
+            )
+            return 2
+        if args.pid is not None and args.pid <= 0:
+            print(
+                "packleader: error: --pid must be > 0",
+                file=sys.stderr,
+            )
+            return 2
+        if args.timeout is not None and _bad_poll(args.timeout):
+            print(
+                "packleader: error: --timeout must be > 0",
+                file=sys.stderr,
+            )
+            return 2
+        from . import waitfor as _waitfor
+        return _waitfor.run(pid=args.pid, path=args.file_path, poll_s=args.poll, timeout_min=args.timeout)
     if args.command == "status":
         from . import status as _status
         data = _status.collect(
