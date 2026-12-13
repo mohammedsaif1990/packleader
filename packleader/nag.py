@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -11,7 +12,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import status
+from . import offer, status
 
 
 NAG_LIMIT = 2
@@ -133,7 +134,7 @@ def _reason(backlog_path, items, stalled=()) -> str:
     return "\n".join(lines)
 
 
-def run(stream, home=None, out=None) -> int:
+def _run_block(stream, home=None, out=None) -> int:
     """Run the Stop hook; print nothing or one block line, always return 0.
 
     Never raises: any exception, bad or empty stdin, or stdin that is not
@@ -224,6 +225,54 @@ def run(stream, home=None, out=None) -> int:
             json.dumps({"decision": "block", "reason": _reason(backlog_path, left, stalled)})
             + "\n"
         )
+        return 0
+    except Exception:
+        return 0
+
+
+def _offer_note(raw, home) -> str:
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return ""
+        if os.environ.get("PACKLEADER_NO_NAG") == "1":
+            return ""
+        if data.get("stop_hook_active") is True:
+            return ""
+        cwd = data.get("cwd")
+        if isinstance(cwd, str) and cwd != "":
+            root = cwd
+        else:
+            root = os.getcwd()
+        return offer.message(root, home=home)
+    except Exception:
+        return ""
+
+
+def run(stream, home=None, out=None) -> int:
+    """Run the Stop hook: the backlog block, then the update offer (BL-88a).
+
+    Never raises. The offer text goes as a last line of the block's
+    reason, or alone as {"systemMessage": text} when there is no block.
+    """
+    if out is None:
+        out = sys.stdout
+    try:
+        raw = stream.read()
+        buf = io.StringIO()
+        _run_block(io.StringIO(raw), home=home, out=buf)
+        text = buf.getvalue()
+        note = _offer_note(raw, home)
+        if text.strip() != "":
+            payload = json.loads(text)
+            if note != "":
+                payload["reason"] = (
+                    payload["reason"]
+                    + "\nTell the owner in your reply: " + note
+                )
+            out.write(json.dumps(payload) + "\n")
+        elif note != "":
+            out.write(json.dumps({"systemMessage": note}) + "\n")
         return 0
     except Exception:
         return 0

@@ -122,11 +122,11 @@ def busy(own_pids) -> list[str]:
     return entries
 
 
-def latest(pkg: str) -> str:
+def latest(pkg: str, timeout: float = 20) -> str:
     """Return the latest version of pkg on PyPI."""
     url = "https://pypi.org/pypi/%s/json" % pkg
     try:
-        with urllib.request.urlopen(url, timeout=20) as resp:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
         return payload["info"]["version"]
     except (OSError, ValueError) as exc:
