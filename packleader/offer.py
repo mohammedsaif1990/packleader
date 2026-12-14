@@ -1,11 +1,19 @@
-"""Offer a `pl` version and rules refresh in a trailing Stop-hook line (BL-88a)."""
+"""Offer a `pl` version and rules refresh in a trailing Stop-hook line (BL-88a).
+
+Set `[update] auto_pl = true` in the user policy file to install a newer `pl` in the background instead of offering it.
+
+Set `[update] auto_rules = true` in the user policy file to install the current rules block instead of offering it.
+"""
 
 from __future__ import annotations
 
 import json
 import os
 import re
+import subprocess
+import sys
 import time
+import tomllib
 from pathlib import Path
 
 from . import rules
@@ -22,6 +30,36 @@ def _installed() -> str:
     from . import __version__
 
     return __version__
+
+
+def _auto() -> tuple[bool, bool]:
+    try:
+        raw = os.environ.get("PACKLEADER_USER_POLICY")
+        if isinstance(raw, str) and raw != "":
+            path = Path(raw)
+        else:
+            path = Path.home() / ".packleader" / "policy.toml"
+        with open(path, "rb") as handle:
+            data = tomllib.load(handle)
+        if not isinstance(data, dict):
+            return (False, False)
+        table = data.get("update")
+        if not isinstance(table, dict):
+            return (False, False)
+        return (table.get("auto_pl") is True, table.get("auto_rules") is True)
+    except Exception:
+        return (False, False)
+
+
+def _spawn(argv) -> None:
+    subprocess.Popen(
+        argv,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+    )
 
 
 def _parse(text) -> tuple | None:
@@ -96,6 +134,7 @@ def message(root, home=None, now=None) -> str:
         remembered = False
         latest = state.get("latest")
         installed = _installed()
+        auto_pl, auto_rules = _auto()
         parsed_latest = _parse(latest)
         parsed_installed = _parse(installed)
         if (
@@ -106,10 +145,36 @@ def message(root, home=None, now=None) -> str:
             key = "version:" + latest
             old = told.get(key)
             if key not in told or now - old >= TELL_S:
-                lines.append(
-                    'Packleader %s is out (you have %s). Say "upgrade" and I install it when nothing runs: pl upgrade install.'
-                    % (latest, installed)
-                )
+                if auto_pl:
+                    try:
+                        _spawn(
+                            [
+                                sys.executable,
+                                "-m",
+                                "packleader",
+                                "upgrade",
+                                "install",
+                                "--version",
+                                latest,
+                                "--wait",
+                                "30",
+                            ]
+                        )
+                    except OSError:
+                        lines.append(
+                            'Packleader %s is out (you have %s). Say "upgrade" and I install it when nothing runs: pl upgrade install.'
+                            % (latest, installed)
+                        )
+                    else:
+                        lines.append(
+                            "Packleader %s is installing in the background (you have %s); it waits until no pl job or review runs."
+                            % (latest, installed)
+                        )
+                else:
+                    lines.append(
+                        'Packleader %s is out (you have %s). Say "upgrade" and I install it when nothing runs: pl upgrade install.'
+                        % (latest, installed)
+                    )
                 told[key] = now
                 remembered = True
         try:
@@ -125,10 +190,39 @@ def message(root, home=None, now=None) -> str:
                 key = "rules:" + str(root)
                 old = told.get(key)
                 if key not in told or now - old >= TELL_S:
-                    lines.append(
-                        'The Packleader rules in this CLAUDE.md are v%d, the current are v%d. Say "update rules" and I run: pl rules install.'
-                        % (int(match.group(1)), rules.RULES_VERSION)
-                    )
+                    if auto_rules:
+                        try:
+                            result = rules.install(
+                                Path(root) / "CLAUDE.md",
+                                rules.render(*rules.notes_paths()),
+                            )
+                        except Exception:
+                            lines.append(
+                                'The Packleader rules in this CLAUDE.md are v%d, the current are v%d. Say "update rules" and I run: pl rules install.'
+                                % (int(match.group(1)), rules.RULES_VERSION)
+                            )
+                        else:
+                            if result == "updated":
+                                lines.append(
+                                    "The Packleader rules in this CLAUDE.md were v%d, now v%d (installed by auto_rules)."
+                                    % (
+                                        int(match.group(1)),
+                                        rules.RULES_VERSION,
+                                    )
+                                )
+                            else:
+                                lines.append(
+                                    'The Packleader rules in this CLAUDE.md are v%d, the current are v%d. Say "update rules" and I run: pl rules install.'
+                                    % (
+                                        int(match.group(1)),
+                                        rules.RULES_VERSION,
+                                    )
+                                )
+                    else:
+                        lines.append(
+                            'The Packleader rules in this CLAUDE.md are v%d, the current are v%d. Say "update rules" and I run: pl rules install.'
+                            % (int(match.group(1)), rules.RULES_VERSION)
+                        )
                     told[key] = now
                     remembered = True
         if ran or remembered:
