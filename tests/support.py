@@ -11,12 +11,13 @@ import time
 
 def _force(func, p, exc):
     try:
-        os.chmod(p, stat.S_IWRITE)
+        os.chmod(p, stat.S_IRWXU)
     except OSError:
         return
     try:
         func(p)
-    except OSError:
+    except (OSError, TypeError):
+        # TypeError: on POSIX func can be os.open (needs flags); the retry loop in temp_dir tries again.
         pass
 
 
