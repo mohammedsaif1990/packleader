@@ -165,6 +165,12 @@ def _build_parser() -> argparse.ArgumentParser:
     tokens_parser.add_argument("--project", default=None, help="only labels holding this substring")
     tokens_parser.add_argument("--dir", default=None, help="transcripts directory")
     tokens_parser.add_argument("--json", action="store_true", help="print JSON output")
+    health_parser = sub.add_parser("health", help="read-only check of the rules, hooks and recent sessions")
+    health_parser.add_argument("--root", default=".", help="project root")
+    health_parser.add_argument("--dir", default=None, help="transcripts directory")
+    health_parser.add_argument("--home", default=None, help="home directory (default: Path.home())")
+    health_parser.add_argument("--days", type=int, default=7, help="days to cover (default: 7)")
+    health_parser.add_argument("--json", action="store_true", help="print JSON output")
     judge_parser = sub.add_parser(
         "judge", help="build judge prompts and score replies"
     )
@@ -756,6 +762,25 @@ def main(argv=None) -> int:
         else:
             print(_tokens.render(_tokens_data))
         return 0
+    if args.command == "health":
+        if args.days < 1:
+            print(
+                "packleader: error: --days must be >= 1",
+                file=sys.stderr,
+            )
+            return 2
+        from . import health as _health
+        _health_data = _health.collect(
+            args.root, home=args.home, transcripts=args.dir, days=args.days
+        )
+        if args.json:
+            print(json.dumps(_health_data))
+        else:
+            print(_health.render(_health_data))
+        return 1 if any(
+            item.get("level") == "fail"
+            for item in _health_data.get("findings", [])
+        ) else 0
     if args.command == "judge":
         if args.judge_command == "prompt":
             from .judge import prompt as _judge_prompt

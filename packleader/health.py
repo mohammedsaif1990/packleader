@@ -1,0 +1,399 @@
+"""`pl health`: a read-only check of the rules, hooks and recent sessions (BL-89a)."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import rules as _rules
+from . import tokens as _tokens
+
+CONFLICTS = [
+    (
+        "poll-sleep",
+        r"\b(sleep|start-sleep)\b.{0,40}\b(poll|loop|check)|\b(poll|keep checking)\b.{0,40}\b(sleep|start-sleep)\b",
+        "tells the session to poll with sleep; the rules say never poll",
+    ),
+    (
+        "auto-upgrade",
+        r"\b(always|automatically|on your own)\b.{0,40}\b(upgrade|update)\b.{0,20}\b(pl|rh|packleader|radarhound)\b",
+        "tells the session to upgrade pl or rh on its own; the rules allow it only when nothing runs and after announcing",
+    ),
+    (
+        "no-footer",
+        r"\b(skip|omit|drop|no|without)\b.{0,20}\b(done|footer|ongoing)\b.{0,20}\b(line|lines|footer|labels?)\b",
+        "drops the Done/Ongoing/Left footer the rules require",
+    ),
+]
+
+_HOOK_FIX = (
+    "A release install of pl registers the hooks on its next run"
+    " unless PACKLEADER_NO_HOOK=1 is set;"
+    " otherwise add the hook to that settings.json by hand."
+)
+
+_SLEEP_FIX = (
+    "Start long work in the background and wait for its completion notice;"
+    " see the rules block."
+)
+
+
+def _project_name(root) -> str:
+    text = str(root)
+    parts = [part for part in re.split(r"[/\\]+", text) if part != "" and part != "."]
+    while parts and parts[-1] == "..":
+        parts.pop()
+    if not parts:
+        return ""
+    return parts[-1].lower()
+
+
+def _home_base(home):
+    return Path(home) if home is not None else Path.home()
+
+
+def _hook_present(settings_path: Path, event: str, wanted: set) -> bool:
+    try:
+        raw = settings_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    hooks = data.get("hooks")
+    if not isinstance(hooks, dict):
+        return False
+    entries = hooks.get(event)
+    if not isinstance(entries, list):
+        return False
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        inner = item.get("hooks")
+        if not isinstance(inner, list):
+            continue
+        for hook in inner:
+            if isinstance(hook, dict) and hook.get("command") in wanted:
+                return True
+    return False
+
+
+def _strip_rules_block(text: str) -> tuple[list, list]:
+    lines = text.splitlines()
+    begin_at = None
+    for index, line in enumerate(lines):
+        if "packleader:rules begin" in line:
+            begin_at = index
+            break
+    if begin_at is None:
+        return lines, list(range(len(lines)))
+    end_at = None
+    for index in range(begin_at, len(lines)):
+        if "packleader:rules end" in lines[index]:
+            end_at = index
+            break
+    kept_lines: list = []
+    kept_numbers: list = []
+    for index, line in enumerate(lines):
+        if end_at is not None:
+            if begin_at <= index <= end_at:
+                continue
+        else:
+            if index >= begin_at:
+                continue
+        kept_lines.append(line)
+        kept_numbers.append(index + 1)
+    return kept_lines, kept_numbers
+
+
+def _check_rules_project(root, root_str: str, findings: list, ok: list) -> None:
+    try:
+        path = Path(root) / "CLAUDE.md"
+        block = _rules.render(*_rules.notes_paths())
+        word = _rules.check(path, block)
+        if word == "ok":
+            ok.append("rules-project")
+        elif word == "missing":
+            findings.append(
+                {
+                    "id": "rules-project",
+                    "level": "fail",
+                    "what": "No Packleader rules block in %s." % path,
+                    "fix": "Run: pl rules install --root %s" % root_str,
+                }
+            )
+        else:
+            findings.append(
+                {
+                    "id": "rules-project",
+                    "level": "warn",
+                    "what": "The Packleader rules block in %s is out of date." % path,
+                    "fix": "Run: pl rules install --root %s" % root_str,
+                }
+            )
+    except Exception:
+        findings.append(
+            {
+                "id": "rules-project-error",
+                "level": "warn",
+                "what": "The rules-project check failed.",
+                "fix": "Run: pl rules install --root %s" % root_str,
+            }
+        )
+
+
+def _check_hook(kind: str, root_str: str, home, findings: list, ok: list) -> None:
+    try:
+        base = _home_base(home)
+        settings_path = base / ".claude" / "settings.json"
+        if kind == "nag":
+            present = _hook_present(
+                settings_path, "Stop", {_rules.NAG_COMMAND, "pl nag"}
+            )
+            label = "Stop"
+            command = _rules.NAG_COMMAND
+            check_id = "hook-nag"
+        else:
+            present = _hook_present(
+                settings_path, "PreToolUse", {_rules.GUARD_COMMAND}
+            )
+            label = "PreToolUse"
+            command = _rules.GUARD_COMMAND
+            check_id = "hook-guard"
+        if present:
+            ok.append(check_id)
+        else:
+            findings.append(
+                {
+                    "id": check_id,
+                    "level": "warn",
+                    "what": 'The %s hook "%s" is not registered in %s.'
+                    % (label, command, settings_path),
+                    "fix": _HOOK_FIX,
+                }
+            )
+    except Exception:
+        findings.append(
+            {
+                "id": "hook-nag-error" if kind == "nag" else "hook-guard-error",
+                "level": "warn",
+                "what": "The hook check failed.",
+                "fix": _HOOK_FIX,
+            }
+        )
+
+
+def _check_conflicts(root, home, findings: list, ok: list) -> None:
+    try:
+        base = _home_base(home)
+        paths = [Path(root) / "CLAUDE.md", base / ".claude" / "CLAUDE.md"]
+        compiled = [(cid, re.compile(rx, re.IGNORECASE), why) for cid, rx, why in CONFLICTS]
+        hits = 0
+        for path in paths:
+            try:
+                text = Path(path).read_text(encoding="utf-8")
+            except FileNotFoundError:
+                continue
+            except OSError:
+                continue
+            kept_lines, kept_numbers = _strip_rules_block(text)
+            for line, number in zip(kept_lines, kept_numbers):
+                for cid, rx, why in compiled:
+                    if rx.search(line):
+                        hits += 1
+                        findings.append(
+                            {
+                                "id": "conflict:%s" % cid,
+                                "level": "warn",
+                                "what": "%s:%d %s." % (path, number, why),
+                                "fix": "Edit or remove that line in %s." % path,
+                            }
+                        )
+        if hits == 0:
+            ok.append("claude-md-conflicts")
+    except Exception:
+        findings.append(
+            {
+                "id": "claude-md-conflicts-error",
+                "level": "warn",
+                "what": "The claude-md-conflicts check failed.",
+                "fix": "Edit or remove the conflicting line in CLAUDE.md.",
+            }
+        )
+
+
+def _today_date(today):
+    if today is None:
+        return datetime.now(timezone.utc).date()
+    if isinstance(today, datetime):
+        return today.date()
+    return today
+
+
+def _extract_text(message) -> str | None:
+    content = message.get("content")
+    if isinstance(content, list):
+        texts = [
+            block.get("text")
+            for block in content
+            if isinstance(block, dict)
+            and block.get("type") == "text"
+            and isinstance(block.get("text"), str)
+        ]
+        if not texts:
+            return None
+        return "\n".join(texts)
+    if isinstance(content, str):
+        return content
+    return None
+
+
+def _check_sessions(root, home, transcripts, days, today, findings: list, ok: list) -> None:
+    try:
+        base_home = _home_base(home)
+        if transcripts is not None:
+            base = Path(transcripts)
+        else:
+            base = base_home / ".claude" / "projects"
+        try:
+            if not base.is_dir():
+                return
+        except OSError:
+            return
+        project = _project_name(root)
+        data = _tokens.collect(base, days=days, project=project, today=today)
+        rows = data.get("rows") or []
+        total_sleep = 0
+        for row in rows:
+            try:
+                total_sleep += int(row.get("sleep_calls", 0))
+            except (TypeError, ValueError):
+                continue
+        if total_sleep > 0:
+            findings.append(
+                {
+                    "id": "sessions-sleep",
+                    "level": "warn",
+                    "what": "%d long sleep call(s) in the last %d day(s) of this project's sessions."
+                    % (total_sleep, days),
+                    "fix": _SLEEP_FIX,
+                }
+            )
+        else:
+            ok.append("sessions-no-sleep")
+        today_date = _today_date(today)
+        since = today_date - timedelta(days=days - 1)
+        since_ts = datetime(
+            since.year, since.month, since.day, tzinfo=timezone.utc
+        ).timestamp()
+        try:
+            files = sorted(base.rglob("*.jsonl"))
+        except OSError:
+            files = []
+        matched = 0
+        missing = 0
+        for path in files:
+            try:
+                if path.stat().st_mtime < since_ts:
+                    continue
+            except OSError:
+                continue
+            try:
+                handle = open(path, encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            with handle:
+                cwd_value = None
+                last_text = None
+                has_text = False
+                for line in handle:
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(record, dict):
+                        continue
+                    if cwd_value is None:
+                        cwd = record.get("cwd")
+                        if isinstance(cwd, str):
+                            cwd_value = cwd
+                    if record.get("type") != "assistant":
+                        continue
+                    message = record.get("message")
+                    if not isinstance(message, dict):
+                        continue
+                    text = _extract_text(message)
+                    if text is None:
+                        continue
+                    has_text = True
+                    last_text = text
+                if cwd_value is None:
+                    continue
+                parts = [
+                    part
+                    for part in re.split(r"[/\\]+", cwd_value)
+                    if part != ""
+                ]
+                if not parts:
+                    continue
+                if parts[-1].lower() != project:
+                    continue
+                if not has_text:
+                    continue
+                matched += 1
+                if last_text is not None and "Done:" not in last_text:
+                    missing += 1
+        if missing > 0:
+            findings.append(
+                {
+                    "id": "sessions-footer",
+                    "level": "warn",
+                    "what": "%d of %d recent sessions ended without a Done/Ongoing/Left footer."
+                    % (missing, matched),
+                    "fix": "Remind the session of the footer rule, or run: pl rules install --root %s."
+                    % str(root),
+                }
+            )
+        else:
+            ok.append("sessions-footer")
+    except Exception:
+        findings.append(
+            {
+                "id": "sessions-error",
+                "level": "warn",
+                "what": "The sessions check failed.",
+                "fix": _SLEEP_FIX,
+            }
+        )
+
+
+def collect(root, home=None, transcripts=None, days=7, today=None) -> dict:
+    """Collect read-only health findings for `root`."""
+    findings: list = []
+    ok: list = []
+    root_str = str(root)
+    _check_rules_project(root, root_str, findings, ok)
+    _check_hook("nag", root_str, home, findings, ok)
+    _check_hook("guard", root_str, home, findings, ok)
+    _check_conflicts(root, home, findings, ok)
+    _check_sessions(root, home, transcripts, days, today, findings, ok)
+    return {"root": root_str, "findings": findings, "ok": ok}
+
+
+def render(data) -> str:
+    """Render collected health data as text."""
+    findings = data.get("findings") or []
+    ok = data.get("ok") or []
+    lines = ["pl health: %d finding(s), %d ok" % (len(findings), len(ok))]
+    if not findings:
+        lines.append("Everything checked is in order.")
+        return "\n".join(lines)
+    for item in findings:
+        lines.append("[%s] %s" % (item.get("level"), item.get("what")))
+        lines.append("  fix: %s" % item.get("fix"))
+    return "\n".join(lines)
