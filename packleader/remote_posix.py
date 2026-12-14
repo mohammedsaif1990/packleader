@@ -152,7 +152,7 @@ def stop(alias, job_id, pid, host_dir=None) -> bool:
 
 def fetch_out(alias, job_id, local_path, host_dir=None) -> None:
     """Copy the remote ``<id>.out`` over *local_path* (D6)."""
-    remote_win.fetch(alias, job_id + ".out", local_path, host_dir=host_dir)
+    remote_win.fetch(alias, job_id + ".out", local_path, host_dir=host_dir, keep_time=True)
 
 
 def probe(alias) -> str:

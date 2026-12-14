@@ -21,6 +21,8 @@ def _drop_options(args):
         if arg == "-o":
             skip_next = True
             continue
+        if arg == "-p":
+            continue
         kept.append(arg)
     return kept
 
@@ -32,6 +34,7 @@ def _strip_host(path):
 
 
 def _main_scp(args):
+    keep_time = "-p" in args
     rest = _drop_options(args)
     if len(rest) != 2:
         sys.stderr.write("scp: expected SRC DST\n")
@@ -39,7 +42,10 @@ def _main_scp(args):
     src = _strip_host(rest[0])
     dst = _strip_host(rest[1])
     try:
-        shutil.copyfile(src, dst)
+        if keep_time:
+            shutil.copy2(src, dst)
+        else:
+            shutil.copyfile(src, dst)
     except OSError:
         sys.stderr.write("scp: %s: No such file\n" % src)
         return 1

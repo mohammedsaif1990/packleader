@@ -32,6 +32,14 @@ def _quiet_min(jobs_dir, job_id, started, now) -> int:
     return int(delta // 60)
 
 
+def _mirror_quiet_min(jobs_dir, job_id, now) -> object:
+    try:
+        mtime = (Path(jobs_dir) / (job_id + ".out")).stat().st_mtime
+    except OSError:
+        return None
+    return max(0, int((now - mtime) // 60))
+
+
 def _tag_of(job_id: str) -> str:
     parts = job_id.split("-", 2)
     if len(parts) == 3:
@@ -134,6 +142,10 @@ def collect(root, peek=False, backlog=None) -> dict:
             quiet_min = _quiet_min(jobs_dir, job_id, started, time.time())
             item["quiet_min"] = quiet_min
             item["stalled"] = quiet_min >= STALL_MIN
+        elif name == "RUNNING":
+            quiet_min = _mirror_quiet_min(jobs_dir, job_id, time.time())
+            item["quiet_min"] = quiet_min
+            item["stalled"] = quiet_min is not None and quiet_min >= STALL_MIN
         else:
             item["quiet_min"] = None
             item["stalled"] = False

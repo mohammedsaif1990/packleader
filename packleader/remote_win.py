@@ -134,13 +134,13 @@ def run_ps(alias: str, text: str, host_dir=None) -> str:
     return _run(alias, ssh).rstrip()
 
 
-def fetch(alias: str, name: str, local_path, host_dir=None) -> None:
+def fetch(alias: str, name: str, local_path, host_dir=None, keep_time=False) -> None:
     """Copy remote ``<name>`` over *local_path* (one scp call)."""
     if host_dir is None:
         remote = "%s:%s/%s" % (alias, _REMOTE_JOBS, name)
     else:
         remote = "%s:%s/%s" % (alias, str(host_dir).replace("\\", "/"), name)
-    argv = scp_argv() + [
+    argv = scp_argv() + (["-p"] if keep_time else []) + [
         "-o",
         "BatchMode=yes",
         "-o",
@@ -264,4 +264,4 @@ def stop(alias, job_id, pid, host_dir=None) -> bool:
 
 def fetch_out(alias, job_id, local_path, host_dir=None) -> None:
     """Copy the remote ``<id>.out`` over *local_path* (D6)."""
-    fetch(alias, job_id + ".out", local_path, host_dir=host_dir)
+    fetch(alias, job_id + ".out", local_path, host_dir=host_dir, keep_time=True)
