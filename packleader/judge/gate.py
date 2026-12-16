@@ -147,6 +147,8 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS):
                     and "count" not in text.lower()
                     and "N =" not in text
                     and re.search(r"\(\d+\)", text) is None
+                    and re.search(r"\brg\b", text, re.IGNORECASE) is None
+                    and re.search(r"\bhits?\b", text, re.IGNORECASE) is None
                 ):
                     problems.append(
                         "Inventory ### Functions changed shows no grep or "
@@ -183,7 +185,7 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS):
             seen = any(cover.search(btext) for _, btext in bullets)
             if not seen:
                 note = re.compile(
-                    r"^(?:UNVERIFIED|No test)\s*:?\s*Do\b.*\b" + num + r"\b"
+                    r"^\s*(?:[-*]\s+)?(?:UNVERIFIED|No test)\s*:?\s*Do\b.*\b" + num + r"\b"
                 )
                 seen = any(note.search(line) for line in lines)
             if not seen:

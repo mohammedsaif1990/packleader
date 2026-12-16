@@ -8,7 +8,8 @@ import subprocess
 
 CITE_RE = re.compile(
     r"(?:([\w./-]+\.(?:dart|kt|kts|java|xml|arb|md|json|py|php|mjs|cjs|js|"
-    r"ts|tsx|ps1|sh|yaml|yml|toml|cfg|ini|txt))\s*)?:(\d+)(?:-(\d+))?"
+    r"ts|tsx|ps1|sh|yaml|yml|toml|cfg|ini|txt))`?\s*)?"
+    r":(\d+)(?:-(\d+))?((?:,\d+(?:-\d+)?)*)"
 )
 
 SKIP_DIRS = frozenset(
@@ -106,27 +107,36 @@ def scan(doc, roots):
                 "%s not found or ambiguous: cite it with its directory" % name
             )
             continue
-        head = "--- %s:%d" % (name, first)
-        if match.group(3) is not None:
-            head += "-%d" % last
+        pairs = [(first, last)]
+        tail = match.group(4) or ""
+        for item in tail.split(",")[1:]:
+            lo, _, hi = item.partition("-")
+            pairs.append((int(lo), int(hi) if hi else int(lo)))
         try:
             with open(path, "r", encoding="utf-8") as handle:
                 content = handle.read()
         except (OSError, UnicodeError) as exc:
             problems.append("%s: %s" % (name, exc))
-            report.append(head)
+            first_head = "--- %s:%d" % (name, first)
+            if match.group(3) is not None:
+                first_head += "-%d" % last
+            report.append(first_head)
             continue
         file_lines = content.splitlines()
         count = len(file_lines)
-        if first < 1 or first > count:
-            problems.append(
-                "%s:%d beyond end of file (%d lines)" % (name, first, count)
-            )
-        report.append(head)
-        stop = last if last < first + 2 else first + 2
-        for num in range(first, stop + 1):
-            if 1 <= num <= count:
-                report.append(
-                    "   %d: %s" % (num, file_lines[num - 1].strip()[:150])
+        for lo, hi in pairs:
+            head = "--- %s:%d" % (name, lo)
+            if hi != lo:
+                head += "-%d" % hi
+            if lo < 1 or lo > count:
+                problems.append(
+                    "%s:%d beyond end of file (%d lines)" % (name, lo, count)
                 )
+            report.append(head)
+            stop = hi if hi < lo + 2 else lo + 2
+            for num in range(lo, stop + 1):
+                if 1 <= num <= count:
+                    report.append(
+                        "   %d: %s" % (num, file_lines[num - 1].strip()[:150])
+                    )
     return (problems, "\n".join(report))
