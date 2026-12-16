@@ -240,6 +240,7 @@ def validate(data) -> tuple[list[str], list[str]]:
                     roles["reviewer"], "roles.reviewer", _REVIEWER_VALUES, errors
                 )
     host_names: set[str] = set()
+    host_os: dict[str, str] = {}
     if "hosts" in data:
         hosts = data["hosts"]
         if not isinstance(hosts, dict):
@@ -247,6 +248,8 @@ def validate(data) -> tuple[list[str], list[str]]:
         else:
             for name, table in hosts.items():
                 host_names.add(name)
+                if isinstance(table, dict) and isinstance(table.get("os"), str):
+                    host_os[name] = table["os"]
                 dotted = "hosts.%s" % name
                 if not _NAME_RE.match(name):
                     errors.append(
@@ -387,6 +390,15 @@ def validate(data) -> tuple[list[str], list[str]]:
                             errors.append(
                                 "%s.gates.%s: expected non-empty str"
                                 % (dotted, gate_name)
+                            )
+                        elif (
+                            '"' in gate_cmd
+                            and isinstance(table.get("host"), str)
+                            and host_os.get(table["host"]) == "windows"
+                        ):
+                            warnings.append(
+                                "%s.gates.%s: a double quote cannot run on windows host '%s'; the host refuses it (use single quotes or a script file)"
+                                % (dotted, gate_name, table["host"])
                             )
             if "gate_cwd" in table:
                 gate_cwd = table["gate_cwd"]

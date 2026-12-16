@@ -66,7 +66,7 @@ def _split(out, what):
     try:
         num = int(last[len("__PL_RC="):].strip())
     except ValueError:
-        body = out.strip()
+        body = "\n".join(lines[:-1]).strip()
         return (None, body or ("%s exited ?" % what))
     body = ("\n".join(lines[:-1])).strip()
     if num == 0:

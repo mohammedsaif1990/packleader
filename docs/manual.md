@@ -229,7 +229,7 @@ error and warns about unknown keys.
 | `judge_path` | A clone of the repository on this machine that `pl judge run` reads. A member on another host needs it |
 | `forge` | `github`, `gitlab` or `none` |
 | `host` | A host from `[hosts]`; the default is this machine |
-| `gates` | Named shell commands. A gate passes when its exit code is 0 |
+| `gates` | Named shell commands. A gate passes when its exit code is 0. On a Windows host a gate runs under `cmd /c` (or `powershell -Command` when the host has `shell = "powershell"`), and a double quote in it is refused; `pl config check` warns about it (not in 0.0.21; it comes with the next release) |
 | `gate_cwd` | The folder inside the worktree where the gates run |
 | `test_cmd`, `test_globs` | The command and the file patterns for the red run in `pl verify` |
 | `known_failures`, `gate_retry` | Tests that are known to fail on the base, and a retry count for flaky gates |
