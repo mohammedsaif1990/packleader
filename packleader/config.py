@@ -28,7 +28,7 @@ _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths", "busy")
 _MEMBER_FIELDS = (
     "role", "base", "path", "remote", "forge", "host", "gates",
     "test_cmd", "test_globs", "known_failures", "gate_retry",
-    "gate_cwd",
+    "gate_cwd", "judge_path",
 )
 
 
@@ -346,7 +346,8 @@ def validate(data) -> tuple[list[str], list[str]]:
                     )
             _check_opt_str(table, "path", dotted, errors)
             _check_opt_str(table, "remote", dotted, errors)
-            for key in ("path", "remote"):
+            _check_opt_str(table, "judge_path", dotted, errors)
+            for key in ("path", "remote", "judge_path"):
                 if key in table and isinstance(table[key], str) and not table[key].strip():
                     errors.append("%s.%s: must not be empty" % (dotted, key))
             if "forge" in table:

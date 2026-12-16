@@ -225,6 +225,7 @@ error and warns about unknown keys.
 | `role` | The member's role, for example `implementer` |
 | `base` | The branch that rounds start from |
 | `path`, `remote` | Where the repository is, when it is not the project root |
+| `judge_path` | A clone of the repository on this machine that `pl judge run` reads. A member on another host needs it |
 | `forge` | `github`, `gitlab` or `none` |
 | `host` | A host from `[hosts]`; the default is this machine |
 | `gates` | Named shell commands. A gate passes when its exit code is 0 |

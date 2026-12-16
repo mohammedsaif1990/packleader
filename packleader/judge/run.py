@@ -159,14 +159,52 @@ def judge(
         )
         return 2
     entry = product.members[member_id]
-    if entry.path:
+    if entry.judge_path:
+        candidate = Path(entry.judge_path)
+        if candidate.is_absolute():
+            repo_dir = str(candidate)
+        else:
+            repo_dir = str(Path(root) / candidate)
+        repo_from = "judge_path"
+    elif entry.host != "local":
+        _error(
+            "member %s is on host %s: set members.%s.judge_path to a clone "
+            "of its repository on this machine"
+            % (member_id, entry.host, member_id)
+        )
+        return 2
+    elif entry.path:
         candidate = Path(entry.path)
         if candidate.is_absolute():
             repo_dir = str(candidate)
         else:
             repo_dir = str(Path(root) / candidate)
+        repo_from = "path"
     else:
+        if entry.remote:
+            urls, _urls_err = _git(
+                str(root), "config", "--get-regexp", r"^remote\..*\.url$"
+            )
+            known = []
+            for line in (urls or "").splitlines():
+                pair = line.split(None, 1)
+                if len(pair) == 2:
+                    known.append(pair[1].strip())
+            if entry.remote not in known:
+                _error(
+                    "member %s has no path and its remote is not a remote of "
+                    "%s: set members.%s.path or members.%s.judge_path to its "
+                    "clone on this machine"
+                    % (
+                        member_id,
+                        os.path.abspath(str(root)),
+                        member_id,
+                        member_id,
+                    )
+                )
+                return 2
         repo_dir = str(root)
+        repo_from = "the product root"
     try:
         doc_text = Path(document).read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
@@ -182,7 +220,12 @@ def judge(
         _error(sha_err or ("cannot resolve ref %s" % ref))
         return 2
     short = sha[:12]
-    judge_dir = Path(root) / ".packleader" / "judge"
+    print(
+        "judging member %s in %s (%s) at %s (%s)"
+        % (member_id, os.path.abspath(repo_dir), repo_from, ref, short),
+        flush=True,
+    )
+    judge_dir = Path(os.path.abspath(str(root))) / ".packleader" / "judge"
     wt_dir = judge_dir / "wt" / ("%s-%s" % (member_id, short))
     try:
         ignore = judge_dir / ".gitignore"

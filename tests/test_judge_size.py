@@ -163,8 +163,10 @@ class SizeGateTest(unittest.TestCase):
             ):
                 code, out, _ = _run_cli(argv)
             self.assertEqual(code, 1)
+            lines = out.splitlines(keepends=True)
+            self.assertTrue(lines[0].startswith("judging member app in "))
             self.assertEqual(
-                out,
+                "".join(lines[1:]),
                 "- ## Do has 3 items, over the limit of 2 "
                 "(pl plan split-check checks the children): split this plan\n"
                 "GATE: fail 1 problems\n",

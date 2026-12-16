@@ -41,6 +41,7 @@ class Member:
     remote: str | None
     forge: str
     host: str
+    judge_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,7 @@ class Product:
                 remote=table.get("remote"),
                 forge=table.get("forge", "none"),
                 host=table.get("host", "local"),
+                judge_path=table.get("judge_path"),
             )
         return cls(
             name=data["product"],
