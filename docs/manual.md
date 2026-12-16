@@ -120,7 +120,7 @@ shows the real output of each of these commands.
 | Judge | `pl judge run` | First a program checks the document's form and resolves its `file:line` cites. Then a second model scores it from 0 to 10 against the request and the real code. Pass mark: 8. At most 3 tries. |
 | Worktree | `pl worktree add` | One git worktree per task, so tasks run side by side and never touch your checkout. |
 | Put | `pl put` | Places the brief in the worktree and opens a round. It refuses a brief whose last judge try did not pass, or that changed since. |
-| Implement | `pl implement` | Runs the implementer agent on the brief as a background job. |
+| Implement | `pl implement` | Runs the implementer agent on the brief as a background job. A failed run lists the files it left changed; `pl implement` on the same round then tries again. |
 | Gate | `pl gate` | Runs your own commands (tests, lint, build) on the result, on this machine or on a remote host over ssh. |
 | Verify | `pl verify` | Static checks on the diff, plus a "red run": the round's new tests must fail on the base commit. |
 | Commit | `pl commit` | Commits only a round that is implemented, gated and verified. |

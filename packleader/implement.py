@@ -6,7 +6,7 @@ import os
 import shutil
 import sys
 
-from . import config, install_check, jobs
+from . import config, install_check, jobs, put, remote_git
 from .agents import fallback, template
 from .pipeline import rounds, state
 
@@ -55,6 +55,68 @@ def _record(batch, member, n, outcome, agent, model, detail, attempts) -> bool:
     return True
 
 
+LEFT_MAX = 8
+NEW_MAX = 4
+
+
+def _git_out(workdir, host, *args):
+    """Return git's output for the round's worktree, or `None` on any error."""
+    try:
+        if host is not None:
+            out, _ = remote_git.run_git(host, workdir, *args)
+        else:
+            out, _ = put._git(workdir, *args)
+    except (ValueError, OSError):
+        return None
+    return out
+
+
+def _left_lines(workdir, host, batch, member, n):
+    """Return the lines that tell what a failed try left in the worktree."""
+    retry = (
+        "run the same round again with: pl implement %s --member %s --round %s"
+        % (batch, member, n)
+    )
+    out = _git_out(workdir, host, "diff", "--numstat", "--no-renames", "HEAD")
+    if out is None:
+        return [
+            "could not list the files this try changed in %s" % workdir,
+            retry,
+        ]
+    rows = []
+    for line in out.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) != 3:
+            continue
+        removed = int(parts[1]) if parts[1].isdigit() else 0
+        rows.append((-removed, parts[2], parts[0], parts[1]))
+    rows.sort()
+    new_out = _git_out(
+        workdir, host, "ls-files", "--others", "--exclude-standard"
+    )
+    new = [line for line in (new_out or "").splitlines() if line.strip()]
+    if not rows and not new:
+        return ["this try left no changed files in %s" % workdir, retry]
+    lines = [
+        "this try left %d changed and %d new files in %s:"
+        % (len(rows), len(new), workdir)
+    ]
+    for _, path, added, removed in rows[:LEFT_MAX]:
+        lines.append("  +%s -%s %s" % (added, removed, path))
+    if len(rows) > LEFT_MAX:
+        lines.append("  and %d more changed files" % (len(rows) - LEFT_MAX))
+    for path in new[:NEW_MAX]:
+        lines.append("  new %s" % path)
+    if len(new) > NEW_MAX:
+        lines.append("  and %d more new files" % (len(new) - NEW_MAX))
+    lines.append(
+        "a file may be cut short: check each one; put one back with "
+        "git checkout -- <file> in that worktree"
+    )
+    lines.append(retry)
+    return lines
+
+
 def start(root, batch_dir, member=None, round_n=None) -> int:
     """Start a detached implementer run on a put round; return exit code."""
     loaded = config.load(root)
@@ -84,12 +146,21 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
     if "put" not in steps:
         _error("round %s of %s has no put; run pl put first" % (n, member))
         return 2
+    earlier = None
     if "implement" in steps:
-        _error(
-            "round %s of %s was already implemented; "
-            "put the brief again for a new round" % (n, member)
-        )
-        return 2
+        earlier = steps["implement"]
+        if not isinstance(earlier, dict) or earlier.get("outcome") != "FAILED":
+            _error(
+                "round %s of %s was already implemented; "
+                "put the brief again for a new round" % (n, member)
+            )
+            return 2
+        if "commit" in steps:
+            _error(
+                "round %s of %s is already committed; "
+                "put the brief again for a new round" % (n, member)
+            )
+            return 2
     root_abs = os.path.abspath(str(root))
     batch_abs = os.path.abspath(batch)
     pl_path = None
@@ -105,9 +176,41 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
             sys.executable, "-m", "packleader", "_role-run",
             batch_abs, member, str(n), "--root", root_abs,
         ]
+    old_steps = None
+    if earlier is not None:
+        old_steps = dict(steps)
+        tries = earlier.get("earlier_tries")
+        if not isinstance(tries, list):
+            tries = []
+        tries = tries + [
+            {
+                key: value
+                for key, value in earlier.items()
+                if key != "earlier_tries"
+            }
+        ]
+        try:
+            steps.pop("verify", None)
+            steps.pop("gates", None)
+            state.set_step(
+                data, member, n, "implement",
+                outcome="RUNNING", earlier_tries=tries,
+            )
+            state.save(batch, data)
+        except (state.StateError, OSError) as exc:
+            _error(exc)
+            return 2
     try:
         job_id = jobs.start(root, argv, cwd=root_abs, tag="implement")
     except (jobs.JobError, OSError) as exc:
+        if old_steps is not None:
+            rnd["steps"] = old_steps
+            try:
+                state.save(batch, data)
+            except OSError as save_exc:
+                _error(save_exc)
+            _error(exc)
+            return 2
         _error(exc)
         return 2
     try:
@@ -150,6 +253,15 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
         "implementing round %s of %s; wait with: pl wait %s"
         % (n, member, job_id)
     )
+    if earlier is not None:
+        print(
+            "retry: the earlier try (job %s) ended FAILED: %s"
+            % (earlier.get("job"), earlier.get("detail"))
+        )
+        print(
+            "this run starts from the worktree as it is now, "
+            "with whatever that try left changed"
+        )
     return 0
 
 
@@ -221,6 +333,8 @@ def role_run(root, batch_dir, member, round_n) -> int:
     except (template.AgentError, jobs.JobError, OSError) as exc:
         _record(batch, member, n, "FAILED", None, None, str(exc), [])
         print("FAILED %s" % exc)
+        for line in _left_lines(workdir, host_kw.get("host"), batch, member, n):
+            print(line)
         return 1
     attempts = [
         {
@@ -236,6 +350,9 @@ def role_run(root, batch_dir, member, round_n) -> int:
         res.detail, attempts,
     )
     print("%s %s" % (res.outcome, res.detail))
+    if res.outcome != "DONE":
+        for line in _left_lines(workdir, host_kw.get("host"), batch, member, n):
+            print(line)
     if not stored:
         return 1
     return 0 if res.outcome == "DONE" else 1
