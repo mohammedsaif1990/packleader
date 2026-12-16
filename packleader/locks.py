@@ -144,10 +144,14 @@ def _steal(path: Path, is_stale) -> bool:
     return False
 
 
-def acquire(name: str, pid=None) -> Lock:
+def acquire(name: str, pid=None, directory=None) -> Lock:
     if pid is None:
         pid = os.getpid()
-    directory = _lock_dir()
+    if directory is not None:
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+    else:
+        directory = _lock_dir()
     path = directory / (name + ".lock")
     try:
         _write_entry(path, pid)

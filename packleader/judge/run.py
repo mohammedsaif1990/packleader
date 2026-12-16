@@ -8,11 +8,13 @@ import os
 import secrets
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import config
 from .. import jobs
+from .. import locks
 from .. import plan
 from ..agents import template
 from ..product import Product
@@ -23,6 +25,8 @@ from . import score as _score
 
 MAX_TRIES = 3
 MAX_VOID = 3
+WT_TRIES = 300
+WT_PAUSE_S = 0.2
 VOID_NOTE = "NOTE no judgement, so no try is used: run the same command again"
 
 RUN_PROMPT = (
@@ -96,6 +100,48 @@ def _entry_head(listing, wt_dir):
             path = None
             head = None
     return None
+
+
+def _wait_lock(directory, name):
+    """Take the named lock in `directory`, waiting while another judge holds it; None when it never frees."""
+    for attempt in range(WT_TRIES):
+        try:
+            return locks.acquire(name, directory=directory)
+        except locks.LockBusy:
+            if attempt == WT_TRIES - 1:
+                return None
+            time.sleep(WT_PAUSE_S)
+
+
+def _ensure_worktree(judge_dir, repo_dir, wt_dir, sha, short):
+    lock = _wait_lock(judge_dir / "locks", "wt-" + locks.worktree_key(wt_dir))
+    if lock is None:
+        _error("another judge is preparing the checkout %s" % wt_dir)
+        return 2
+    try:
+        if wt_dir.exists():
+            listing, list_err = _git(repo_dir, "worktree", "list", "--porcelain")
+            if listing is None:
+                _error(list_err)
+                return 2
+            if _entry_head(listing, str(wt_dir)) != sha:
+                _error("worktree %s is not at %s" % (wt_dir, short))
+                return 2
+        else:
+            try:
+                wt_dir.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                _error(exc)
+                return 2
+            added, add_err = _git(
+                repo_dir, "worktree", "add", "--detach", str(wt_dir), sha
+            )
+            if added is None:
+                _error(add_err)
+                return 2
+        return 0
+    finally:
+        lock.release()
 
 
 def _utc_now():
@@ -237,26 +283,9 @@ def judge(
             ignore.write_text("*\n", encoding="utf-8")
     except OSError:
         pass
-    if wt_dir.exists():
-        listing, list_err = _git(repo_dir, "worktree", "list", "--porcelain")
-        if listing is None:
-            _error(list_err)
-            return 2
-        if _entry_head(listing, str(wt_dir)) != sha:
-            _error("worktree %s is not at %s" % (wt_dir, short))
-            return 2
-    else:
-        try:
-            wt_dir.parent.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            _error(exc)
-            return 2
-        added, add_err = _git(
-            repo_dir, "worktree", "add", "--detach", str(wt_dir), sha
-        )
-        if added is None:
-            _error(add_err)
-            return 2
+    code = _ensure_worktree(judge_dir, repo_dir, wt_dir, sha, short)
+    if code:
+        return code
     _judge = loaded.data.get("judge")
     if isinstance(_judge, dict) and isinstance(_judge.get("gate_modules"), list):
         module_paths = _judge.get("gate_modules")
