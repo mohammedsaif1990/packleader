@@ -69,7 +69,7 @@ class SessionStartHookTest(unittest.TestCase):
             with temp_dir(prefix="pl-test-b1c-home-") as home:
                 root = os.path.join(tmp, "app")
                 os.makedirs(root)
-                bad = rules.render(*rules.notes_paths()).replace("v9", "v1")
+                bad = rules.render(*rules.notes_paths()).replace("v10", "v1")
                 _write(Path(root) / "CLAUDE.md", bad + "\n")
                 _write(Path(home) / ".claude" / "settings.json", _session_hook())
                 missing = os.path.join(tmp, "missing")

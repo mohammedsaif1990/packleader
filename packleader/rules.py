@@ -8,9 +8,9 @@ import re
 import tempfile
 from pathlib import Path
 
-RULES_VERSION = 9
+RULES_VERSION = 10
 
-BEGIN = "<!-- packleader:rules begin v9 -->"
+BEGIN = "<!-- packleader:rules begin v10 -->"
 END = "<!-- packleader:rules end -->"
 
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
@@ -49,6 +49,12 @@ def render(pl_notes=DEFAULT_PL_NOTES, rh_notes=DEFAULT_RH_NOTES) -> str:
         "- End every reply with three labelled lines: **Done:** what finished, **Ongoing:** what is running now,",
         "  **Left:** what remains, starting with what needs the owner.",
         "- When nothing is running, take the next open task from the backlog instead of waiting.",
+        "- Decide and go on: do not ask the owner what to do next, which option to take or whether to continue. Take the",
+        "  option you would recommend, write one line `Decided: <what>, because <why>` and carry on.",
+        "  Ask only for what is the owner's: a push, merge, release, tag or deploy that `pl policy show` does not already",
+        "  allow; deleting or overwriting what you did not create; spending money; installing or downloading a tool; a",
+        "  secret or access you lack; every `stop_for` item.",
+        "  When you must ask, first finish all work that does not depend on the answer, then put the question last.",
         "- Finish an implemented round with one background `pl round <batch_dir> -m \"<message>\"` (gate, verify and",
         "  commit in one call); run `pl gate`, `pl verify` or `pl commit` alone only to redo a single step.",
         "- Before you open or merge an MR, run `pl policy show` and follow its `action:` line: with auto-merge on, a clean",

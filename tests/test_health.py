@@ -115,7 +115,7 @@ class RulesProjectTest(unittest.TestCase):
                 self.assertIn("rules-project", data["ok"])
         with temp_dir(prefix="pl-test-h1c-") as tmp:
             with temp_dir(prefix="pl-test-h1c-home-") as home:
-                bad = _block().replace("v9", "v1").replace(
+                bad = _block().replace("v10", "v1").replace(
                     "Keep tokens low", "Keep tokens high"
                 )
                 _write(Path(tmp) / "CLAUDE.md", bad + "\n")

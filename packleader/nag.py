@@ -17,6 +17,22 @@ from . import offer, status
 
 NAG_LIMIT = 2
 BUSY_MAX_S = 6 * 3600
+_QUESTION_MARKS = ("?", "\u061f", "\uff1f")
+_QUESTION_TRAIL = "*_`\"')]> \t"
+_QUESTION_TAIL = 2
+_QUESTION_SHOWN = 200
+_FOOTER_RE = re.compile(r"^\W*(?:Done|Ongoing|Left)\W*:", re.IGNORECASE)
+_LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+_ASK_RE = re.compile(
+    r"\b(?:let me know|tell me (?:if|which|whether|what|how)|your call|up to you)\b",
+    re.IGNORECASE,
+)
+_OWNER_RE = re.compile(
+    r"\b(?:push|merg|releas|tag|deploy|publish|delet|remov|overwrit|drop|force|install"
+    r"|download|upgrad|pay|buy|purchas|cost|spend|password|token|secret|credential"
+    r"|access|log ?in|schema|database|migrat|send)",
+    re.IGNORECASE,
+)
 
 
 def _pending_tasks(transcript_path, now=None) -> int:
@@ -153,6 +169,48 @@ def _parallel_reason(backlog_path, items) -> str:
     return "\n".join(lines)
 
 
+def _open_question(text) -> str:
+    """Return the line near the end of a reply that asks the owner what to do, or "".
+
+    A question about an owner item (a push, a delete, a cost, a secret ...) is
+    the owner's to answer and returns "".
+    """
+    if not isinstance(text, str):
+        return ""
+    kept = []
+    fenced = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("```") or line.startswith("~~~"):
+            fenced = not fenced
+            continue
+        if fenced or line == "" or _FOOTER_RE.match(line):
+            continue
+        asks = line.rstrip(_QUESTION_TRAIL).endswith(_QUESTION_MARKS)
+        if _LIST_RE.match(line) and not asks:
+            continue
+        kept.append((line, asks))
+    tail = kept[-_QUESTION_TAIL:]
+    asking = [line for line, asks in tail if asks or _ASK_RE.search(line)]
+    if not asking or any(_OWNER_RE.search(line) for line in asking):
+        return ""
+    return asking[-1]
+
+
+def _decide_reason(question) -> str:
+    shown = question
+    if len(shown) > _QUESTION_SHOWN:
+        shown = shown[:_QUESTION_SHOWN] + "..."
+    lines = [
+        'Packleader: your reply ends by asking the owner: "%s"' % shown,
+        "Decide it yourself: take the option you would recommend, write one line `Decided: <what>, because <why>`, and carry on with the work.",
+        "Ask the owner only for what is theirs: a push, merge, release, tag or deploy that `pl policy show` does not already allow; deleting or overwriting what you did not create; spending money; installing or downloading a tool; a secret or access you lack; every `stop_for` item.",
+        "If this question is one of those, if the work cannot go on without the answer, or if the owner told you to ask first: finish every part that does not depend on the answer, then ask it once more as the last paragraph of your reply and stop.",
+        "If it was not a question to the owner and nothing is left to do, say so in one line and stop.",
+    ]
+    return "\n".join(lines)
+
+
 def _run_block(stream, home=None, out=None) -> int:
     """Run the Stop hook; print nothing or one block line, always return 0.
 
@@ -180,6 +238,17 @@ def _run_block(stream, home=None, out=None) -> int:
             backlog_path = backlog_env
         else:
             backlog_path = os.path.join(root, "BACKLOG.md")
+        if os.environ.get("PACKLEADER_NO_DECIDE") != "1" and (
+            os.path.exists(backlog_path)
+            or os.path.isfile(os.path.join(root, ".packleader", "product.toml"))
+        ):
+            question = _open_question(data.get("last_assistant_message"))
+            if question != "":
+                out.write(
+                    json.dumps({"decision": "block", "reason": _decide_reason(question)})
+                    + "\n"
+                )
+                return 0
         if not os.path.exists(backlog_path):
             return 0
         left = status.read_left(backlog_path, by_priority=True)

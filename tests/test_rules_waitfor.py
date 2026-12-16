@@ -18,10 +18,10 @@ WAIT_LINE = "  `pl wait <job id>` stays the way to wait for a `pl` job."
 
 class Bl87bRulesWaitforTest(unittest.TestCase):
     def test_bl87b_t1_block_v8_has_waitfor_bullet(self):
-        self.assertEqual(rules.RULES_VERSION, 9)
+        self.assertEqual(rules.RULES_VERSION, 10)
         block = rules.render()
         self.assertTrue(
-            block.startswith("<!-- packleader:rules begin v9 -->")
+            block.startswith("<!-- packleader:rules begin v10 -->")
         )
         self.assertIn(WAITFOR_LINE, block)
         self.assertIn(WAIT_LINE, block)
@@ -53,7 +53,7 @@ class Bl87bRulesWaitforTest(unittest.TestCase):
                 )
             self.assertEqual(rules.install(path, block), "updated")
             text = _read(path)
-            self.assertEqual(text.count("begin v9"), 1)
+            self.assertEqual(text.count("begin v10"), 1)
             self.assertNotIn("begin v7", text)
             self.assertTrue(text.startswith("before\n"))
             self.assertTrue(text.endswith("after\n"))
