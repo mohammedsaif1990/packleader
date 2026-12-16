@@ -43,6 +43,8 @@ def main(argv=None) -> int:
             rc = 127
         else:
             rc = proc.returncode
+    if (jobs_dir / (job_id + ".stopped")).exists():
+        return 0
     with open(jobs_dir / (job_id + ".rc"), "w", encoding="utf-8") as handle:
         handle.write("%d\n" % rc)
     with open(jobs_dir / (job_id + ".done"), "w", encoding="utf-8") as handle:
