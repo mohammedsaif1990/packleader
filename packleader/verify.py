@@ -466,6 +466,16 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
                     continue
                 if any(line.endswith(b"\r") for line in entry["added_lines"]):
                     fails.append("%s: added line ends with CR" % path)
+    hints = []
+    if any(text.endswith(": added line ends with CR") for text in fails):
+        hints.append(
+            "added lines end with CR: with core.autocrlf on "
+            "(the default of Git for Windows) "
+            'run "git config core.autocrlf false" in the repository '
+            "and write the changed files again with LF line ends, "
+            'or set eol = "off" under [verify] in '
+            ".packleader/product.toml"
+        )
     flags = []
     if eol_remote_flag is not None:
         flags.append(eol_remote_flag)
@@ -510,7 +520,12 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         test_cmd = cfg_entry.get("test_cmd")
         cmd = _expand_test_cmd(test_cmd, new_tests) if isinstance(test_cmd, str) and test_cmd else None
         if not isinstance(test_cmd, str) or not test_cmd:
-            red_fail = "test_cmd missing for member %s" % member
+            red_fail = (
+                "test_cmd missing for member %s "
+                "(set members.%s.test_cmd in .packleader/product.toml, "
+                'for example "python -m unittest {tests}")'
+                % (member, member)
+            )
             fails.append(red_fail)
             red_on_base = {"rc": None, "ok": False}
         elif cmd is None:
@@ -623,6 +638,8 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         print("FAIL %s" % text)
     for text in flags:
         print("FLAG %s" % text)
+    for text in hints:
+        print("HINT %s" % text)
     for line in red_tail:
         print(line)
     if "skipped" in red_on_base:
