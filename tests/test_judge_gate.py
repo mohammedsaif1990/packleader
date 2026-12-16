@@ -268,11 +268,11 @@ class CitesGitTest(unittest.TestCase):
         self.assertIn("   3: ", report)
         self.assertIn("--- pkg/a.txt:4", report)
         self.assertIn(
-            "c.txt not found or ambiguous: cite it with its directory",
+            "c.txt is ambiguous: found as other/c.txt, pkg/b/c.txt; cite it with its directory",
             problems,
         )
         self.assertIn(
-            "zz.txt not found or ambiguous: cite it with its directory",
+            "zz.txt not found: cite it with its directory",
             problems,
         )
         self.assertIn(
@@ -288,11 +288,11 @@ class CitesWalkTest(unittest.TestCase):
             problems, report = cites.scan(CITED_DOC, [tmp])
         self.assertIn("--- pkg/a.txt:2-3", report)
         self.assertIn(
-            "c.txt not found or ambiguous: cite it with its directory",
+            "c.txt is ambiguous: found as other/c.txt, pkg/b/c.txt; cite it with its directory",
             problems,
         )
         self.assertIn(
-            "zz.txt not found or ambiguous: cite it with its directory",
+            "zz.txt not found: cite it with its directory",
             problems,
         )
         self.assertIn(

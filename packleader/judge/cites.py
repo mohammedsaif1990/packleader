@@ -5,10 +5,14 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from pathlib import Path
+
+from .. import config
+from ..product import Product
 
 CITE_RE = re.compile(
     r"(?:([\w./-]+\.(?:dart|kt|kts|java|xml|arb|md|json|py|php|mjs|cjs|js|"
-    r"ts|tsx|ps1|sh|yaml|yml|toml|cfg|ini|txt))`?\s*)?"
+    r"ts|tsx|ps1|sh|yaml|yml|toml|cfg|ini|txt|go|rs|c|h|cc|cpp|hpp|cs|rb|swift|gradle|properties|html|css|scss|sql|proto|tmpl|tpl|vue))`?\s*)?"
     r":(\d+)(?:-(\d+))?((?:,\d+(?:-\d+)?)*)"
 )
 
@@ -65,6 +69,30 @@ def _index(roots):
     return entries, by_base
 
 
+def member_dir(root, member):
+    """Return (directory, error): the repository whose files the cites of `member` name."""
+    loaded = config.load(root)
+    if loaded.errors:
+        return (None, "; ".join(loaded.errors))
+    try:
+        product = Product.from_config(loaded.data)
+    except ValueError as exc:
+        return (None, str(exc))
+    if member not in product.members:
+        return (None, "unknown member %s" % member)
+    entry = product.members[member]
+    if entry.judge_path:
+        base = entry.judge_path
+    elif entry.host != "local":
+        return (None, "member %s is on host %s: set members.%s.judge_path to a clone of its repository on this machine" % (member, entry.host, member))
+    elif entry.path:
+        base = entry.path
+    else:
+        return (str(root), None)
+    candidate = Path(base)
+    return (str(candidate if candidate.is_absolute() else Path(root) / candidate), None)
+
+
 def scan(doc, roots):
     """Check every file:line cite; return (problems, report)."""
     matches = list(CITE_RE.finditer(doc))
@@ -103,9 +131,17 @@ def scan(doc, roots):
                         path = os.path.join(root, rel)
                         break
         if path is None:
-            problems.append(
-                "%s not found or ambiguous: cite it with its directory" % name
-            )
+            if len(uniq) > 1:
+                shown = ", ".join(uniq[:5])
+                if len(uniq) > 5:
+                    shown += ", ..."
+                problems.append(
+                    "%s is ambiguous: found as %s; cite it with its directory" % (name, shown)
+                )
+            else:
+                problems.append(
+                    "%s not found: cite it with its directory" % name
+                )
             continue
         pairs = [(first, last)]
         tail = match.group(4) or ""

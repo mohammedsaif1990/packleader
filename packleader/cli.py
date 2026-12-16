@@ -205,6 +205,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="root directory (repeatable)",
     )
+    judge_gate.add_argument("--member", default=None, help="member id: its repository is the first root")
     judge_cites = judge_sub.add_parser(
         "cites", help="resolve file:line cites"
     )
@@ -215,6 +216,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="root directory (repeatable)",
     )
+    judge_cites.add_argument("--member", default=None, help="member id: its repository is the first root")
     judge_run = judge_sub.add_parser("run", help="run a judged try")
     judge_run.add_argument("document", help="document file (UTF-8)")
     judge_run.add_argument(
@@ -890,15 +892,23 @@ def main(argv=None) -> int:
             return 1
         if args.judge_command == "gate":
             from .judge import gate as _judge_gate
+            from .judge import cites as _judge_cites
             try:
                 _gate_text = Path(args.file).read_text(encoding="utf-8")
             except (OSError, UnicodeError) as exc:
                 print("packleader: error: %s" % exc, file=sys.stderr)
                 return 2
             _gate_roots = args.root if args.root else ["."]
+            project_root = _gate_roots[0]
+            if args.member is not None:
+                directory, error = _judge_cites.member_dir(project_root, args.member)
+                if error is not None:
+                    print("packleader: error: %s" % error, file=sys.stderr)
+                    return 2
+                _gate_roots = [directory] + [r for r in _gate_roots if r != directory]
             _gate_problems = _judge_gate.check(
                 _judge_gate.document(_gate_text), _gate_roots,
-                max_items=config.judge_max_items(config.load(_gate_roots[0]).data),
+                max_items=config.judge_max_items(config.load(project_root).data),
             )
             for _gate_problem in _gate_problems:
                 print("- %s" % _gate_problem)
@@ -915,6 +925,13 @@ def main(argv=None) -> int:
                 print("packleader: error: %s" % exc, file=sys.stderr)
                 return 2
             _cites_roots = args.root if args.root else ["."]
+            project_root = _cites_roots[0]
+            if args.member is not None:
+                directory, error = _judge_cites.member_dir(project_root, args.member)
+                if error is not None:
+                    print("packleader: error: %s" % error, file=sys.stderr)
+                    return 2
+                _cites_roots = [directory] + [r for r in _cites_roots if r != directory]
             _cites_problems, _cites_report = _judge_cites.scan(
                 _cites_text, _cites_roots
             )
