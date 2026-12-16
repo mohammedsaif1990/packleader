@@ -1,0 +1,36 @@
+name: Bug report
+description: Something crashed, misled you, or did not do what its help says
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: pl --version
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options: [Windows, Linux, macOS]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you ran and what happened
+      description: The command and its output. Remove secrets, tokens and private code.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: health
+    attributes:
+      label: pl health output (for problems with rules or hooks)
+      render: text

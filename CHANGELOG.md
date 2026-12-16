@@ -1,0 +1,197 @@
+# Changelog
+
+All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
+Versions before 1.0 may change commands and file formats.
+
+## Unreleased
+
+- `pl gate` refuses while a listed process runs on the host
+- Gate and verify jobs are judged by their exit code
+- Say that --root must be the project root
+- `pl rebase` re-records a round's base after a worktree rebase
+- Parallel by default (rules v9, nag nudges while work runs)
+- The canary's stop check waits for a quick agent in a window
+
+## 0.0.21 (2026-12-15)
+
+- `pl status` marks a silent host job as stalled
+
+## 0.0.20 (2026-12-14)
+
+- Opt-in auto install of Packleader and rules updates from the Stop-hook offer
+- `pl health`, a read-only check of rules, hooks, CLAUDE.md conflicts and recent sessions
+- /pl-health and /pl-fix slash commands via pl health --install-commands, plus two health fixes
+
+## 0.0.19 (2026-12-14)
+
+- The Stop hook offers a new pl version and a refreshed rules block
+- Fix test cleanup helper on macOS: keep owner rwx and ignore TypeError from os.open
+
+## 0.0.18 (2026-12-13)
+
+- `pl waitfor`: block until a process exits or a file appears
+- Rules v8: wait with pl waitfor for anything that is not a pl job
+## 0.0.17 (2026-12-13)
+
+- Status, nag: see a stalled job
+- Nag scan: a project with only stalled jobs counts as idle
+## 0.0.16 (2026-12-13)
+
+- `pl worktree` and pl put for a member on a remote host
+- `pl implement` runs the agent on a remote member's host
+- `pl gate` runs a remote round's gates on the member's host
+- `pl verify` checks a remote round on the member's host
+- Rules block v7 and nag text: never idle on a job, never wait on a notice alone
+- `pl commit` commits a remote round on the member's host
+- Policy: auto-merge when clean as a user-level default
+## 0.0.15 (2026-12-12)
+
+- Add judge run --parent and stale-child check in split-check
+- Add a plan size gate to the pre-judge gate
+- Confine the ro form of the claude agent template
+- `pl nag` scan and pl nag schedule
+
+## 0.0.14 (2026-12-11)
+
+- Gate: short failure report, known failures and flaky retry in pl round
+- Remote: stop kills the whole process tree on hosts without setsid; CI fail-fast off
+- Canary: kill leftover processes of finished jobs on cleanup
+- Verify: kill the whole process tree when red-on-base times out
+- Commit: refuse when the tree changed after verify or a gate
+- Gate: placeholders {branch} {worktree} {base_sha} and a per-gate cwd
+- Verify: {test_classes} placeholder in test_cmd
+- Add judge.gate_modules: project gate rule modules
+- Plan: split-check command for parent and child plans
+- Add [policy] config table and pl policy show
+- Rules block v6: follow the project merge policy
+- Add policy.verdict and pl policy verdict
+## 0.0.13 (2026-12-11)
+
+- `pl nag` stays quiet while background tasks run; lists by priority
+- Tests: canary leak check compares against a snapshot
+- Tokens: label a transcript by its first cwd
+- Jobs: `pl job start --expect <path>`
+- Jobs: `pl watch`/`pl wait` report STOPPED after `pl job stop`
+- Rules: drop the per-item /compact rule from the rules block, v5
+- Release: 0.0.13
+
+## 0.0.12 (2026-12-10)
+
+- Jobs and locks detect pid reuse; runner writes its own .pid
+- Stale lock and guard takeover by rename (atomic steal)
+- Watch freshness from the filesystem clock; absolute activity globs
+- Runner script-path check, Windows timeout fallback, cmd-unsafe batch argv, host start cleanup
+- `pl guard-sleep` PreToolUse hook refuses long sleep polling
+- Push pl round (tip line on single steps, rules block v4)
+- `pl tokens` reports per-day, per-project token use from transcripts
+- Release: 0.0.12
+
+## 0.0.11 (2026-12-10)
+
+- --poll must be a finite number > 0
+- Member path and remote must not be empty strings
+- Role model and effort must not be empty strings
+- Banner measures its own stream; FORCE_COLOR honoured
+- BL-15, BL-16, BL-17: tests for the hook installer and the CI workflow layout
+- Privacy and stdlib check hardening
+- Release: 0.0.11
+
+## 0.0.10 (2026-12-09)
+
+- `pl job` start --host runs jobs on Linux and macOS hosts over ssh
+- B5b-1: gate keys in the pack and pl gate runs a member's gates detached
+- The shipped claude implementer template can run shell commands
+- B5b-2: pl verify checks a round's diff against its base
+- B5b-3: red-on-base inside pl verify
+- B5b-4: pl commit
+- Token rules in the Packleader rules block (v3)
+- `pl round`
+- Release: 0.0.10
+
+## 0.0.9 (2026-12-09)
+
+- Canary review findings
+- BL-30c-1: pl upgrade check
+- B6a-2d: --host-dir for host jobs
+- B6a-2d: BL-36 test fakes accept host_dir
+- `pl status`
+- Ongoing line shows the job detail
+- `pl nag` Stop hook points idle sessions at the backlog
+- Stop hook command fails open when pl lacks nag
+- BL-30c-2: pl upgrade install with a safe hand-off on Windows
+- `pl judge` prompt and pl judge score (minors capped at 2)
+- `pl judge` gate and pl judge cites
+- Open-question pattern needs a space after 'if none'
+- `pl judge` run with pinned read, try counter and history
+- `pl plan` new creates the audit folder skeleton
+- A finished rc=0 job is judged by its output tail; FAILED names the match
+- `pl init` writes a valid product pack in one command
+- Canary check 7 runs a real shell command inside the agent
+- Only an installed release registers Claude Code hooks
+- `pl wait` takes several job ids
+- BL-46, BL-48: gate phrases may wrap lines; BL-28 T6 test no longer leaks a temp dir
+- `pl init` quotes a root holding a space or shell character in its next hint
+- B5a-2: pipeline state.json and the generated tracker block for a batch
+- B5a-1: pl worktree add|list|remove for a local member
+- B5a-3: pl put places a judged brief in a member worktree and opens a round
+- B5a-4: pl implement runs the implementer role detached, with fallback
+- Release: 0.0.9
+- Test: start_handoff expects the Windows no-window flag on every OS
+
+## 0.0.8 (2026-12-08)
+
+- B6a-2a: one ssh connection per remote step (-EncodedCommand)
+- B6a-2b: watch rides out short ssh drops for host jobs
+- B6a-2c: cmd metacharacters in host job commands
+- `pl agent` list shows where an agent is; remote agents
+- No console windows on Windows; remote state race
+- Release: 0.0.8
+
+## 0.0.7 (2026-12-08)
+
+- B6a-1a: ssh/scp transport to a Windows host (remote_win)
+- B6a-1b: pl job start --host (Windows host over ssh)
+- Release: 0.0.7
+
+## 0.0.6 (2026-12-07)
+
+- Feat(rules): field-notes paths per machine from PACKLEADER_PL_NOTES / PACKLEADER_RH_NOTES
+- Release: 0.0.6
+
+## 0.0.5 (2026-12-07)
+
+- Feat(rules): pl registers a SessionStart hook so every Claude Code session loads the rules; upgrade rule
+- Release: 0.0.5
+
+## 0.0.4 (2026-12-07)
+
+- Npm: launcher package that runs the PyPI release; release job publishes it
+- Feat(rules): pl rules show/install/check writes the working rules block into CLAUDE.md
+- Fix(jobs): PATH-order exe on Windows, failure tail in wait/watch, self-ignoring jobs dir, setup hint
+- Release: 0.0.4
+
+## 0.0.3 (2026-12-07)
+
+- Fix(agents): rooted prompt paths are absolute on Python 3.13 Windows too
+- Release: 0.0.3
+
+## 0.0.2 (2026-12-07)
+
+- Feat(b3a): agent templates, shipped agents, fixed prompts, pl agent
+- Fix(b3a): refuse cmd.exe-parsed arguments, check custom templates, pl agent reads the project
+- Feat(b3b): agent canary 1-6, run-and-wait with timeout kill, exe on the job PATH
+- Feat(b3c): role runs fall back to the next agent on limit output
+- Fix(b3c): canary review findings and sandbox cleanup
+- Test: one retrying temp-dir helper for tests that start jobs; Attempt.job_id
+- Fix(b3c): fallback review findings (classify window, exit 0 check, errors kept)
+- Release: 0.0.2
+
+## 0.0.1 (2026-12-05)
+
+- Chore: start Packleader (license, readme, git settings)
+- Feat(b1): package skeleton, banner, product pack config, product model, CLI
+- Feat(b1b): privacy check, git hooks, CI matrix, installed-release check
+- B1b round 3: privacy and stdlib gates fail closed on encodings and missing input
+- Feat(b2): local runner, detached jobs, watch events, host locks
+- Fix(b2): jobs run in the project, failures exit non-zero, lock and id races closed
+- Ci: release workflow publishing to PyPI through trusted publishing

@@ -1,0 +1,266 @@
+# Packleader manual
+
+This manual covers installing `pl`, setting up a project, running one task, background jobs, the
+merge policy, and every command and config key. Every command also has `--help`.
+
+- [Install](#install)
+- [Set up a project](#set-up-a-project)
+- [Run one task](#run-one-task)
+- [Long work](#long-work)
+- [Policy](#policy)
+- [Command reference](#command-reference)
+- [Config reference](#config-reference)
+- [Environment variables](#environment-variables)
+- [Tools around it](#tools-around-it)
+
+## Install
+
+You need Python 3.12 or newer and git. Pick one:
+
+```sh
+uv tool install packleader        # recommended
+pipx install packleader
+pip install packleader
+npx packleader --version          # no install: the npm launcher runs it through uvx or pipx
+```
+
+Check it:
+
+```sh
+pl --version
+pl agent list                     # which agent CLIs were found
+```
+
+On its first run, an installed `pl` adds three hooks to `~/.claude/settings.json` and prints one
+line for each:
+
+| Hook | Command | What it does |
+|------|---------|--------------|
+| SessionStart | loads the rules | A new Claude Code session starts with the Packleader rules |
+| Stop | `pl nag` | An idle session is pointed at the open backlog, or at parallel work while a job runs |
+| PreToolUse | `pl guard-sleep` | A `sleep` of 60 seconds or more in a shell command is refused |
+
+Set `PACKLEADER_NO_HOOK=1` before the first run to register none of them.
+
+Before an upgrade, run `pl upgrade check`. It tells you whether a Packleader job is running,
+because every session on the machine shares the installed tool.
+
+## Set up a project
+
+Run this in the root of your git repository:
+
+```sh
+pl init --product shop --member app:implementer
+# edit .packleader/product.toml as shown below
+pl config check
+pl rules install --root .
+pl health
+```
+
+`pl init` writes `.packleader/product.toml`. A product has one or more members. A member is one
+repository with one role. The file that `pl init` writes holds the member and commented examples.
+You add three things yourself: the gates, the test command, and the implementer role.
+
+```toml
+version = "0.0.21"
+schema = 1
+product = "shop"
+
+[members.app]
+role = "implementer"
+base = "main"
+gates = { test = "python -m unittest discover -s tests" }
+test_cmd = "python -m unittest {tests}"
+
+[roles.implementer]
+agent = "claude"
+```
+
+| Key | Why you need it |
+|-----|-----------------|
+| `gates` | Named shell commands that must exit 0 before a round is committed. Without a gate, nothing is proven. |
+| `test_cmd` | The command for the red run. `pl verify` puts the round's test files in place of `{tests}` (or their class names in place of `{test_classes}`) and runs it on the base commit, where it must fail. |
+| `[roles.implementer]` | The agent CLI that writes the code. `pl implement` stops with "roles.implementer is not set" without it. |
+
+`pl config check` in 0.0.21 reports `ok` when `test_cmd` or `[roles.implementer]` is missing, so
+check these two yourself. The judge role needs no entry: it defaults to the `claude` CLI.
+
+**On Windows**, git's default `core.autocrlf=true` checks files out with CRLF line endings, and
+`pl verify` then fails every changed file with "added line ends with CR". Before you create the
+first worktree, run `git config core.autocrlf false` in the repository, or turn the check off
+with `[verify]` `eol = "off"` in `product.toml`.
+
+`pl rules install` adds the working rules to `CLAUDE.md`. `pl health` is read-only and tells you
+what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text.
+
+## Run one task
+
+You do not type these commands yourself. You ask Claude Code for a change, and the rules block
+tells it to work this way:
+
+```sh
+pl plan new add-discount                 # creates audit/01-add-discount/ with skeleton files
+# the brain writes your request into source.md, then fills in plan.md and brief_app_r1.md
+pl judge run --source audit/01-add-discount/source.md audit/01-add-discount/brief_app_r1.md
+pl worktree add add-discount             # isolated worktree on a new branch
+pl put --worktree add-discount audit/01-add-discount audit/01-add-discount/brief_app_r1.md
+pl implement audit/01-add-discount       # returns at once and prints a job id
+pl wait <job id>                         # ends when the agent has finished
+pl round audit/01-add-discount -m "Add a percent discount"    # gate, verify, commit
+pl policy show                           # may this be merged without asking?
+```
+
+The audit folder (`audit/01-add-discount`) is the "batch" that `pl put`, `pl implement` and
+`pl round` take. [docs/demo.md](https://github.com/mohammedsaif1990/packleader/blob/main/docs/demo.md)
+shows the real output of each of these commands.
+
+| Step | Command | What it checks or does |
+|------|---------|------------------------|
+| Plan | `pl plan new` | Creates an audit folder. Every plan, brief, score and report is kept as a file. |
+| Judge | `pl judge run` | First a program checks the document's form and resolves its `file:line` cites. Then a second model scores it from 0 to 10 against the request and the real code. Pass mark: 8. At most 3 tries. |
+| Worktree | `pl worktree add` | One git worktree per task, so tasks run side by side and never touch your checkout. |
+| Put | `pl put` | Places the brief in the worktree and opens a round. It refuses a brief whose last judge try did not pass, or that changed since. |
+| Implement | `pl implement` | Runs the implementer agent on the brief as a background job. |
+| Gate | `pl gate` | Runs your own commands (tests, lint, build) on the result, on this machine or on a remote host over ssh. |
+| Verify | `pl verify` | Static checks on the diff, plus a "red run": the round's new tests must fail on the base commit. |
+| Commit | `pl commit` | Commits only a round that is implemented, gated and verified. |
+
+`pl round` runs gate, verify and commit in one call.
+
+### The brief
+
+`pl plan new` writes `brief_<member>_r1.md` as a skeleton with `TBD` marks. Before the judge model
+is called, a program (`pl judge gate`) checks the form of the brief and refuses it when:
+
+- a `TBD` is left;
+- `## Inventory` is missing, or lacks one of its seven parts: Functions changed, Siblings,
+  Registration, Edges, Harness, State readers, Tests pinning today;
+- "Functions changed" lists callers without a grep or a count;
+- a test bullet (`- T1 (Do 1): ...`) names no literal value to assert, or has no "Red on base:"
+  clause that says why the test fails on the code as it is today;
+- a `file:line` cite does not resolve in the repository (`pl judge cites` runs this check alone).
+
+### The judge output
+
+```text
+model score 9 | Every citation checks out and all three asks are covered. [...]
+- K/cosmetic (-0) Tests T1-T3 vs Do 2: [...]
+COMPUTED 10
+RESULT: ok 10
+```
+
+`model score` is the number the judge model gave. Each line below it is one finding: its
+category letter, its severity (`blocking`, `minor` or `cosmetic`) and its cost. `COMPUTED` is 10
+minus the costs, worked out by `pl` with fixed penalties, and it is the score that counts: 8 or
+more passes. A cosmetic finding costs 0, so the two numbers can differ.
+
+If you change a brief after it passed, `pl put` refuses it until it is judged again.
+
+If a gate fails, the round stays open. The brain reads the gate report, writes a fix brief and
+runs another round. Every round keeps its brief, its report and its gate output in the audit
+folder, so you can read later why a change was made.
+
+## Long work
+
+```sh
+pl job start --tag build ./gradlew assemble      # start in the background
+pl wait <job id>                                 # ends when the job ends
+pl waitfor --pid 1234                            # the same for any process
+pl waitfor --file out/report.json --timeout 30   # or for a file to appear
+pl status                                        # running, done and stalled jobs
+```
+
+The rule for the session is: start it in the background, start the next independent task, and
+let the notice wake you. A job that produces no output for a long time is marked as stalled.
+
+## Policy
+
+```sh
+pl policy show
+```
+
+With `auto_merge_when_clean = false`, the brain asks you before every merge. With `true`, a clean
+round is merged and reported afterwards. These always stop for you:
+
+- a database schema change or migration
+- a database write
+- a deploy (a merge is not a deploy)
+- an unresolved major review finding in a high-risk domain
+- a judge score under 8 after 3 tries
+- a test failure not proven to exist already on the base
+
+Add your own with `extra_stop_for = ["..."]`.
+
+The policy is advice that the session must read and follow. `pl` does not open or merge pull
+requests, so it cannot enforce it.
+
+## Command reference
+
+| Command | Purpose |
+|---------|---------|
+| `pl init`, `pl config check` | Create and validate `.packleader/product.toml` |
+| `pl plan new`, `pl plan split-check` | Create an audit folder; check that child plans cover a parent plan |
+| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone |
+| `pl worktree add`, `list`, `remove` | Manage task worktrees |
+| `pl put`, `pl implement` | Open a round with a judged brief; run the implementer |
+| `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
+| `pl rebase` | Record a round's new base after you rebase its worktree. Not in 0.0.21; it comes with the next release |
+| `pl job start`, `state`, `stop`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs |
+| `pl policy show`, `verdict` | The merge policy |
+| `pl rules show`, `install`, `check` | The rules block in `CLAUDE.md` |
+| `pl nag`, `pl guard-sleep` | Claude Code hooks |
+| `pl tokens`, `pl health` | Token use per day and project; a health check |
+| `pl agent list`, `show`, `canary` | Agent templates, and a live test of one agent |
+| `pl upgrade check`, `install` | Upgrade only when no job runs |
+
+## Config reference
+
+The file is `.packleader/product.toml`. Run `pl config check` after every edit: it names each
+error and warns about unknown keys.
+
+| Key | Meaning |
+|-----|---------|
+| `version`, `schema`, `product` | The `pl` version that wrote the file, the schema number (1), and the product name |
+| `[members.<id>]` | One repository |
+| `role` | The member's role, for example `implementer` |
+| `base` | The branch that rounds start from |
+| `path`, `remote` | Where the repository is, when it is not the project root |
+| `forge` | `github`, `gitlab` or `none` |
+| `host` | A host from `[hosts]`; the default is this machine |
+| `gates` | Named shell commands. A gate passes when its exit code is 0 |
+| `gate_cwd` | The folder inside the worktree where the gates run |
+| `test_cmd`, `test_globs` | The command and the file patterns for the red run in `pl verify` |
+| `known_failures`, `gate_retry` | Tests that are known to fail on the base, and a retry count for flaky gates |
+| `[roles.judge]`, `[roles.inventory]`, `[roles.implementer]` | Which agent takes each role: `agent`, `model`, `effort`, `fallback` |
+| `[hosts.<name>]` | A remote machine: `ssh` (an alias from your ssh config), `os`, `shell`, `work_root`, `live_paths`, `busy` |
+| `[agents.<name>]` | Your own agent template: `rw`, `ro`, `model`, `effort`, `env`, `fallback_patterns`, `timeout_s`, `host` |
+| `[judge]` | `rules`: text files added to the judge prompt |
+| `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords` |
+| `[policy]` | `auto_merge_when_clean`, `extra_stop_for` |
+
+`pl init` writes a file with commented examples for the optional sections.
+
+## Environment variables
+
+| Variable | Effect |
+|----------|--------|
+| `PACKLEADER_NO_HOOK=1` | Register no hooks in `~/.claude/settings.json` |
+| `PACKLEADER_NO_NAG=1` | Silence the Stop hook |
+| `PACKLEADER_NO_GUARD=1` | Allow long `sleep` commands |
+| `PACKLEADER_NO_PARALLEL_NAG=1` | No nudge towards parallel work while a job runs. Not in 0.0.21; it comes with the next release |
+
+## Tools around it
+
+| Tool | Role |
+|------|------|
+| [Claude Code](https://claude.com/claude-code) | The brain: plans, briefs, reads reports, drives `pl` |
+| Claude Sonnet, through the `claude` CLI | The judge (any agent template can take the role) |
+| `claude`, `muse`, `codex`, `opencode`, `agy` | Implementer agents, set per role, with a fallback list |
+| git worktrees | One isolated checkout per task |
+| ssh | Jobs, gates and git on remote hosts |
+| Radarhound (`rh`) | Optional code review of a round |
+| `gh`, `glab` | Pull and merge requests, run by the brain |
+| [uv](https://docs.astral.sh/uv/) | Install and upgrade |
+| GitHub Actions | CI on three systems; releases to PyPI and npm |
+
+Packleader itself uses only the Python standard library.

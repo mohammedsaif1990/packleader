@@ -11,6 +11,24 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = []
+keywords = ["claude-code", "ai-agents", "coding-agents", "llm", "developer-tools", "code-quality", "cli"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Build Tools",
+    "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.urls]
+Homepage = "https://github.com/mohammedsaif1990/packleader"
+Documentation = "https://github.com/mohammedsaif1990/packleader/blob/main/docs/manual.md"
+Changelog = "https://github.com/mohammedsaif1990/packleader/blob/main/CHANGELOG.md"
+Issues = "https://github.com/mohammedsaif1990/packleader/issues"
 
 [project.scripts]
 pl = "packleader.cli:entry"

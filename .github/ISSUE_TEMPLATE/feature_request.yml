@@ -1,0 +1,21 @@
+name: Feature request
+description: Something the tool lacks or makes harder than it should be
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you were trying to do
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would have helped
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup
+      description: System, agent CLI, and whether a remote host is involved
