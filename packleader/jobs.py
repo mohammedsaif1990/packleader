@@ -40,6 +40,12 @@ FAIL_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+RC_ONLY_RE = re.compile(r"j\d{8}-\d{6}-(?:gate|verify)-")
+
+
+def _rc_only(job_id) -> bool:
+    return RC_ONLY_RE.match(str(job_id)) is not None
+
 EXIT_CODES = {"DONE": 0, "FAILED": 1, "DIED": 2, "SILENT": 3, "APPROVAL": 4, "STOPPED": 5}
 
 HOST_FAIL_LIMIT = 3
@@ -897,6 +903,8 @@ def watch(
     if finite:
         window = max(1, round(silent_min * 60 / poll_s))
     jobs_dir = _jobs_dir(root)
+    if _rc_only(job_id):
+        fail_regex = None
     _watch_data = _read_json(jobs_dir, job_id)
     host_alias = _watch_data.get("host")
     host_dir = _watch_data.get("host_dir")
@@ -934,7 +942,7 @@ def watch(
             yield Event("STOPPED", "STOPPED %s by pl job stop" % _now_hhmm())
             return
         failed_detail = None
-        if not (current.name == "DONE" and current.rc != 0):
+        if fail_regex is not None and not (current.name == "DONE" and current.rc != 0):
             if current.name == "DONE" and current.rc == 0:
                 _tail = [line for line in text.splitlines() if line.strip()][-TAIL_LINES:]
                 for raw_line in _tail:
