@@ -11,6 +11,7 @@ Versions before 1.0 may change commands and file formats.
 - `pl rebase` re-records a round's base after a worktree rebase
 - Parallel by default (rules v9, nag nudges while work runs)
 - The canary's stop check waits for a quick agent in a window
+- `pl worktree add` and `pl put` work on a remote Windows host
 
 ## 0.0.21 (2026-12-15)
 

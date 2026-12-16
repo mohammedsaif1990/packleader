@@ -224,9 +224,11 @@ def mkdir(host, path):
     if "\x00" in text_path or "\r" in text_path or "\n" in text_path:
         raise ValueError("git argument must not contain NUL, CR or LF")
     if host.os == "windows":
-        text = "New-Item -ItemType Directory -Force -Path %s 2>&1\nWrite-Output \"__PL_RC=$LASTEXITCODE\"" % _ps_quote(
-            text_path
-        )
+        text = (
+            "New-Item -ItemType Directory -Force -Path %s 2>&1\n"
+            "if ($?) { Write-Output \"__PL_RC=0\" } "
+            "else { Write-Output \"__PL_RC=1\" }"
+        ) % _ps_quote(text_path)
     else:
         text = "mkdir -p %s 2>&1\necho \"__PL_RC=$?\"" % shlex.quote(text_path)
     try:
@@ -243,9 +245,11 @@ def write_ignore(host, wt):
     if "\x00" in ignore or "\r" in ignore or "\n" in ignore:
         raise ValueError("git argument must not contain NUL, CR or LF")
     if host.os == "windows":
-        text = "Set-Content -NoNewline -Path %s -Value '*' 2>&1\nWrite-Output \"__PL_RC=$LASTEXITCODE\"" % _ps_quote(
-            ignore
-        )
+        text = (
+            "Set-Content -NoNewline -Path %s -Value '*' 2>&1\n"
+            "if ($?) { Write-Output \"__PL_RC=0\" } "
+            "else { Write-Output \"__PL_RC=1\" }"
+        ) % _ps_quote(ignore)
     else:
         text = "printf '*\\n' > %s 2>&1\necho \"__PL_RC=$?\"" % shlex.quote(ignore)
     try:
