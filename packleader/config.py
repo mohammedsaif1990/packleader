@@ -146,6 +146,20 @@ def load(root) -> Loaded:
         with open(path, "rb") as handle:
             data = tomllib.load(handle)
     except FileNotFoundError:
+        try:
+            in_git = (Path(root) / ".git").exists()
+        except OSError:
+            in_git = False
+        if in_git:
+            return Loaded(
+                path=path,
+                data={},
+                errors=[
+                    "%s: not found (%s is a git checkout: --root must be the project root that holds .packleader, not a member worktree; or run pl init to create it)"
+                    % (path, root)
+                ],
+                warnings=[],
+            )
         return Loaded(
             path=path,
             data={},
