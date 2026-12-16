@@ -47,11 +47,9 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
     steps = rnd.get("steps")
     if not isinstance(steps, dict):
         steps = {}
-    if "implement" not in steps:
-        _error(
-            "round %s of %s has no implement; run pl implement first"
-            % (n, member)
-        )
+    refusal = rounds.implement_refusal(steps, n, member)
+    if refusal is not None:
+        _error(refusal)
         return 2
     host_name = rnd.get("host")
     if host_name:

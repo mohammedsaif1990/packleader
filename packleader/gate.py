@@ -104,11 +104,9 @@ def start(root, batch_dir, names, member=None, round_n=None) -> int:
     steps = rnd.get("steps")
     if not isinstance(steps, dict):
         steps = {}
-    if "implement" not in steps:
-        _error(
-            "round %s of %s has no implement; run pl implement first"
-            % (n, member)
-        )
+    refusal = rounds.implement_refusal(steps, n, member)
+    if refusal is not None:
+        _error(refusal)
         return 2
     members_cfg = loaded.data.get("members")
     cfg_entry: dict = {}

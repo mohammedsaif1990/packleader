@@ -59,3 +59,32 @@ def resolve(data, batch, member, round_n):
         if rnd is None:
             raise RoundError("no round %s for member %s" % (n, member))
     return (member, n, rnd)
+
+
+def implement_refusal(steps, n, member):
+    """Return the text that refuses a round whose implement step is not done, else None.
+
+    `steps` is the round's `steps` dict. A missing step, an outcome of FAILED
+    and an outcome of RUNNING refuse; every other step (no outcome, DONE)
+    passes, as it did before.
+    """
+    if "implement" not in steps:
+        return (
+            "round %s of %s has no implement; run pl implement first"
+            % (n, member)
+        )
+    current = steps["implement"]
+    outcome = current.get("outcome") if isinstance(current, dict) else None
+    if outcome == "FAILED":
+        return (
+            "round %s of %s: the implement step FAILED; "
+            "run pl implement again to retry it" % (n, member)
+        )
+    if outcome == "RUNNING":
+        job = current.get("job")
+        tail = " (job %s)" % job if isinstance(job, str) and job != "" else ""
+        return (
+            "round %s of %s: the implement step is still RUNNING%s; "
+            "wait for it to end" % (n, member, tail)
+        )
+    return None
