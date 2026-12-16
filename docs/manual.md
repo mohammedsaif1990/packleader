@@ -91,6 +91,8 @@ check these two yourself. The judge role needs no entry: it defaults to the `cla
 first worktree, run `git config core.autocrlf false` in the repository, or turn the check off
 with `[verify]` `eol = "off"` in `product.toml`.
 
+`pl verify`, `pl commit` and the tree check ignore an untracked `.radarhound/` folder in a local worktree, so a review run there does not count as part of the round (not in 0.0.21; it comes with the next release).
+
 `pl rules install` adds the working rules to `CLAUDE.md`. `pl health` is read-only and tells you
 what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text.
 

@@ -99,6 +99,8 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
             return (body.encode("utf-8"), "")
         return _git_bytes(worktree, *args)
 
+    # a remote worktree is not changed by the tool-folder exclusion
+    tool_spec = () if remote else fingerprint.TOOL_PATHSPEC
     base_sha = rnd.get("base_sha")
     if not isinstance(base_sha, str) or not base_sha:
         _error("round %s of %s has no base commit" % (n, member))
@@ -184,7 +186,8 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
                         % (name, name)
                     )
     status_out, status_err = git(
-        "-c", "core.quotepath=false", "status", "--porcelain"
+        "-c", "core.quotepath=false", "status", "--porcelain",
+        *tool_spec
     )
     if status_out is None:
         refused.append("git status failed: %s" % status_err)
@@ -205,7 +208,9 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
             print("commit: refused")
             return 1
     try:
-        add_out, add_err = git("add", "-A")
+        add_out, add_err = git(
+            "add", "-A", *tool_spec
+        )
         if add_out is None:
             print("FAIL add: %s" % add_err)
             print("commit: fail")
@@ -249,7 +254,8 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
             print("commit: fail")
             return 1
         clean_out, _clean_err = git(
-            "-c", "core.quotepath=false", "status", "--porcelain"
+            "-c", "core.quotepath=false", "status", "--porcelain",
+            *tool_spec
         )
         if clean_out is None or _decode(clean_out).strip():
             if clean_out is None:

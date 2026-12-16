@@ -413,7 +413,8 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
             _error(unified_err)
             return 2
         listed_out, listed_err = _git_bytes(
-            worktree, "ls-files", "-z", "--others", "--exclude-standard"
+            worktree, "ls-files", "-z", "--others", "--exclude-standard",
+            *fingerprint.TOOL_PATHSPEC
         )
         if listed_out is None:
             _error(listed_err)

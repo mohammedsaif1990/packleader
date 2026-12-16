@@ -8,6 +8,10 @@ import subprocess
 import tempfile
 
 
+# tool output folders that are never part of a round's change.
+TOOL_PATHSPEC = ("--", ".", ":(exclude).radarhound")
+
+
 def tree_fingerprint(worktree) -> str | None:
     """Return the git tree id of the worktree's full working state.
 
@@ -39,6 +43,7 @@ def tree_fingerprint(worktree) -> str | None:
                 [
                     "git", "-C", str(worktree),
                     "-c", "core.autocrlf=false", "add", "-A",
+                    *TOOL_PATHSPEC,
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
