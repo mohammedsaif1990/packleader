@@ -13,10 +13,10 @@ from tests.support import temp_dir
 
 class Bl67RoundTipTest(unittest.TestCase):
     def test_bl67_t1_render_v4(self):
-        self.assertEqual(rules.RULES_VERSION, 8)
+        self.assertEqual(rules.RULES_VERSION, 9)
         block = rules.render()
         self.assertTrue(
-            block.startswith("<!-- packleader:rules begin v8 -->")
+            block.startswith("<!-- packleader:rules begin v9 -->")
         )
         self.assertIn("`pl round <batch_dir> -m ", block)
         self.assertIn("redo a single step", block)
@@ -39,7 +39,7 @@ class Bl67RoundTipTest(unittest.TestCase):
             self.assertEqual(rules.install(path, block), "updated")
             with open(path, "r", encoding="utf-8", newline="") as handle:
                 text = handle.read()
-            self.assertEqual(text.count("begin v8"), 1)
+            self.assertEqual(text.count("begin v9"), 1)
             self.assertNotIn("begin v3", text)
             self.assertIn("pl round", text)
             self.assertEqual(text.splitlines().count("x"), 1)

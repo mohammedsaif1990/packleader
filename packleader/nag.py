@@ -134,6 +134,25 @@ def _reason(backlog_path, items, stalled=()) -> str:
     return "\n".join(lines)
 
 
+def _parallel_reason(backlog_path, items) -> str:
+    lines = [
+        "Packleader: a job or background task is running and the backlog has open items"
+        " (%s)." % backlog_path
+    ]
+    lines.append(
+        "Do not wait on it: start the next item that does not depend on the running work (other files, another worktree) now, in parallel:"
+    )
+    for item in items:
+        lines.append("- %s" % item)
+    lines.append(
+        "Make sure a watcher for the running work exists (run_in_background, pl wait or pl waitfor) so its notice wakes you."
+    )
+    lines.append(
+        "If every open item depends on the running work or waits on the owner, say so in one line and stop."
+    )
+    return "\n".join(lines)
+
+
 def _run_block(stream, home=None, out=None) -> int:
     """Run the Stop hook; print nothing or one block line, always return 0.
 
@@ -170,6 +189,7 @@ def _run_block(stream, home=None, out=None) -> int:
             has_jobs = (Path(root) / ".packleader" / "jobs").is_dir()
         except OSError:
             has_jobs = False
+        running = False
         stalled: list = []
         if has_jobs:
             collected = status.collect(root, peek=True)
@@ -180,18 +200,20 @@ def _run_block(stream, home=None, out=None) -> int:
                 if item.get("stalled")
             ]
             if ongoing and len(stalled) != len(ongoing):
-                return 0
+                running = True
         transcript_path = data.get("transcript_path")
         if isinstance(transcript_path, str) and transcript_path != "":
             if _pending_tasks(transcript_path) > 0:
-                return 0
+                running = True
+        if running and os.environ.get("PACKLEADER_NO_PARALLEL_NAG") == "1":
+            return 0
         session_id = data.get("session_id")
         if (
             not isinstance(session_id, str)
             or re.fullmatch(r"[A-Za-z0-9_-]{1,100}", session_id) is None
         ):
             return 0
-        key = hashlib.sha256("\n".join(left).encode("utf-8")).hexdigest()
+        key = hashlib.sha256((("parallel\n" if running else "") + "\n".join(left)).encode("utf-8")).hexdigest()
         base = Path.home() if home is None else Path(home)
         state_path = base / ".packleader" / "nag" / (session_id + ".json")
         stored = None
@@ -222,7 +244,7 @@ def _run_block(stream, home=None, out=None) -> int:
         except OSError:
             pass
         out.write(
-            json.dumps({"decision": "block", "reason": _reason(backlog_path, left, stalled)})
+            json.dumps({"decision": "block", "reason": _parallel_reason(backlog_path, left) if running else _reason(backlog_path, left, stalled)})
             + "\n"
         )
         return 0

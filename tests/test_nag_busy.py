@@ -107,7 +107,7 @@ def _completion_list(task_id, moment, state="stopped"):
 
 
 class Bl65NagBusyTest(unittest.TestCase):
-    def test_bl65_t1_pending_shell_no_block(self):
+    def test_bl65_t1_pending_shell_parallel_block(self):
         with temp_dir(prefix="pl-test-nag-busy-t1-") as tmp:
             with temp_dir(prefix="pl-test-nag-busy-t1home-") as htmp:
                 _write(os.path.join(tmp, "BACKLOG.md"), T_BACKLOG)
@@ -127,8 +127,13 @@ class Bl65NagBusyTest(unittest.TestCase):
                 with _nag_env():
                     code = nag.run(stream, home=htmp, out=out)
                 self.assertEqual(code, 0)
-                self.assertEqual(out.getvalue(), "")
-                self.assertFalse(
+                payload = _block_payload(out.getvalue())
+                self.assertTrue(
+                    payload["reason"].startswith(
+                        "Packleader: a job or background task is running"
+                    )
+                )
+                self.assertTrue(
                     os.path.exists(
                         os.path.join(htmp, ".packleader", "nag", "s1.json")
                     )
@@ -186,7 +191,12 @@ class Bl65NagBusyTest(unittest.TestCase):
                 with _nag_env():
                     code = nag.run(first, home=htmp, out=out)
                 self.assertEqual(code, 0)
-                self.assertEqual(out.getvalue(), "")
+                payload = _block_payload(out.getvalue())
+                self.assertTrue(
+                    payload["reason"].startswith(
+                        "Packleader: a job or background task is running"
+                    )
+                )
                 later = moment + timedelta(seconds=2)
                 with open(transcript, "a", encoding="utf-8", newline="") as handle:
                     handle.write(json.dumps(_completion_list("a1", later)) + "\n")

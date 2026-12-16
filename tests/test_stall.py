@@ -91,7 +91,7 @@ class StallTest(unittest.TestCase):
             self.assertIn("Stalled job %s: no output for" % job_id, reason)
             self.assertIn("- alpha", reason)
 
-    def test_bl84b_t4_one_moving_job_keeps_nag_quiet(self):
+    def test_bl84b_t4_one_moving_job_parallel_block(self):
         with temp_dir() as tmp:
             stalled_id = "j1-20261213-000000-aaa"
             moving_id = "j2-20261213-000000-bbb"
@@ -103,7 +103,14 @@ class StallTest(unittest.TestCase):
             self.assertEqual([item["stalled"] for item in ongoing], [True, False])
             with temp_dir() as home:
                 raw = _nag_out(tmp, home)
-            self.assertEqual(raw, "")
+            lines = raw.splitlines()
+            self.assertEqual(len(lines), 1)
+            reason = json.loads(lines[0])["reason"]
+            self.assertTrue(
+                reason.startswith(
+                    "Packleader: a job or background task is running"
+                )
+            )
 
     def test_bl84b_t5_host_job_never_stalled_and_reason_default(self):
         with temp_dir() as tmp:

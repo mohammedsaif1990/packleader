@@ -8,9 +8,9 @@ import re
 import tempfile
 from pathlib import Path
 
-RULES_VERSION = 8
+RULES_VERSION = 9
 
-BEGIN = "<!-- packleader:rules begin v8 -->"
+BEGIN = "<!-- packleader:rules begin v9 -->"
 END = "<!-- packleader:rules end -->"
 
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
@@ -57,7 +57,7 @@ def render(pl_notes=DEFAULT_PL_NOTES, rh_notes=DEFAULT_RH_NOTES) -> str:
         "- Keep tokens low: every call re-reads the whole session, so cost grows with calls times context size.",
         "  Never poll with sleep or check loops: start long work in the background and wait for its completion notice.",
         "  Batch small reads into one command, or hand a wide search to a subagent that returns only its conclusion.",
-        "- Never sit idle on a running job: while Spark, a judge, gates or a review run, start the next independent task (brief or read the next item, write notes, work in another worktree) and run independent work side by side.",
+        "- Parallel by default: whatever can run side by side should. When you start a job (Spark, a judge, gates, a build, a review), start the next independent task in the same reply: brief, judge or read the next item, write notes, work in another worktree. Run independent briefs, judges and gates side by side within the host's limits (one heavy build per host). Wait only when every open item depends on the running work or on the owner, and say so in one line.",
         "- Start every long command in the background so its completion reaches you, and set one fallback check at 10 to 20 minutes: read the job's .rc, .done and .out files yourself.",
         "  When you have been silent for 10 minutes, ask why, check that the process is alive and the output grows, and carry on; a completion notice may never come.",
         "- Never end a reply with \"I will go on when X ends\" unless a watcher for X runs: for a build, a review or any process or file that is not a `pl` job, start `pl waitfor --pid <pid>` or `pl waitfor --file <path> --timeout <minutes>` with run_in_background, so its notice wakes you.",

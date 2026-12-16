@@ -140,7 +140,7 @@ class NoBlockTest(unittest.TestCase):
 
 
 class OngoingTest(unittest.TestCase):
-    def test_bl38_t3_ongoing_job_no_block(self):
+    def test_bl38_t3_ongoing_job_parallel_block(self):
         with temp_dir(prefix="pl-test-nag-t3-") as tmp:
             with temp_dir(prefix="pl-test-nag-t3home-") as htmp:
                 _write(os.path.join(tmp, "BACKLOG.md"), T1_BACKLOG)
@@ -165,7 +165,12 @@ class OngoingTest(unittest.TestCase):
                             out=out,
                         )
                 self.assertEqual(code, 0)
-                self.assertEqual(out.getvalue(), "")
+                payload = _block_payload(out.getvalue())
+                self.assertTrue(
+                    payload["reason"].startswith(
+                        "Packleader: a job or background task is running"
+                    )
+                )
                 mocked.assert_called_once_with(tmp, peek=True)
 
 
