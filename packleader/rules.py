@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from . import fsreplace
 
 RULES_VERSION = 10
 
@@ -229,7 +230,7 @@ def _ensure_event_hook(event, entry_hook, home=None) -> str:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
                     handle.write(text)
-                os.replace(tmp_name, settings)
+                fsreplace.replace(tmp_name, settings)
             except BaseException:
                 try:
                     os.unlink(tmp_name)

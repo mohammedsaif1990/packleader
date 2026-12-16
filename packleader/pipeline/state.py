@@ -7,6 +7,7 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from .. import fsreplace
 
 BEGIN = "<!-- pl:state begin -->"
 END = "<!-- pl:state end -->"
@@ -111,7 +112,7 @@ def save(batch_dir, data):
     dst = base / "state.json"
     text = json.dumps(data, indent=2, sort_keys=True) + "\n"
     tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, dst)
+    fsreplace.replace(tmp, dst)
 
 
 def add_round(data, member, *, brief, brief_sha1, worktree, branch, base_sha, host=None):
