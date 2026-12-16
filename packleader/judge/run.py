@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -22,7 +23,7 @@ from . import score as _score
 MAX_TRIES = 3
 
 RUN_PROMPT = (
-    "Follow the judge prompt in .pl-judge-prompt.md exactly (read it first). "
+    "Follow the judge prompt in %s exactly (read it first). "
     "You are read-only. End with only the JSON line."
 )
 
@@ -33,6 +34,13 @@ def _error(msg):
 
 def _warn(msg):
     print("packleader: warning: %s" % msg, file=sys.stderr)
+
+
+def _drop(path):
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 
 def _git(repo, *args):
@@ -283,14 +291,14 @@ def judge(
     if n > MAX_TRIES and not extra_try:
         _error("3 tries used: the owner's go is needed (rerun with --extra-try)")
         return 3
+    prompt_name = ".pl-judge-prompt-%s.md" % secrets.token_hex(6)
+    prompt_file = wt_dir / prompt_name
     try:
         state_dir.mkdir(parents=True, exist_ok=True)
         (state_dir / ("prompt_t%d.md" % n)).write_text(
             built, encoding="utf-8", newline="\n"
         )
-        (wt_dir / ".pl-judge-prompt.md").write_text(
-            built, encoding="utf-8", newline="\n"
-        )
+        prompt_file.write_text(built, encoding="utf-8", newline="\n")
     except OSError as exc:
         _error(exc)
         return 2
@@ -298,6 +306,7 @@ def judge(
     try:
         tpl = template.resolve(role.agent, loaded.data)
     except template.AgentError as exc:
+        _drop(prompt_file)
         _error(exc)
         return 2
     if timeout is not None:
@@ -312,7 +321,7 @@ def judge(
             tpl,
             "ro",
             workdir=str(wt_dir),
-            prompt=RUN_PROMPT,
+            prompt=RUN_PROMPT % prompt_name,
             model=role.model,
             effort=role.effort,
             tag="judge-%s-t%d" % (stem, n),
@@ -322,6 +331,8 @@ def judge(
     except template.AgentError as exc:
         _error(exc)
         return 2
+    finally:
+        _drop(prompt_file)
     print("judge try %d/%d: job %s" % (n, MAX_TRIES, result.job_id))
     try:
         raw_text = jobs.output(root, result.job_id)

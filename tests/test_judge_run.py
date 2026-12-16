@@ -155,7 +155,10 @@ class RunPassFailTest(unittest.TestCase):
             self.assertIn("COMPUTED 10", out)
             self.assertIn("RESULT: ok 10", out)
             self.assertEqual(mock_run.call_args[0][2], "ro")
-            self.assertEqual(mock_run.call_args[1]["prompt"], RUN_PROMPT)
+            self.assertRegex(
+                mock_run.call_args[1]["prompt"],
+                r"^Follow the judge prompt in \.pl-judge-prompt-[0-9a-f]{12}\.md exactly",
+            )
             history_path = (
                 Path(tmp) / ".packleader" / "judge" / "doc" / "history.json"
             )
@@ -172,11 +175,13 @@ class RunPassFailTest(unittest.TestCase):
             )
             names = _wt_names(tmp)
             self.assertEqual(len(names), 1)
-            wt_prompt = (
-                Path(tmp) / ".packleader" / "judge" / "wt" / names[0]
-                / ".pl-judge-prompt.md"
+            wt_files = os.listdir(
+                str(Path(tmp) / ".packleader" / "judge" / "wt" / names[0])
             )
-            self.assertTrue(wt_prompt.exists())
+            self.assertEqual(
+                [name for name in wt_files if name.startswith(".pl-judge-prompt")],
+                [],
+            )
             with open(paths["doc"], "a", encoding="utf-8") as handle:
                 handle.write("Extra line of notes.\n")
             with mock.patch(
@@ -560,7 +565,7 @@ class RunConstantsTest(unittest.TestCase):
         self.assertEqual(MAX_TRIES, 3)
         self.assertEqual(
             RUN_PROMPT,
-            "Follow the judge prompt in .pl-judge-prompt.md exactly "
+            "Follow the judge prompt in %s exactly "
             "(read it first). You are read-only. End with only the JSON line.",
         )
 
