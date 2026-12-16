@@ -191,6 +191,13 @@ def _check_hook(kind: str, root_str: str, home, findings: list, ok: list) -> Non
             label = "Stop"
             command = _rules.NAG_COMMAND
             check_id = "hook-nag"
+        elif kind == "ask":
+            present = _hook_present(
+                settings_path, "PreToolUse", {_rules.ASK_COMMAND}
+            )
+            label = "PreToolUse"
+            command = _rules.ASK_COMMAND
+            check_id = "hook-ask"
         else:
             present = _hook_present(
                 settings_path, "PreToolUse", {_rules.GUARD_COMMAND}
@@ -213,7 +220,7 @@ def _check_hook(kind: str, root_str: str, home, findings: list, ok: list) -> Non
     except Exception:
         findings.append(
             {
-                "id": "hook-nag-error" if kind == "nag" else "hook-guard-error",
+                "id": "hook-%s-error" % kind,
                 "level": "warn",
                 "what": "The hook check failed.",
                 "fix": _HOOK_FIX,
@@ -455,6 +462,7 @@ def collect(root, home=None, transcripts=None, days=7, today=None) -> dict:
     _check_rules_project(root, root_str, findings, ok, home=home)
     _check_hook("nag", root_str, home, findings, ok)
     _check_hook("guard", root_str, home, findings, ok)
+    _check_hook("ask", root_str, home, findings, ok)
     _check_conflicts(root, home, findings, ok)
     _check_sessions(root, home, transcripts, days, today, findings, ok)
     return {"root": root_str, "findings": findings, "ok": ok}

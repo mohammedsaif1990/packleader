@@ -31,14 +31,15 @@ pl --version
 pl agent list                     # which agent CLIs were found
 ```
 
-On its first run, an installed `pl` adds three hooks to `~/.claude/settings.json` and prints one
-line for each:
+On its first run, an installed `pl` adds four hooks (three in 0.0.21) to `~/.claude/settings.json`
+and prints one line for each:
 
 | Hook | Command | What it does |
 |------|---------|--------------|
 | SessionStart | loads the rules | A new Claude Code session starts with the Packleader rules |
 | Stop | `pl nag` | An idle session is pointed at the open backlog, or at parallel work while a job runs. A reply that ends on a question to the owner is sent back once, to decide and go on, unless the question is about an owner item such as a push or a delete (needs a Claude Code version that gives the Stop hook the reply text) |
 | PreToolUse | `pl guard-sleep` | A `sleep` of 60 seconds or more in a shell command is refused |
+| PreToolUse | `pl guard-ask` | The first ask of a question in the ask-the-user dialog is refused once, to decide and go on, unless it is about an owner item such as a push or a delete; the same question asked again is shown. Not in 0.0.21; it comes with the next release |
 
 Set `PACKLEADER_NO_HOOK=1` before the first run to register none of them.
 
@@ -208,7 +209,7 @@ requests, so it cannot enforce it.
 | `pl job start`, `state`, `stop`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs |
 | `pl policy show`, `verdict` | The merge policy |
 | `pl rules show`, `install`, `check` | The rules block in `CLAUDE.md` |
-| `pl nag`, `pl guard-sleep` | Claude Code hooks |
+| `pl nag`, `pl guard-sleep`, `pl guard-ask` | Claude Code hooks |
 | `pl tokens`, `pl health` | Token use per day and project; a health check |
 | `pl agent list`, `show`, `canary` | Agent templates, and a live test of one agent |
 | `pl upgrade check`, `install` | Upgrade only when no job runs |
@@ -247,7 +248,7 @@ error and warns about unknown keys.
 |----------|--------|
 | `PACKLEADER_NO_HOOK=1` | Register no hooks in `~/.claude/settings.json` |
 | `PACKLEADER_NO_NAG=1` | Silence the Stop hook |
-| `PACKLEADER_NO_DECIDE=1` | A reply that ends on a question to the owner is not sent back. Not in 0.0.21; it comes with the next release |
+| `PACKLEADER_NO_DECIDE=1` | A reply that ends on a question to the owner is not sent back, and the ask-the-user dialog is never refused. Not in 0.0.21; it comes with the next release |
 | `PACKLEADER_NO_GUARD=1` | Allow long `sleep` commands |
 | `PACKLEADER_NO_PARALLEL_NAG=1` | No nudge towards parallel work while a job runs. Not in 0.0.21; it comes with the next release |
 | `PYTHONIOENCODING` | `pl` reads stdin and writes its output as UTF-8, also to a file or a pipe on Windows; set this Python variable to choose another encoding |

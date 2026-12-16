@@ -48,7 +48,17 @@ def _hooks():
                                 "timeout": 30,
                             }
                         ],
-                    }
+                    },
+                    {
+                        "matcher": "AskUserQuestion",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": rules.ASK_COMMAND,
+                                "timeout": 30,
+                            }
+                        ],
+                    },
                 ],
             }
         },

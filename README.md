@@ -50,8 +50,9 @@ Then ask Claude Code for a change as you always do. The rules that `pl rules ins
 with `pl`. The [manual](https://github.com/mohammedsaif1990/packleader/blob/main/docs/manual.md)
 shows each step.
 
-On its first run, `pl` adds three hooks to `~/.claude/settings.json`: one loads the rules when a
-session starts, one points an idle session at the open backlog, one refuses long `sleep` polling.
+On its first run, `pl` adds its hooks to `~/.claude/settings.json`: one loads the rules when a
+session starts, one points an idle session at the open backlog, one refuses long `sleep` polling,
+and (after 0.0.21) one refuses once a question that is not the owner's to decide.
 Set `PACKLEADER_NO_HOOK=1` to opt out.
 
 ## What changes

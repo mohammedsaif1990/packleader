@@ -155,6 +155,7 @@ def check(path, block) -> str:
 HOOK_COMMAND = "pl rules show"
 NAG_COMMAND = "pl nag || exit 0"
 GUARD_COMMAND = "pl guard-sleep || exit 0"
+ASK_COMMAND = "pl guard-ask || exit 0"
 
 
 def _ensure_event_hook(event, entry_hook, home=None) -> str:
@@ -283,6 +284,25 @@ def ensure_guard_hook(home=None) -> str:
             "matcher": "Bash|PowerShell",
             "hooks": [
                 {"type": "command", "command": GUARD_COMMAND, "timeout": 30}
+            ],
+        },
+        home,
+    )
+
+
+def ensure_ask_hook(home=None) -> str:
+    """Register the PreToolUse hook for the ask-the-user dialog.
+
+    Returns one word and never raises: "skipped" (no Claude Code, bad
+    settings, or any OSError; nothing is written), "present" (the hook
+    is already registered), or "added" (the hook was appended).
+    """
+    return _ensure_event_hook(
+        "PreToolUse",
+        {
+            "matcher": "AskUserQuestion",
+            "hooks": [
+                {"type": "command", "command": ASK_COMMAND, "timeout": 30}
             ],
         },
         home,

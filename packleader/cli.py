@@ -160,6 +160,7 @@ def _build_parser() -> argparse.ArgumentParser:
     schedule_sub.add_parser("remove", help="remove the OS-scheduled check")
     schedule_sub.add_parser("show", help="show the OS-scheduled check")
     sub.add_parser("guard-sleep", help="PreToolUse hook: refuse long sleep polling")
+    sub.add_parser("guard-ask", help="PreToolUse hook: refuse once a question that is not the owner's")
     tokens_parser = sub.add_parser("tokens", help="token use per day and project from Claude Code transcripts")
     tokens_parser.add_argument("--days", type=int, default=7, help="days to cover (default: 7)")
     tokens_parser.add_argument("--project", default=None, help="only labels holding this substring")
@@ -529,6 +530,18 @@ def entry(argv=None) -> int:
                     % guard_path,
                     file=sys.stderr,
                 )
+            ask_word = _rules_hook.ensure_ask_hook()
+            if ask_word == "added":
+                ask_path = Path.home() / ".claude" / "settings.json"
+                print(
+                    "packleader: added a PreToolUse hook to %s"
+                    " that refuses once a question to the owner"
+                    " that is not the owner's to decide"
+                    " (set PACKLEADER_NO_DECIDE=1 to allow,"
+                    " PACKLEADER_NO_HOOK=1 to not register hooks)"
+                    % ask_path,
+                    file=sys.stderr,
+                )
     except Exception:
         pass
     return main(argv)
@@ -760,6 +773,9 @@ def main(argv=None) -> int:
     if args.command == "guard-sleep":
         from . import guard_sleep as _guard_sleep
         return _guard_sleep.run(sys.stdin)
+    if args.command == "guard-ask":
+        from . import guard_ask as _guard_ask
+        return _guard_ask.run(sys.stdin)
     if args.command == "tokens":
         if args.days < 1:
             print(
