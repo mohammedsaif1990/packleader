@@ -474,8 +474,26 @@ def _print_tail(root, job_id) -> None:
         print(line, file=sys.stderr)
 
 
+def _utf8_streams() -> None:
+    """Read stdin and write stdout and stderr as UTF-8, replacing what cannot be coded.
+
+    The streams are left alone when `PYTHONIOENCODING` is set: that is the user's choice.
+    """
+    if os.environ.get("PYTHONIOENCODING"):
+        return
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
+
 def entry(argv=None) -> int:
     """Console entry point: register the hook, then run the CLI."""
+    _utf8_streams()
     try:
         if os.environ.get("PACKLEADER_NO_HOOK") != "1" and install_check.status() == "release":
             from . import rules as _rules_hook

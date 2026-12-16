@@ -249,6 +249,7 @@ error and warns about unknown keys.
 | `PACKLEADER_NO_NAG=1` | Silence the Stop hook |
 | `PACKLEADER_NO_GUARD=1` | Allow long `sleep` commands |
 | `PACKLEADER_NO_PARALLEL_NAG=1` | No nudge towards parallel work while a job runs. Not in 0.0.21; it comes with the next release |
+| `PYTHONIOENCODING` | `pl` reads stdin and writes its output as UTF-8, also to a file or a pipe on Windows; set this Python variable to choose another encoding |
 
 ## Tools around it
 
