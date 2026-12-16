@@ -291,6 +291,11 @@ def _build_parser() -> argparse.ArgumentParser:
     commit_parser.add_argument("--root", default=".", help="project root")
     commit_parser.add_argument("--member", default=None, help="member id")
     commit_parser.add_argument("--round", type=int, default=None, help="round number")
+    rebase_parser = sub.add_parser("rebase", help="re-record a round's base after rebasing its worktree")
+    rebase_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    rebase_parser.add_argument("--root", default=".", help="project root")
+    rebase_parser.add_argument("--member", default=None, help="member id")
+    rebase_parser.add_argument("--round", type=int, default=None, help="round number")
     round_parser = sub.add_parser("round", help="gate, verify and commit an implemented round in one call")
     round_parser.add_argument("batch_dir", help="batch directory holding state.json")
     round_parser.add_argument("-m", "--message", default=None, help="commit message")
@@ -960,6 +965,11 @@ def main(argv=None) -> int:
             args.root, args.batch_dir, args.message, member=args.member,
             round_n=args.round,
         )
+        _round_tip(args.batch_dir)
+        return rc
+    if args.command == "rebase":
+        from . import rebase as _rebase
+        rc = _rebase.run(args.root, args.batch_dir, member=args.member, round_n=args.round)
         _round_tip(args.batch_dir)
         return rc
     if args.command == "round":

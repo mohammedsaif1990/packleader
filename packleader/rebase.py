@@ -1,0 +1,159 @@
+"""Re-record a round's base after a clean worktree rebase (`pl rebase`, BL-92)."""
+
+from __future__ import annotations
+
+import os
+import sys
+
+from . import config
+from .pipeline import rounds, state
+from .verify import _git_bytes
+
+
+def _error(msg):
+    print("packleader: error: %s" % msg, file=sys.stderr)
+
+
+def _decode(raw):
+    return raw.decode("utf-8", errors="replace")
+
+
+def run(root, batch_dir, member=None, round_n=None) -> int:
+    """Re-record the round base after a rebase; return the process exit code."""
+    loaded = config.load(root)
+    if loaded.errors:
+        for msg in loaded.errors:
+            _error(msg)
+        return 2
+    batch = str(batch_dir)
+    try:
+        data = state.load(batch)
+    except (state.StateError, OSError) as exc:
+        _error(exc)
+        return 2
+    try:
+        member, n, rnd = rounds.resolve(data, batch, member, round_n)
+    except rounds.RoundError as exc:
+        _error(exc)
+        return 2
+    steps = rnd.get("steps")
+    if not isinstance(steps, dict):
+        steps = {}
+    if "implement" not in steps:
+        _error(
+            "round %s of %s has no implement; run pl implement first"
+            % (n, member)
+        )
+        return 2
+    host_name = rnd.get("host")
+    if host_name:
+        from . import remote_git as _rebase_remote_git
+        from . import worktree as _wt
+
+        _found_host, _host_code = _wt.host_of(root, member)
+        if _host_code != 0:
+            return 2
+        if _found_host is None:
+            _error(
+                "round %s of %s was put for host %s, but the member is local"
+                % (n, member, host_name)
+            )
+            return 2
+        if _found_host.name != host_name:
+            _error(
+                "round %s of %s was put for host %s, but the member is on %s"
+                % (n, member, host_name, _found_host.name)
+            )
+            return 2
+        worktree = rnd.get("worktree")
+        if not isinstance(worktree, str) or not worktree:
+            _error(
+                "worktree %s for round %s of %s is not set"
+                % (worktree, n, member)
+            )
+            return 2
+        host = _found_host
+        remote = True
+    else:
+        host = None
+        remote = False
+        worktree = rnd.get("worktree")
+        if not isinstance(worktree, str) or not os.path.isdir(worktree):
+            _error(
+                "worktree %s for round %s of %s is not a directory"
+                % (worktree, n, member)
+            )
+            return 2
+
+    def git(*args):
+        if remote:
+            body, err = _rebase_remote_git.run_git(host, worktree, *args)
+            if body is None:
+                return (None, err)
+            return (body.encode("utf-8"), "")
+        return _git_bytes(worktree, *args)
+
+    if "commit" in steps:
+        _error("round %s of %s is already committed" % (n, member))
+        return 2
+    base_sha = rnd.get("base_sha")
+    if not isinstance(base_sha, str) or not base_sha:
+        _error("round %s of %s has no base commit" % (n, member))
+        return 2
+    head_out, head_err = git("rev-parse", "HEAD")
+    if head_out is None:
+        _error("HEAD unreadable: %s" % head_err)
+        return 2
+    head = _decode(head_out).strip()
+    if head == base_sha:
+        print(
+            "round %s of %s: base already at HEAD %s"
+            % (n, member, head[:12])
+        )
+        return 0
+    anc_out, anc_err = git("merge-base", "--is-ancestor", base_sha, head)
+    if anc_out is None:
+        msg = (
+            "HEAD %s does not contain the round base %s; "
+            "only a rebase onto a newer base is allowed"
+            % (head[:12], base_sha[:12])
+        )
+        if anc_err:
+            msg += " (%s)" % anc_err
+        _error(msg)
+        return 2
+    diff_out, diff_err = git("diff", "--name-only", "--diff-filter=U")
+    if diff_out is None:
+        _error("git diff failed: %s" % diff_err)
+        return 2
+    diff_text = _decode(diff_out).strip()
+    if diff_text:
+        paths = [
+            line.strip()
+            for line in diff_text.splitlines()
+            if line.strip()
+        ]
+        _error(
+            "unmerged paths in the worktree: %s" % ", ".join(paths)
+        )
+        return 2
+    old_base = base_sha
+    fresh_steps = rnd.get("steps")
+    if not isinstance(fresh_steps, dict):
+        fresh_steps = {}
+    fresh_steps.pop("verify", None)
+    fresh_steps.pop("gates", None)
+    rnd["base_sha"] = head
+    rnd["steps"] = fresh_steps
+    try:
+        state.set_step(data, member, n, "rebase", from_sha=old_base, to_sha=head)
+        state.save(batch, data)
+        state.write_tracker(batch, data)
+    except (state.StateError, OSError) as exc:
+        _error(exc)
+        return 2
+    print(
+        "round %s of %s: base %s -> %s; verify and gates cleared, run pl round again"
+        % (n, member, old_base[:12], head[:12])
+    )
+    return 0
