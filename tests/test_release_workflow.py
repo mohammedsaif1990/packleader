@@ -25,6 +25,8 @@ class ReleaseWorkflowTest(unittest.TestCase):
             "exit 1",
             "gh release view",
             "--generate-notes",
+            "--notes-file",
+            "scripts/changelog_section.py",
             "--verify-tag",
             "contents: write",
             "scripts/stdlib_check.py",
