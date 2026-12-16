@@ -539,6 +539,8 @@ def main(argv=None) -> int:
             for error in loaded.errors:
                 print("packleader: error: %s" % error, file=sys.stderr)
             return 1
+        for item in config.notes(loaded.data):
+            print("packleader: note: %s" % item, file=sys.stderr)
         product = Product.from_config(loaded.data)
         print(
             "ok: product %s, %d member(s), %d host(s)"

@@ -32,10 +32,6 @@ product = {product}
 # model = "claude-sonnet-5-5"
 # effort = "medium"
 #
-# [roles.implementer]
-# agent = "claude"
-# fallback = []
-#
 # [hosts.build-box]
 # ssh = "build-box"             # an ssh alias from your ssh config
 # os = "windows"
@@ -43,6 +39,11 @@ product = {product}
 #
 # [judge]
 # rules = ["docs/judge-rules.md"]   # text files appended to the judge prompt's RULES line
+
+# The agent that `pl implement` starts.
+[roles.implementer]
+agent = "claude"
+# fallback = []
 """
 
 
@@ -104,7 +105,7 @@ def run(root, product=None, members=None) -> int:
             seen.add(mid)
             parsed.append((mid, role, base))
     blocks = [
-        "[members.%s]\nrole = %s\nbase = %s"
+        "[members.%s]\nrole = %s\nbase = %s\n# gates = { test = \"python -m unittest discover -s tests\" }\n# test_cmd = \"python -m unittest {tests}\""
         % (mid, json.dumps(role), json.dumps(base))
         for mid, role, base in parsed
     ]

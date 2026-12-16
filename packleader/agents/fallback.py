@@ -49,7 +49,10 @@ def chain(data, role) -> list[tuple[str, str | None, str | None]]:
     table = roles.get(role) if isinstance(roles, dict) else None
     agent = table.get("agent") if isinstance(table, dict) else None
     if not isinstance(agent, str) or not agent.strip():
-        raise template.AgentError("roles.%s is not set" % role)
+        raise template.AgentError(
+            "roles.%s is not set (add [roles.%s] with agent = \"claude\" to .packleader/product.toml)"
+            % (role, role)
+        )
     model = table.get("model")
     effort = table.get("effort")
     items: list[tuple[str, str | None, str | None]] = [

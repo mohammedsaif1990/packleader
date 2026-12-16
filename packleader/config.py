@@ -695,6 +695,32 @@ def validate(data) -> tuple[list[str], list[str]]:
     return (errors, warnings)
 
 
+def notes(data) -> list[str]:
+    """Name the keys a round needs that ``data`` does not set."""
+    if not isinstance(data, dict):
+        return []
+    items: list[str] = []
+    roles = data.get("roles")
+    table = roles.get("implementer") if isinstance(roles, dict) else None
+    agent = table.get("agent") if isinstance(table, dict) else None
+    if not isinstance(agent, str) or not agent.strip():
+        items.append(
+            'roles.implementer is not set: pl implement needs it (add [roles.implementer] with agent = "claude")'
+        )
+    members = data.get("members")
+    if isinstance(members, dict):
+        for member_id, mtable in members.items():
+            if not isinstance(mtable, dict):
+                continue
+            test_cmd = mtable.get("test_cmd")
+            if not isinstance(test_cmd, str) or not test_cmd:
+                items.append(
+                    'members.%s.test_cmd is not set: pl verify needs it to run the new tests on the base commit (example: test_cmd = "python -m unittest {tests}")'
+                    % member_id
+                )
+    return items
+
+
 def judge_max_items(data) -> int:
     """Return the configured judge Do-section item limit (default 5)."""
     judge = data.get("judge") if isinstance(data, dict) else None
