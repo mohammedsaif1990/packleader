@@ -17,10 +17,13 @@ from .. import plan
 from ..agents import template
 from ..product import Product
 from . import gate as _gate
+from . import history as _history
 from . import prompt as _prompt
 from . import score as _score
 
 MAX_TRIES = 3
+MAX_VOID = 3
+VOID_NOTE = "NOTE no judgement, so no try is used: run the same command again"
 
 RUN_PROMPT = (
     "Follow the judge prompt in %s exactly (read it first). "
@@ -275,7 +278,7 @@ def judge(
         return 1
     print("GATE: ok")
     stem = Path(document).stem
-    state_dir = judge_dir / stem
+    state_dir = judge_dir / _history.state_name(root, document)
     history_path = state_dir / "history.json"
     if not history_path.exists():
         history = []
@@ -325,14 +328,27 @@ def judge(
         _error(exc)
         return 2
     prompt_sha1 = hashlib.sha1(built.encode("utf-8")).hexdigest()
-    if history:
-        last = history[-1]
-        if isinstance(last, dict) and last.get("prompt_sha1") == prompt_sha1:
-            _error("unchanged prompt: revise the document before the next try")
-            return 2
-    n = len(history) + 1
+    judged = _history.scored(history)
+    if judged and judged[-1].get("prompt_sha1") == prompt_sha1:
+        _error("unchanged prompt: revise the document before the next try")
+        return 2
+    n = len(judged) + 1
     if n > MAX_TRIES and not extra_try:
-        _error("3 tries used: the owner's go is needed (rerun with --extra-try)")
+        _error(
+            "3 tries used on %s: the owner's go is needed (rerun with --extra-try)"
+            % document
+        )
+        return 3
+    void = 0
+    for entry in reversed(history):
+        if isinstance(entry, dict) and entry.get("result") in _history.SCORED:
+            break
+        void += 1
+    if void >= MAX_VOID and not extra_try:
+        _error(
+            "%d runs in a row on %s gave no judgement: check the judge agent, "
+            "then rerun with --extra-try" % (void, document)
+        )
         return 3
     prompt_name = ".pl-judge-prompt-%s.md" % secrets.token_hex(6)
     prompt_file = wt_dir / prompt_name
@@ -381,6 +397,7 @@ def judge(
         raw_text = jobs.output(root, result.job_id)
     except (OSError, jobs.JobError) as exc:
         print("RESULT: fail unscorable (output: %s)" % exc)
+        print(VOID_NOTE)
         history.append(
             {
                 "try": n,
@@ -415,6 +432,7 @@ def judge(
         return 2
     if result.state != "DONE":
         print("RESULT: fail job %s" % result.state)
+        print(VOID_NOTE)
         history.append(
             {
                 "try": n,
@@ -446,6 +464,7 @@ def judge(
     except _score.ScoreError as exc:
         _error(exc)
         print("RESULT: fail unscorable (%s)" % raw_path)
+        print(VOID_NOTE)
         history.append(
             {
                 "try": n,

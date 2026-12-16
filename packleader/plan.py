@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from . import config
+from .judge import history as _history
 from .product import Product
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -408,10 +409,7 @@ def split_check(parent, children, root=".") -> int:
     percent = (100 * covered // total) if total else 0
     stale = []
     for index, child_path in enumerate(children):
-        history_path = (
-            Path(root) / ".packleader" / "judge"
-            / Path(child_path).stem / "history.json"
-        )
+        history_path = _history.history_file(root, child_path)
         try:
             history_text = history_path.read_text(encoding="utf-8")
         except FileNotFoundError:

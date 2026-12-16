@@ -12,6 +12,7 @@ from pathlib import Path
 from . import remote_git
 from . import worktree
 from .agents import template
+from .judge import history as _history
 from .pipeline import state
 
 
@@ -62,8 +63,7 @@ def run(root, batch_dir, brief, slug, member=None) -> int:
         return 2
     sha = hashlib.sha1(brief_bytes).hexdigest()
     name = Path(brief).name
-    stem = Path(brief).stem
-    history_path = Path(root) / ".packleader" / "judge" / stem / "history.json"
+    history_path = _history.history_file(root, brief)
     if not history_path.exists():
         _error("%s has no judge history; run pl judge run first" % name)
         return 2

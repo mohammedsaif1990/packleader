@@ -117,7 +117,7 @@ shows the real output of each of these commands.
 | Step | Command | What it checks or does |
 |------|---------|------------------------|
 | Plan | `pl plan new` | Creates an audit folder. Every plan, brief, score and report is kept as a file. |
-| Judge | `pl judge run` | First a program checks the document's form and resolves its `file:line` cites. Then a second model scores it from 0 to 10 against the request and the real code. Pass mark: 8. At most 3 tries. |
+| Judge | `pl judge run` | First a program checks the document's form and resolves its `file:line` cites. Then a second model scores it from 0 to 10 against the request and the real code. Pass mark: 8. At most 3 tries for each document. A run that gives no judgement (the reply cannot be read, or the job failed) uses no try (not in 0.0.21; it comes with the next release). |
 | Worktree | `pl worktree add` | One git worktree per task, so tasks run side by side and never touch your checkout. |
 | Put | `pl put` | Places the brief in the worktree and opens a round. It refuses a brief whose last judge try did not pass, or that changed since. |
 | Implement | `pl implement` | Runs the implementer agent on the brief as a background job. A failed run lists the files it left changed; `pl implement` on the same round then tries again. |
