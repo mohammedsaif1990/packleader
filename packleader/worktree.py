@@ -17,6 +17,18 @@ def _error(msg):
     print("packleader: error: %s" % msg, file=sys.stderr)
 
 
+def _left_behind(wt_path, slug, host_name, member, why):
+    """Say that the worktree and branch exist on the host, then why the step failed."""
+    cmd = "pl worktree remove %s" % slug
+    if member:
+        cmd += " --member %s" % member
+    _error(
+        "worktree %s and branch %s were created on host %s, but a later step failed: %s; "
+        "remove the worktree with %s (the branch stays: delete it on the host)"
+        % (wt_path, slug, host_name, why, cmd)
+    )
+
+
 def _git(repo, *args):
     """Run git; return (stdout stripped, "") or (None, message)."""
     extra = {}
@@ -252,11 +264,15 @@ def add(root, slug, member=None, base=None) -> int:
         wt_path = wt_root + "/" + slug
         host = _remote_host(root, entry.host)
         want = base if base is not None else entry.base
-        sha, _sha_err = remote_git.run_git(
+        sha, sha_err = remote_git.run_git(
             host, repo_dir, "rev-parse", "--verify", want + "^{commit}"
         )
         if sha is None:
-            _error("cannot resolve %s" % want)
+            sha, sha_err = remote_git.run_git(
+                host, repo_dir, "rev-parse", "--verify", want + "^{commit}"
+            )
+        if sha is None:
+            _error("cannot resolve %s: %s" % (want, sha_err))
             return 2
         text, list_err = remote_git.run_git(
             host, repo_dir, "worktree", "list", "--porcelain"
@@ -298,11 +314,11 @@ def add(root, slug, member=None, base=None) -> int:
         run_dir = remote_git.join(wt_path, ".packleader/run")
         made, made_err = remote_git.mkdir(host, run_dir)
         if made is None:
-            _error(made_err)
+            _left_behind(wt_path, slug, entry.host, member, made_err)
             return 2
         wrote, wrote_err = remote_git.write_ignore(host, wt_path)
         if wrote is None:
-            _error(wrote_err)
+            _left_behind(wt_path, slug, entry.host, member, wrote_err)
             return 2
         print("worktree %s" % wt_path)
         print("branch %s from %s (%s)" % (slug, want, sha[:12]))
