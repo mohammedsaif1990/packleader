@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import config
 from . import remote_git
 from . import worktree
 from .agents import template
@@ -43,6 +45,17 @@ def _git(repo, *args):
             err = "git %s exited %d" % (" ".join(args), proc.returncode)
         return (None, err)
     return ((proc.stdout or "").strip(), "")
+
+
+def _changed_lines(old, new) -> int:
+    """Count the lines that differ between two byte strings."""
+    a = old.splitlines()
+    b = new.splitlines()
+    total = 0
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag != "equal":
+            total += max(i2 - i1, j2 - j1)
+    return total
 
 
 def run(root, batch_dir, brief, slug, member=None) -> int:
@@ -84,9 +97,29 @@ def run(root, batch_dir, brief, slug, member=None) -> int:
     if judged is None:
         _error("%s was judged by an older pl; judge it again" % name)
         return 2
+    edit_fields = {}
     if judged != sha:
-        _error("%s changed since its last judge try; judge it again" % name)
-        return 2
+        limit = config.judge_edit_lines(config.load(root).data)
+        copy = _history.doc_copy(history_path, judged)
+        if limit > 0 and copy.is_file():
+            try:
+                old_bytes = copy.read_bytes()
+            except OSError:
+                old_bytes = None
+            if old_bytes is not None:
+                edited = _changed_lines(old_bytes, brief_bytes)
+                if edited <= limit:
+                    print("brief %s changed %d line(s) since its passing judge try (limit %d); placing it" % (name, edited, limit))
+                    edit_fields = {"edit_lines": edited, "judged_sha1": judged}
+                else:
+                    _error("%s changed %d lines since its last judge try (limit %d); judge it again" % (name, edited, limit))
+                    return 2
+            else:
+                _error("%s changed since its last judge try; judge it again" % name)
+                return 2
+        else:
+            _error("%s changed since its last judge try; judge it again" % name)
+            return 2
     found, code = worktree.locate(root, slug, member)
     if found is None:
         return code
@@ -145,7 +178,7 @@ def run(root, batch_dir, brief, slug, member=None) -> int:
         )
         report_rel = ".packleader/run/report_%s_r%d.md" % (member_id, n)
         try:
-            state.set_step(data, member_id, n, "put", dest=dest_rel)
+            state.set_step(data, member_id, n, "put", dest=dest_rel, **edit_fields)
             state.save(batch_dir, data)
             state.write_tracker(batch_dir, data)
         except (state.StateError, OSError) as exc:
@@ -186,7 +219,7 @@ def run(root, batch_dir, brief, slug, member=None) -> int:
         _error(exc)
         return 2
     try:
-        state.set_step(data, member_id, n, "put", dest=dest_rel)
+        state.set_step(data, member_id, n, "put", dest=dest_rel, **edit_fields)
         state.save(batch_dir, data)
         state.write_tracker(batch_dir, data)
     except (state.StateError, OSError) as exc:

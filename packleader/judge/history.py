@@ -49,6 +49,11 @@ def history_file(root, document) -> Path:
     return Path(root) / ".packleader" / "judge" / stem / "history.json"
 
 
+def doc_copy(history_path, doc_sha1) -> Path:
+    """Return the file that keeps the judged text with this sha1, beside `history_path`."""
+    return Path(history_path).parent / ("doc_%s.md" % doc_sha1)
+
+
 def scored(history) -> list:
     """Return the entries of `history` that hold a judgement."""
     return [

@@ -155,7 +155,7 @@ category letter, its severity (`blocking`, `minor` or `cosmetic`) and its cost. 
 minus the costs, worked out by `pl` with fixed penalties, and it is the score that counts: 8 or
 more passes. A cosmetic finding costs 0, so the two numbers can differ.
 
-If you change a brief after it passed, `pl put` refuses it until it is judged again.
+If you change a brief after it passed, `pl put` refuses it until it is judged again. With [judge] edit_lines = N in product.toml, a change of at most N lines is placed anyway and recorded in the round; the judged text is kept next to the judge history. This is not in 0.0.21; it comes with the next release.
 
 If a gate fails, the round stays open. The brain reads the gate report, writes a fix brief and
 runs another round. Every round keeps its brief, its report and its gate output in the audit
@@ -236,7 +236,7 @@ error and warns about unknown keys.
 | `[roles.judge]`, `[roles.inventory]`, `[roles.implementer]` | Which agent takes each role: `agent`, `model`, `effort`, `fallback` |
 | `[hosts.<name>]` | A remote machine: `ssh` (an alias from your ssh config), `os`, `shell`, `work_root`, `live_paths`, `busy` |
 | `[agents.<name>]` | Your own agent template: `rw`, `ro`, `model`, `effort`, `env`, `fallback_patterns`, `timeout_s`, `host` |
-| `[judge]` | `rules`: text files added to the judge prompt |
+| `[judge]` | `rules`: text files added to the judge prompt; `edit_lines`: how many lines of a judged brief `pl put` accepts as changed (default 0) |
 | `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords`; `scope`: `"flag"` (default) flags a changed file that the brief does not name, a change away from the lines the brief cites and a file that loses far more lines than the brief cites, `"off"` skips that check |
 | `[policy]` | `auto_merge_when_clean`, `extra_stop_for` |
 

@@ -260,7 +260,8 @@ def judge(
         _error(exc)
         return 2
     try:
-        doc_sha1 = hashlib.sha1(Path(document).read_bytes()).hexdigest()
+        doc_bytes = Path(document).read_bytes()
+        doc_sha1 = hashlib.sha1(doc_bytes).hexdigest()
     except OSError as exc:
         _error(exc)
         return 2
@@ -553,6 +554,8 @@ def judge(
         }
     )
     try:
+        if word == "ok":
+            _history.doc_copy(history_path, doc_sha1).write_bytes(doc_bytes)
         history_path.write_text(
             json.dumps(history, indent=2) + "\n",
             encoding="utf-8",

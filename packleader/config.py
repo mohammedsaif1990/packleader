@@ -11,6 +11,7 @@ PACK_DIR = ".packleader"
 PACK_FILE = "product.toml"
 SCHEMA = 1
 JUDGE_MAX_ITEMS_DEFAULT = 5
+JUDGE_EDIT_LINES_DEFAULT = 0
 
 _PRODUCT_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
@@ -568,7 +569,7 @@ def validate(data) -> tuple[list[str], list[str]]:
             )
         else:
             for _judge_key in _judge_table:
-                if _judge_key not in ("rules", "gate_modules", "max_items"):
+                if _judge_key not in ("rules", "gate_modules", "max_items", "edit_lines"):
                     warnings.append(
                         "unknown key 'judge.%s' ignored" % _judge_key
                     )
@@ -605,6 +606,16 @@ def validate(data) -> tuple[list[str], list[str]]:
                 ):
                     errors.append(
                         "judge.max_items: expected integer 1 or more"
+                    )
+            if "edit_lines" in _judge_table:
+                _judge_edit = _judge_table["edit_lines"]
+                if (
+                    isinstance(_judge_edit, bool)
+                    or not isinstance(_judge_edit, int)
+                    or _judge_edit < 0
+                ):
+                    errors.append(
+                        "judge.edit_lines: expected integer 0 or more"
                     )
     if "verify" in data:
         _verify_table = data["verify"]
@@ -739,3 +750,13 @@ def judge_max_items(data) -> int:
         ):
             return value
     return JUDGE_MAX_ITEMS_DEFAULT
+
+
+def judge_edit_lines(data) -> int:
+    """Return how many lines of a judged brief may change before `pl put` asks for a new try (default 0)."""
+    judge = data.get("judge") if isinstance(data, dict) else None
+    if isinstance(judge, dict):
+        value = judge.get("edit_lines")
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+    return JUDGE_EDIT_LINES_DEFAULT
