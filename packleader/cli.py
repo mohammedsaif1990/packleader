@@ -846,6 +846,9 @@ def main(argv=None) -> int:
             for _line in _lines:
                 print(_line)
             print("COMPUTED %s" % _computed)
+            _note = _judge_score.explain(_data["score"], _computed)
+            if _note is not None:
+                print("NOTE %s" % _note)
             if _computed >= _judge_score.PASS_MARK:
                 print("RESULT: ok %s" % _computed)
                 return 0

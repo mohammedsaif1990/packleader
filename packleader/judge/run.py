@@ -304,6 +304,8 @@ def judge(
         timeout_s = timeout * 60
     else:
         timeout_s = None
+    def _started(job_id):
+        print("judge try %d/%d: job %s started" % (n, MAX_TRIES, job_id), flush=True)
     try:
         result = template.run_and_wait(
             root,
@@ -315,6 +317,7 @@ def judge(
             effort=role.effort,
             tag="judge-%s-t%d" % (stem, n),
             timeout_s=timeout_s,
+            on_start=_started,
         )
     except template.AgentError as exc:
         _error(exc)
@@ -420,6 +423,9 @@ def judge(
     for line in lines:
         print(line)
     print("COMPUTED %s" % computed)
+    note = _score.explain(data["score"], computed)
+    if note is not None:
+        print("NOTE %s" % note)
     if computed >= _score.PASS_MARK:
         print("RESULT: ok %s" % computed)
         word = "ok"

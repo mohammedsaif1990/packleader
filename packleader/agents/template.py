@@ -394,6 +394,7 @@ def run_and_wait(
     clock=time.monotonic,
     sleep=time.sleep,
     host=None,
+    on_start=None,
 ) -> RunResult:
     """Render ``tpl``, start it and poll until it ends or ``timeout_s`` kills it."""
     limit = tpl.timeout_s if timeout_s is None else timeout_s
@@ -415,6 +416,8 @@ def run_and_wait(
         tag=tag,
         **extra,
     )
+    if on_start is not None:
+        on_start(job_id)
     while True:
         current = jobs.state(root, job_id)
         if current.name != "RUNNING":

@@ -65,6 +65,18 @@ def compute(defects):
     return (final, lines)
 
 
+def explain(model_score, computed):
+    """Explain why COMPUTED differs from the model score."""
+    if model_score == computed:
+        return None
+    return (
+        "COMPUTED differs from the model score: it is 10 minus the costs "
+        "in brackets above (a cosmetic finding costs 0; a blocking A or G "
+        "finding caps it at 5 or 4), and RESULT uses COMPUTED with pass "
+        "mark %d" % PASS_MARK
+    )
+
+
 def parse(raw_text):
     """Parse the last JSON line of a raw model reply."""
     text = _ANSI_RE.sub("", raw_text)
