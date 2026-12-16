@@ -36,6 +36,9 @@ if "Read every file in this folder twice" in text:
         sys.exit(1)
     if mode == "quick":
         sys.exit(0)
+    if mode == "slow_quick":
+        time.sleep(4)
+        sys.exit(0)
     time.sleep(60)
     sys.exit(0)
 
@@ -358,6 +361,7 @@ class B3bT5CanaryCacheTest(unittest.TestCase):
 
 
 class B3bT6CanaryUnitsTest(unittest.TestCase):
+    @mock.patch.object(canary, "STOP_SETTLE_S", 60.0)
     def test_b3b_t6_canary_hash_host_names_quick(self):
         with temp_dir(prefix="pl-test-b3b-t6-") as tmp:
             script = _write_fake(tmp)
@@ -533,6 +537,7 @@ class B3cT3ExeHashTest(unittest.TestCase):
 
 
 class B3cT4StopCrashTest(unittest.TestCase):
+    @mock.patch.object(canary, "STOP_SETTLE_S", 60.0)
     def test_b3c_t4_stop_crash_fails(self):
         with temp_dir(prefix="pl-test-b3c-t4-") as tmp:
             script = _write_fake(tmp)
@@ -606,6 +611,7 @@ class BL28Test(unittest.TestCase):
                 canary.cmd_hash(tpl, "m", "e", None, None),
             )
 
+    @mock.patch.object(canary, "STOP_SETTLE_S", 60.0)
     def test_bl28_t3_skip_not_cached(self):
         with temp_dir(prefix="pl-test-bl28-t3-") as tmp:
             script = _write_fake(tmp)

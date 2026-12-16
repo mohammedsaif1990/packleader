@@ -48,6 +48,8 @@ STOP_PROMPT = (
     ".packleader/run/canary_stop.md."
 )
 
+STOP_SETTLE_S = 2.0
+
 CACHE_MAX_AGE_S = 7 * 24 * 3600
 
 
@@ -392,8 +394,12 @@ def run_canary(
             effort=effort_v,
             tag="canary",
         )
-        time.sleep(2)
-        pre = jobs.state(work, job_id)
+        settle_end = time.monotonic() + STOP_SETTLE_S
+        while True:
+            pre = jobs.state(work, job_id)
+            if pre.name == "DONE" or time.monotonic() >= settle_end:
+                break
+            time.sleep(0.1)
         if pre.name != "RUNNING":
             if pre.name == "DONE" and pre.rc == 0:
                 checks["5"] = "skip"
