@@ -12,6 +12,27 @@ Versions before 1.0 may change commands and file formats.
 - Parallel by default (rules v9, nag nudges while work runs)
 - The canary's stop check waits for a quick agent in a window
 - `pl worktree add` and `pl put` work on a remote Windows host
+- A README that shows the tool working, plus a manual and this changelog
+- `pl init` writes a config a round accepts; `pl config check` names the gaps
+- `pl verify` names the fix for its first-run failures
+- `pl judge run` says why the computed score differs and names its job at the start
+- A stopped job never reads as DONE
+- Release notes come from this changelog
+- A remote Windows host reports a cmdlet's result
+- Each `pl judge run` reads its own prompt file
+- The judge reads the member's own repository or refuses
+- A failed `pl implement` round lists what it left and can be tried again
+- `pl verify` flags a change outside the brief's scope
+- `pl` reads and writes UTF-8 on every console
+- Rules v10: decide and go on instead of asking at every step; the Stop hook sends back a question that is not for the owner
+- A hook refuses the first ask-the-user dialog that is not about an owner item (`pl guard-ask`)
+- Only a judgement uses a judge try, and each document has its own tries
+- `pl gate`, `pl verify`, `pl commit` and `pl rebase` refuse a round whose implement failed or still runs, by name
+- `pl implement` retries a round whose implement job ended without recording a result
+- A Windows file replace that is refused for a moment is retried (round state, hook registration)
+- Two `pl judge run` calls at one commit take turns making the checkout
+- The brief gate accepts a grep written as rg or hits, a bulleted No test note, and cites in backticks or in a comma list
+- `pl worktree add` on a remote host names what a failed later step left behind and keeps the ssh error
 
 ## 0.0.21 (2026-12-15)
 
