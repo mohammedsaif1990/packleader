@@ -29,6 +29,7 @@ class Host:
     shell: str
     work_root: str | None
     live_paths: tuple
+    busy: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,7 @@ class Product:
                 shell=table.get("shell") or _default_shell(table.get("os")),
                 work_root=table.get("work_root"),
                 live_paths=tuple(table.get("live_paths", ())),
+                busy=tuple(table.get("busy", ())),
             )
         members = {}
         for member_id, table in (data.get("members") or {}).items():

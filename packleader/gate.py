@@ -185,6 +185,20 @@ def start(root, batch_dir, names, member=None, round_n=None) -> int:
                             % (name, token, n, member, key)
                         )
                         return 2
+        if found_host.busy:
+            hit, err = _remote_git.busy_process(found_host, found_host.busy)
+            if err:
+                _error(
+                    "host %s: busy check failed: %s" % (found_host.name, err)
+                )
+                return 2
+            if hit:
+                _error(
+                    "host %s is busy: process %s matches hosts.%s.busy; "
+                    "run pl gate again when it ends"
+                    % (found_host.name, hit, found_host.name)
+                )
+                return 2
         tree = _remote_git.tree_fingerprint(found_host, worktree)
         started: list = []
         try:

@@ -24,7 +24,7 @@ _ROLE_NAMES = ("judge", "inventory", "implementer")
 
 _TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge", "verify", "policy")
 _ROLE_FIELDS = ("agent", "model", "effort", "fallback")
-_HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths")
+_HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths", "busy")
 _MEMBER_FIELDS = (
     "role", "base", "path", "remote", "forge", "host", "gates",
     "test_cmd", "test_globs", "known_failures", "gate_retry",
@@ -278,6 +278,23 @@ def validate(data) -> tuple[list[str], list[str]]:
                     _check_str_list(
                         table["live_paths"], dotted + ".live_paths", errors
                     )
+                if "busy" in table:
+                    if is_local:
+                        errors.append(
+                            "%s.busy: not supported (checked on remote hosts only)"
+                            % dotted
+                        )
+                    else:
+                        _check_str_list(
+                            table["busy"], dotted + ".busy", errors
+                        )
+                        if isinstance(table["busy"], list):
+                            for index, item in enumerate(table["busy"]):
+                                if isinstance(item, str) and not item.strip():
+                                    errors.append(
+                                        "%s.busy[%d]: must not be empty"
+                                        % (dotted, index)
+                                    )
     if "members" not in data:
         errors.append("members: at least one member is required")
     elif not isinstance(data["members"], dict):

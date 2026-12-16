@@ -124,6 +124,46 @@ def which(host, exe):
     return (True, "")
 
 
+def busy_process(host, patterns) -> tuple:
+    """Check whether a listed busy pattern matches a host process."""
+    if host.os == "windows":
+        quoted = ", ".join(_ps_quote(p) for p in patterns)
+        text = (
+            "$p = @(%s); "
+            "$hit = Get-CimInstance Win32_Process | Where-Object { "
+            "$c = $_.CommandLine; $c -and "
+            "@($p | Where-Object { "
+            "$c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 "
+            "}).Count } | Select-Object -First 1; "
+            "if ($hit) { "
+            "Write-Output (\"BUSY \" + $hit.ProcessId + \" \" + $hit.CommandLine) "
+            "}; "
+            "Write-Output \"__PL_RC=0\""
+        ) % quoted
+    else:
+        lines = ["out=$(ps -eo pid=,args=)", "hit=\"\"", "for _ in 1; do"]
+        for pattern in patterns:
+            lines.append(
+                "hit=$(printf '%%s\\n' \"$out\" | grep -F -i -- %s | head -n 1)"
+                % shlex.quote(str(pattern))
+            )
+            lines.append("if [ -n \"$hit\" ]; then echo \"BUSY $hit\"; break; fi")
+        lines.append("done")
+        lines.append("echo \"__PL_RC=0\"")
+        text = "\n".join(lines)
+    try:
+        out = _remote(host, text)
+    except JobError as exc:
+        return (None, str(exc))
+    body, message = _split(out, "busy check")
+    if body is None:
+        return (None, message)
+    for line in body.splitlines():
+        if line.startswith("BUSY "):
+            return (line[len("BUSY "):].strip()[:80], "")
+    return (None, "")
+
+
 _HEX40_RE = re.compile(r"[0-9a-fA-F]{40}\Z")
 
 
