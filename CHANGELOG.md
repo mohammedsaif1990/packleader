@@ -33,6 +33,10 @@ Versions before 1.0 may change commands and file formats.
 - Two `pl judge run` calls at one commit take turns making the checkout
 - The brief gate accepts a grep written as rg or hits, a bulleted No test note, and cites in backticks or in a comma list
 - `pl worktree add` on a remote host names what a failed later step left behind and keeps the ssh error
+- `pl put` accepts a small edit of a judged brief (`[judge] edit_lines`)
+- A remote command's exit marker no longer shows as an error; `pl config check` warns about a double quote in a Windows-host gate
+- `pl judge gate` and `pl judge cites` take `--member`; cites know more file types; "ambiguous" and "not found" are separate messages
+- `pl verify`, `pl commit` and the tree check ignore an untracked `.radarhound/` folder
 
 ## 0.0.21 (2026-12-15)
 
