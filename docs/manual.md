@@ -236,7 +236,7 @@ error and warns about unknown keys.
 | `[hosts.<name>]` | A remote machine: `ssh` (an alias from your ssh config), `os`, `shell`, `work_root`, `live_paths`, `busy` |
 | `[agents.<name>]` | Your own agent template: `rw`, `ro`, `model`, `effort`, `env`, `fallback_patterns`, `timeout_s`, `host` |
 | `[judge]` | `rules`: text files added to the judge prompt |
-| `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords` |
+| `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords`; `scope`: `"flag"` (default) flags a changed file that the brief does not name, a change away from the lines the brief cites and a file that loses far more lines than the brief cites, `"off"` skips that check |
 | `[policy]` | `auto_merge_when_clean`, `extra_stop_for` |
 
 `pl init` writes a file with commented examples for the optional sections.

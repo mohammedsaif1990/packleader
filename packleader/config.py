@@ -614,13 +614,18 @@ def validate(data) -> tuple[list[str], list[str]]:
             )
         else:
             for _verify_key in _verify_table:
-                if _verify_key not in ("eol", "flag_keywords"):
+                if _verify_key not in ("eol", "flag_keywords", "scope"):
                     warnings.append(
                         "unknown key 'verify.%s' ignored" % _verify_key
                     )
             if "eol" in _verify_table:
                 _check_one_of(
                     _verify_table["eol"], "verify.eol", ("lf", "off"), errors
+                )
+            if "scope" in _verify_table:
+                _check_one_of(
+                    _verify_table["scope"], "verify.scope",
+                    ("flag", "off"), errors,
                 )
             if "flag_keywords" in _verify_table:
                 _flag_keywords = _verify_table["flag_keywords"]

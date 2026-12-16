@@ -30,6 +30,12 @@ _DEFAULT_TEST_GLOBS = (
 
 _TEST_NAME_RE = re.compile(r"(?<![\w/\]])test_[A-Za-z0-9_]+(?![\w.])")
 _BRIEF_BULLET_RE = re.compile(r"^- T\d+", re.MULTILINE)
+_SCOPE_CITE_RE = re.compile(r"(?:([\w./-]+\.\w+)\s*)?:(\d+)(?:-(\d+))?")
+_HUNK_RE = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+")
+_SCOPE_SLACK = 3
+_SCOPE_REMOVED_FLOOR = 10
+_SCOPE_SHOWN = 5
+_SCOPE_FILES_MAX = 10
 
 _RED_TIMEOUT_S = 1800
 _KILL_WAIT_S = 10
@@ -190,6 +196,104 @@ def _decode_path(raw):
     return raw.decode("utf-8", errors="replace")
 
 
+def _scope_cites(text):
+    """Return `(file, first, last)` for every file:line cite in `text`."""
+    found = []
+    current = None
+    for match in _SCOPE_CITE_RE.finditer(text):
+        if match.group(1) is not None:
+            current = match.group(1)
+            while current.startswith("./"):
+                current = current[2:]
+        if current is None:
+            continue
+        first = int(match.group(2))
+        last = first if match.group(3) is None else int(match.group(3))
+        if last < first:
+            first, last = last, first
+        found.append((current, first, last))
+    return found
+
+
+def _scope_named(text, path):
+    """Tell whether `text` names `path`, or a tail of it, as a whole word."""
+    parts = path.split("/")
+    for index in range(len(parts)):
+        tail = "/".join(parts[index:])
+        if re.search(r"(?<![\w./-])%s(?![\w/-])" % re.escape(tail), text):
+            return True
+    return False
+
+
+def _scope_cited_lines(ranges):
+    """Count the distinct lines that `ranges` cover."""
+    total = 0
+    end = 0
+    for first, last in sorted(ranges):
+        first = max(first, end + 1)
+        if last >= first:
+            total += last - first + 1
+            end = last
+    return total
+
+
+def _scope_flags(brief_text, changed, hunks):
+    """Return the flags for changes that the brief does not name or cite."""
+    text = brief_text.replace("\\", "/")
+    cites = _scope_cites(text)
+    if not cites:
+        return []
+    flags = []
+    unnamed = 0
+    for path in sorted(changed):
+        entry = changed[path]
+        if not _scope_named(text, path):
+            unnamed += 1
+            if unnamed <= _SCOPE_FILES_MAX:
+                flags.append(
+                    "%s: changed, but the brief does not name this file" % path
+                )
+            continue
+        if entry["binary"]:
+            continue
+        ranges = [
+            (first, last) for name, first, last in cites
+            if path == name or path.endswith("/" + name)
+        ]
+        spots = hunks.get(path, [])
+        if ranges:
+            away = []
+            for start, count in spots:
+                end = start + count - 1 if count else start + 1
+                if not any(
+                    start <= last + _SCOPE_SLACK
+                    and end >= first - _SCOPE_SLACK
+                    for first, last in ranges
+                ):
+                    away.append(start)
+            if away:
+                shown = ", ".join(str(item) for item in away[:_SCOPE_SHOWN])
+                if len(away) > _SCOPE_SHOWN:
+                    shown += " and %d more" % (len(away) - _SCOPE_SHOWN)
+                flags.append(
+                    "%s: %d of %d changes are away from the lines the brief "
+                    "cites (at line %s)" % (path, len(away), len(spots), shown)
+                )
+        cited = _scope_cited_lines(ranges)
+        removed = entry["removed"]
+        if removed > _SCOPE_REMOVED_FLOOR and removed > 2 * cited:
+            flags.append(
+                "%s: removes %d lines; the brief cites %d lines of this file"
+                % (path, removed, cited)
+            )
+    if unnamed > _SCOPE_FILES_MAX:
+        flags.append(
+            "scope: %d more changed files that the brief does not name"
+            % (unnamed - _SCOPE_FILES_MAX)
+        )
+    return flags
+
+
 def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
     """Check the round diff for report/test and line-ending rules."""
     loaded = config.load(root)
@@ -274,6 +378,9 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
     eol = verify_cfg.get("eol", "lf")
     if eol not in ("lf", "off"):
         eol = "lf"
+    scope = verify_cfg.get("scope", "flag")
+    if scope not in ("flag", "off"):
+        scope = "flag"
     flag_keywords = verify_cfg.get("flag_keywords", [])
     if not isinstance(flag_keywords, list):
         flag_keywords = []
@@ -338,6 +445,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
             "binary": False, "added": added, "removed": removed,
             "added_lines": [],
         }
+    hunks = {}
     current = None
     pending_old = None
     in_hunk = False
@@ -361,6 +469,11 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
                 current = _decode_path(new)
         elif raw.startswith(b"@@") and current is not None:
             in_hunk = True
+            hunk = _HUNK_RE.match(raw)
+            if hunk is not None:
+                hunks.setdefault(current, []).append(
+                    (int(hunk.group(1)), int(hunk.group(2) or 1))
+                )
         elif raw.startswith(b"Binary files "):
             in_hunk = False
         elif in_hunk and current is not None and raw.startswith(b"+"):
@@ -490,6 +603,8 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         for keyword in flag_keywords:
             if any(keyword.lower() in text for text in texts):
                 flags.append("%s: %s" % (path, keyword))
+    if scope == "flag":
+        flags.extend(_scope_flags(brief_text, changed, hunks))
     has_bullets = _BRIEF_BULLET_RE.search(brief_text) is not None
     if host_name:
         new_tests = sorted(
