@@ -78,7 +78,7 @@ def run(root, batch_dir, brief, slug, member=None) -> int:
     name = Path(brief).name
     history_path = _history.history_file(root, brief)
     if not history_path.exists():
-        _error("%s has no judge history; run pl judge run first" % name)
+        _error("%s has no judge history under %s; run pl judge run with this --root first" % (name, history_path.parent.parent))
         return 2
     try:
         history = json.loads(history_path.read_text(encoding="utf-8"))
