@@ -156,6 +156,8 @@ def scan(doc, roots):
     current = None
     for match in matches:
         file_part = match.group(1)
+        bare = file_part is None
+        doc_line = doc.count("\n", 0, match.start()) + 1
         if file_part is not None:
             current = file_part
             name = file_part
@@ -219,9 +221,14 @@ def scan(doc, roots):
             if hi != lo:
                 head += "-%d" % hi
             if lo < 1 or lo > count:
-                problems.append(
-                    "%s:%d beyond end of file (%d lines)" % (name, lo, count)
-                )
+                if bare:
+                    problems.append(
+                        "line %d: :%d has no file name, so it was read as %s:%d, which is beyond end of file (%d lines); name the file" % (doc_line, lo, name, lo, count)
+                    )
+                else:
+                    problems.append(
+                        "%s:%d beyond end of file (%d lines)" % (name, lo, count)
+                    )
             report.append(head)
             stop = hi if hi < lo + 2 else lo + 2
             for num in range(lo, stop + 1):

@@ -151,7 +151,7 @@ is called, a program (`pl judge gate`) checks the form of the brief and refuses 
 With --member M, `pl judge gate` and `pl judge cites` read the cites in the repository of member M (its judge_path, else its path) first. `--cite-root DIR` (repeatable) adds a checkout of another member to the cites both read, as in `pl judge run` (not in 0.0.22; it comes with the next release).
 When a cite fails, `pl judge gate` prints the folders it read the cites from (`cites read from: ...`) and, when the brief lies in a git tree that is none of those folders (a worktree, for example), a note naming that tree and the `--root` to run it with.
 When a product has more than one member and a cite of a file is not found, `pl judge run` adds a note that a file of another member's repository cannot be checked there.
-A cite with no file name, such as :17, belongs to the last file named before it; a number glued to another word (host:port, a time, a file type the check does not know) is not a cite.
+A cite with no file name, such as :17, belongs to the last file named before it; a number glued to another word (host:port, a time, a file type the check does not know) is not a cite. When such a cite lies past the end of that file, the problem names the line of the document and says the cite had no file name.
 
 ### The judge output
 
