@@ -117,6 +117,53 @@ def _left_lines(workdir, host, batch, member, n):
     return lines
 
 
+def _compile_problems(workdir, base):
+    """List the round's changed Python files that do not compile.
+
+    The names come from `git diff --name-only base` (added or changed
+    files, committed or not) plus `git ls-files --others` (new files),
+    kept to `.py` names, deduplicated and sorted. Each problem is a
+    `name:line: message` string. Return `None` when the files could
+    not be listed. Never write a file.
+    """
+    changed = _git_out(
+        workdir, None, "-c", "core.quotepath=off", "diff",
+        "--name-only", "--no-renames", "--diff-filter=AM", base,
+    )
+    untracked = _git_out(
+        workdir, None, "-c", "core.quotepath=off", "ls-files",
+        "--others", "--exclude-standard",
+    )
+    if changed is None or untracked is None:
+        return None
+    names = []
+    seen = set()
+    for line in changed.splitlines() + untracked.splitlines():
+        if not line.strip():
+            continue
+        if not line.endswith(".py"):
+            continue
+        if line in seen:
+            continue
+        seen.add(line)
+        names.append(line)
+    names.sort()
+    problems = []
+    for name in names:
+        try:
+            with open(os.path.join(workdir, name), "rb") as handle:
+                source = handle.read()
+        except OSError:
+            continue
+        try:
+            compile(source, name, "exec", dont_inherit=True)
+        except SyntaxError as exc:
+            problems.append("%s:%s: %s" % (name, exc.lineno or 0, exc.msg))
+        except ValueError as exc:
+            problems.append("%s:0: %s" % (name, exc))
+    return problems
+
+
 def _ended_try(root, earlier):
     """Return the detail for an implement step still RUNNING whose job has ended, else None.
 
@@ -374,6 +421,25 @@ def role_run(root, batch_dir, member, round_n) -> int:
         }
         for item in res.attempts
     ]
+    if res.outcome == "DONE" and "host" not in host_kw:
+        base = rnd.get("base_sha")
+        if not isinstance(base, str) or not base:
+            base = "HEAD"
+        problems = _compile_problems(workdir, base)
+        if problems is None:
+            print(
+                "compile check: could not list the changed files in %s"
+                % workdir
+            )
+        elif problems:
+            res = fallback.RoleResult(
+                "FAILED", res.agent, res.model,
+                "compile check: %d changed Python file(s) do not compile"
+                % len(problems),
+                res.attempts,
+            )
+            for line in problems:
+                print(line)
     stored = _record(
         batch, member, n, res.outcome, res.agent, res.model,
         res.detail, attempts,
