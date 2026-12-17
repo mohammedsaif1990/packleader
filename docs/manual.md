@@ -274,7 +274,7 @@ error and warns about unknown keys.
 | Claude Sonnet, through the `claude` CLI | The judge (any agent template can take the role) |
 | `claude`, `muse`, `codex`, `opencode`, `agy` | Implementer agents, set per role, with a fallback list |
 | git worktrees | One isolated checkout per task |
-| ssh | Jobs, gates and git on remote hosts |
+| ssh | Jobs, gates and git on remote hosts. A connection that cannot be opened (timed out, refused, unknown host) is tried three times, 10 and 30 seconds apart; then pl stops and says that nothing ran on the host |
 | Radarhound (`rh`) | Optional code review of a round |
 | `gh`, `glab` | Pull and merge requests, run by the brain |
 | [uv](https://docs.astral.sh/uv/) | Install and upgrade |

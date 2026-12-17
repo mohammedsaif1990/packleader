@@ -11,7 +11,9 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import subprocess
+import time
 
 from packleader.jobs import JobError
 
@@ -21,6 +23,9 @@ _ENSURE_DIR_CMD = (
     'powershell -NoProfile -Command '
     '"New-Item -ItemType Directory -Force -Path .packleader\\jobs | Out-Null"'
 )
+
+_CONNECT_RETRY_WAITS = (10, 30)
+_CONNECT_FAIL_RE = re.compile(r"^ssh: connect to host \S+ port \d+: (Connection timed out|Connection refused|Network is unreachable|No route to host|Operation timed out)|^ssh: Could not resolve hostname |Connection timed out during banner exchange", re.IGNORECASE)
 
 
 def _program_argv(var_name: str, default: str) -> list:
@@ -48,41 +53,48 @@ def scp_argv() -> list:
 
 def _run(alias: str, argv: list, input=None) -> str:
     """Run *argv*, apply banner/error rules, return filtered stdout text."""
-    if input is not None:
-        try:
-            completed = subprocess.run(
-                argv,
-                capture_output=True,
-                input=input.encode("utf-8"),
-            )
-        except OSError as exc:
-            raise JobError("ssh %s: %s" % (alias, exc))
-        stdout = completed.stdout.decode("utf-8", errors="replace")
-        stderr = completed.stderr.decode("utf-8", errors="replace")
-    else:
-        try:
-            completed = subprocess.run(
-                argv,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                input=input,
-            )
-        except OSError as exc:
-            raise JobError("ssh %s: %s" % (alias, exc))
-        stdout = completed.stdout
-        stderr = completed.stderr
-    err_lines = [
-        line for line in stderr.splitlines() if not line.startswith("** ")
-    ]
-    if completed.returncode != 0:
+    for attempt in range(len(_CONNECT_RETRY_WAITS) + 1):
+        if input is not None:
+            try:
+                completed = subprocess.run(
+                    argv,
+                    capture_output=True,
+                    input=input.encode("utf-8"),
+                )
+            except OSError as exc:
+                raise JobError("ssh %s: %s" % (alias, exc))
+            stdout = completed.stdout.decode("utf-8", errors="replace")
+            stderr = completed.stderr.decode("utf-8", errors="replace")
+        else:
+            try:
+                completed = subprocess.run(
+                    argv,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    input=input,
+                )
+            except OSError as exc:
+                raise JobError("ssh %s: %s" % (alias, exc))
+            stdout = completed.stdout
+            stderr = completed.stderr
+        err_lines = [
+            line for line in stderr.splitlines() if not line.startswith("** ")
+        ]
         message = ""
         for line in reversed(err_lines):
             stripped = line.strip()
             if stripped:
                 message = stripped
                 break
+        if completed.returncode == 255 and _CONNECT_FAIL_RE.search(message):
+            if attempt < len(_CONNECT_RETRY_WAITS):
+                time.sleep(_CONNECT_RETRY_WAITS[attempt])
+                continue
+            raise JobError("ssh %s: %s (could not connect in %d tries; nothing ran on the host)" % (alias, message, attempt + 1))
+        break
+    if completed.returncode != 0:
         if message:
             raise JobError("ssh %s: %s" % (alias, message))
         raise JobError("ssh %s: rc %d" % (alias, completed.returncode))
