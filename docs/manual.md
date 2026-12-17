@@ -62,6 +62,8 @@ pl health
 repository with one role. The file that `pl init` writes holds the member and commented examples.
 You add three things yourself: the gates, the test command, and the implementer role.
 
+In a project that already has `.packleader/product.toml`, skip `pl init`: it refuses to overwrite the file. Edit the file instead and start at `pl config check`.
+
 ```toml
 version = "0.0.21"
 schema = 1
@@ -239,7 +241,7 @@ error and warns about unknown keys.
 | `judge_path` | A clone of the repository on this machine that `pl judge run` reads. A member on another host needs it. `pl config check` names a member on another host that lacks it (not in 0.0.21; it comes with the next release) |
 | `forge` | `github`, `gitlab` or `none` |
 | `host` | A host from `[hosts]`; the default is this machine |
-| `gates` | Named shell commands. A gate passes when its exit code is 0. On a Windows host a gate runs under `cmd /c` (or `powershell -Command` when the host has `shell = "powershell"`), and a double quote in it is refused; `pl config check` warns about it (not in 0.0.21; it comes with the next release) |
+| `gates` | Named shell commands. A gate passes when its exit code is 0. On this machine a gate runs in the system shell: `/bin/sh` on Linux and macOS, `cmd.exe` on Windows. On a member's host from `[hosts]`, it runs under `sh -c` when the host's `os` is `linux` or `macos`, and under `cmd /c` on a `windows` host (or `powershell -NoProfile -Command` when the host has `shell = "powershell"`); on a `windows` host a double quote in it is refused, and `pl config check` warns about it (not in 0.0.21; it comes with the next release) |
 | `gate_cwd` | The folder inside the worktree where the gates run |
 | `test_cmd`, `test_globs` | The command and the file patterns for the red run in `pl verify` |
 | `known_failures`, `gate_retry` | Tests that are known to fail on the base, and a retry count for flaky gates |
