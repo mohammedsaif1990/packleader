@@ -91,10 +91,40 @@ def _expand_test_cmd(test_cmd, paths):
     return re.sub(r"\{tests\}|\{test_classes\}", repl, test_cmd)
 
 
+def _link_deps(wt_path, red_path):
+    """Link wt_path's node_modules into red_path; return True when the link was made."""
+    src = os.path.join(str(wt_path), "node_modules")
+    dest = os.path.join(str(red_path), "node_modules")
+    if not os.path.isdir(src):
+        return False
+    if os.path.lexists(dest):
+        return False
+    try:
+        if os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", dest, src], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+            return os.path.isjunction(dest)
+        else:
+            os.symlink(src, dest, target_is_directory=True)
+            return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _clear_redbase(worktree, red_path):
     """Best-effort removal of the temp base worktree."""
     if not os.path.lexists(red_path):
         return
+    link = os.path.join(red_path, "node_modules")
+    if os.path.islink(link):
+        try:
+            os.unlink(link)
+        except OSError:
+            pass
+    elif os.path.isjunction(link):
+        try:
+            os.rmdir(link)
+        except OSError:
+            pass
     _git_bytes(worktree, "worktree", "remove", "--force", red_path)
     shutil.rmtree(red_path, ignore_errors=True)
     _git_bytes(worktree, "worktree", "prune")
@@ -900,6 +930,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                     _clear_redbase(worktree, red_path)
                 else:
                     try:
+                        _link_deps(wt_path, red_path)
                         for rel in new_tests:
                             dest = Path(red_path, *rel.split("/"))
                             dest.parent.mkdir(parents=True, exist_ok=True)
