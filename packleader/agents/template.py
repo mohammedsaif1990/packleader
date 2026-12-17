@@ -376,6 +376,7 @@ class RunResult:
     rc: int | None
     elapsed_s: float
     timed_out: bool
+    stopped_by: str | None = None
 
 
 def run_and_wait(
@@ -395,8 +396,10 @@ def run_and_wait(
     sleep=time.sleep,
     host=None,
     on_start=None,
+    watch=None,
+    watch_every_s=30.0,
 ) -> RunResult:
-    """Render ``tpl``, start it and poll until it ends or ``timeout_s`` kills it."""
+    """Render ``tpl``, start it and poll until it ends or ``timeout_s`` kills it. ``watch(job_id)``, when given, runs every ``watch_every_s`` seconds; a non-empty reason stops the job."""
     limit = tpl.timeout_s if timeout_s is None else timeout_s
     if limit <= 0:
         raise AgentError("timeout must be positive")
@@ -418,6 +421,7 @@ def run_and_wait(
     )
     if on_start is not None:
         on_start(job_id)
+    last_watch = t0
     while True:
         current = jobs.state(root, job_id)
         if current.name != "RUNNING":
@@ -433,4 +437,14 @@ def run_and_wait(
             return RunResult(
                 job_id, fresh.name, fresh.rc, clock() - t0, True
             )
+        if watch is not None and clock() - last_watch >= watch_every_s:
+            last_watch = clock()
+            reason = watch(job_id)
+            if reason:
+                try:
+                    jobs.stop(root, job_id)
+                except jobs.JobError:
+                    return RunResult(job_id, "RUNNING", None, clock() - t0, False, reason)
+                fresh = jobs.state(root, job_id)
+                return RunResult(job_id, fresh.name, fresh.rc, clock() - t0, False, reason)
         sleep(poll_s)

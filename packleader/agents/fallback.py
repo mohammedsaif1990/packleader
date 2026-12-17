@@ -21,6 +21,7 @@ STOP_PATTERNS = (
 
 TAIL_LINES = 40
 DONE_TAIL = 5
+TRANSPORT_RETRY_LIMIT = 3
 
 
 def classify(text, patterns, tail=TAIL_LINES) -> str | None:
@@ -42,6 +43,19 @@ def classify(text, patterns, tail=TAIL_LINES) -> str | None:
         elif token.lower() in window:
             return "fallback"
     return None
+
+
+def transport_stall(text, limit=TRANSPORT_RETRY_LIMIT) -> int:
+    count = 0
+    for line in reversed(str(text).splitlines()):
+        if not line.strip():
+            continue
+        low = line.lower()
+        if "transport error" in low and "retry" in low:
+            count += 1
+            continue
+        break
+    return count if count >= limit else 0
 
 
 def chain(data, role) -> list[tuple[str, str | None, str | None]]:
@@ -112,6 +126,15 @@ def run_role(
     attempts: list[Attempt] = []
     for index, (name, model, effort) in enumerate(items):
         tpl = tpls[index]
+        def _watch(job_id):
+            try:
+                text = jobs.output(root, job_id)
+            except Exception:
+                return None
+            count = transport_stall(text)
+            if count:
+                return "%d model turns in a row failed with a transport error" % count
+            return None
         try:
             extra: dict = {}
             if host is not None:
@@ -128,6 +151,7 @@ def run_role(
                 tag=tag,
                 timeout_s=timeout_s,
                 poll_s=poll_s,
+                watch=_watch,
                 **extra,
             )
         except (template.AgentError, jobs.JobError, OSError) as exc:
@@ -135,6 +159,14 @@ def run_role(
             return RoleResult(
                 "FAILED", name, model, "%s: %s" % (name, exc), tuple(attempts)
             )
+        if res.stopped_by is not None:
+            attempts.append(Attempt(name, model, "unreachable", res.job_id))
+            if index < len(items) - 1:
+                continue
+            detail = "%s: stopped after %s; the model endpoint looks unreachable, check the network or the provider and run again" % (name, res.stopped_by)
+            if res.state == "RUNNING":
+                detail += " (job %s could not be stopped)" % res.job_id
+            return RoleResult("FAILED", name, model, detail, tuple(attempts))
         if res.timed_out:
             attempts.append(Attempt(name, model, "timeout", res.job_id))
             if res.state == "RUNNING":
@@ -190,11 +222,15 @@ def run_role(
             )
         if verdict is None:
             attempts.append(Attempt(name, model, "failed", res.job_id))
+            count = transport_stall(out)
+            detail = "%s failed (state %s, rc %s)" % (name, res.state, res.rc)
+            if count:
+                detail += "; its last %d model turns failed with a transport error: the model endpoint looks unreachable" % count
             return RoleResult(
                 "FAILED",
                 name,
                 model,
-                "%s failed (state %s, rc %s)" % (name, res.state, res.rc),
+                detail,
                 tuple(attempts),
             )
         attempts.append(Attempt(name, model, "fallback", res.job_id))

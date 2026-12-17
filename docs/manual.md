@@ -272,7 +272,7 @@ error and warns about unknown keys.
 |------|------|
 | [Claude Code](https://claude.com/claude-code) | The brain: plans, briefs, reads reports, drives `pl` |
 | Claude Sonnet, through the `claude` CLI | The judge (any agent template can take the role) |
-| `claude`, `muse`, `codex`, `opencode`, `agy` | Implementer agents, set per role, with a fallback list |
+| `claude`, `muse`, `codex`, `opencode`, `agy` | Implementer agents, set per role, with a fallback list. A run whose output ends in three model-turn retries after a transport error is stopped (checked every 30 seconds) and the next agent in the list is tried; with none left, pl says the model endpoint looks unreachable |
 | git worktrees | One isolated checkout per task |
 | ssh | Jobs, gates and git on remote hosts. A connection that cannot be opened (timed out, refused, unknown host) is tried three times, 10 and 30 seconds apart; then pl stops and says that nothing ran on the host |
 | Radarhound (`rh`) | Optional code review of a round |
