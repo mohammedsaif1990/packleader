@@ -74,6 +74,7 @@ def collect(base, days=7, project=None, today=None) -> dict:
 
     calls: dict = {}
     sleep_counts: dict = {}
+    sleeps: list = []
     seen_blocks: set = set()
 
     try:
@@ -174,6 +175,15 @@ def collect(base, days=7, project=None, today=None) -> dict:
                         sleep_counts[(day, label)] = (
                             sleep_counts.get((day, label), 0) + 1
                         )
+                        text = command.split("\n")[0].strip()[:80]
+                        sleeps.append(
+                            {
+                                "date": day,
+                                "project": label,
+                                "seconds": longest,
+                                "command": text,
+                            }
+                        )
 
     groups: dict = {}
     for day, label, context, output in calls.values():
@@ -224,6 +234,7 @@ def collect(base, days=7, project=None, today=None) -> dict:
         "base": str(base),
         "rows": rows,
         "total": total,
+        "sleeps": sleeps,
     }
 
 

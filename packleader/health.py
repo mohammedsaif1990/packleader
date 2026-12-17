@@ -322,6 +322,12 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
                 total_sleep += int(row.get("sleep_calls", 0))
             except (TypeError, ValueError):
                 continue
+        calls = [
+            entry
+            for entry in data.get("sleeps") or []
+            if isinstance(entry, dict)
+            and str(entry.get("project", "")).lower() == project
+        ]
         if total_sleep > 0:
             findings.append(
                 {
@@ -330,6 +336,7 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
                     "what": "%d long sleep call(s) in the last %d day(s) of this project's sessions."
                     % (total_sleep, days),
                     "fix": _SLEEP_FIX,
+                    "calls": calls,
                 }
             )
         else:
@@ -482,7 +489,41 @@ def render(data) -> str:
     if not findings:
         lines.append("Everything checked is in order.")
         return "\n".join(lines)
-    for item in findings:
+    session_findings = [
+        item
+        for item in findings
+        if str(item.get("id", "")).startswith("sessions-")
+    ]
+    config_findings = [
+        item
+        for item in findings
+        if not str(item.get("id", "")).startswith("sessions-")
+    ]
+    def _append(item):
         lines.append("[%s] %s" % (item.get("level"), item.get("what")))
         lines.append("  fix: %s" % item.get("fix"))
+        calls = item.get("calls")
+        if isinstance(calls, list) and len(calls) > 0:
+            for entry in calls[:5]:
+                lines.append(
+                    "  call: %s sleep %gs: %s"
+                    % (
+                        entry.get("date"),
+                        entry.get("seconds"),
+                        entry.get("command"),
+                    )
+                )
+            if len(calls) > 5:
+                lines.append(
+                    "  ... and %d more (pl health --json lists all)"
+                    % (len(calls) - 5)
+                )
+    if config_findings:
+        lines.append("Config:")
+        for item in config_findings:
+            _append(item)
+    if session_findings:
+        lines.append("Sessions:")
+        for item in session_findings:
+            _append(item)
     return "\n".join(lines)

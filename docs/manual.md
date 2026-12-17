@@ -94,7 +94,7 @@ with `[verify]` `eol = "off"` in `product.toml`.
 `pl verify`, `pl commit` and the tree check ignore an untracked `.radarhound/` folder in a local worktree, so a review run there does not count as part of the round (not in 0.0.21; it comes with the next release).
 
 `pl rules install` adds the working rules to `CLAUDE.md`. `pl health` is read-only and tells you
-what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text. A line that says the opposite ("never poll with sleep") is not reported (not in 0.0.21; it comes with the next release).
+what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text. A line that says the opposite ("never poll with sleep") is not reported (not in 0.0.21; it comes with the next release). It prints config findings under Config: and session findings under Sessions:, and lists the long sleep calls it counts (not in 0.0.21; it comes with the next release).
 
 ## Run one task
 
