@@ -45,6 +45,10 @@ OPEN_QUESTION_RE = re.compile(
     re.IGNORECASE,
 )
 
+CODE_SPAN_RE = re.compile(r"\x60([^\x60\s]+)\x60")
+FILE_TOKEN_RE = re.compile(r"[A-Za-z0-9_./\\-]+\.[A-Za-z0-9]+")
+TEST_ONLY_RE = re.compile(r"\btest[- ]only\b|\btests only\b", re.IGNORECASE)
+
 
 def document(text):
     """Return the scored part of a built prompt, else the whole text."""
@@ -142,6 +146,19 @@ def _prose_lines(lines):
     return out
 
 
+def _is_test_file(token):
+    """Return True when token names a test file by its folder or its name."""
+    parts = token.replace("\\", "/").split("/")
+    name = parts[-1]
+    if any(p in ("tests", "test", "__tests__", "spec") for p in parts[:-1]):
+        return True
+    if name.startswith("test_"):
+        return True
+    if re.search(r"(_test|\.test|\.spec)\.[A-Za-z0-9]+$", name):
+        return True
+    return False
+
+
 def check(doc, roots, max_items=DEFAULT_MAX_ITEMS):
     """Return one plain-text problem per failed gate check, in order."""
     problems = []
@@ -219,6 +236,15 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS):
                 "## Do has %d items, over the limit of %d "
                 "(pl plan split-check checks the children): split this plan"
                 % (len(steps), max_items)
+            )
+        files = []
+        for line in lines[done[0]:done[1]]:
+            for token in CODE_SPAN_RE.findall(line):
+                if FILE_TOKEN_RE.fullmatch(token) is not None:
+                    files.append(token)
+        if files and all(_is_test_file(token) for token in files) and TEST_ONLY_RE.search(doc) is None:
+            problems.append(
+                '## Do changes only test files; if that is intended write "test-only round" in the brief, else add the Do item that changes the production code'
             )
     if any(ALSO_HEAD.match(line) for line in lines):
         problems.append('"## Also" section: rewrite the item in place')
