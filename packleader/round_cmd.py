@@ -77,7 +77,7 @@ def _print_report(found, text) -> None:
 
 
 def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
-        no_red=False, no_commit=False) -> int:
+        no_red=False, red_evidence=None, no_commit=False) -> int:
     """Gate, verify and commit one implemented round; return the exit code."""
     loaded = config.load(root)
     if loaded.errors:
@@ -209,7 +209,10 @@ def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
             print("round: stopped at gates (rc 1)")
             return 1
         print("round: gates ok (%d gates)" % len(declared))
-    rc = verify.run(root, batch, member=member, round_n=n, no_red=no_red)
+    rc = verify.run(
+        root, batch, member=member, round_n=n, no_red=no_red,
+        red_evidence=red_evidence,
+    )
     print("round: verify result in %s" % os.path.join(batch, "state.json"))
     if rc != 0:
         print("round: stopped at verify (rc %d)" % rc)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import os
 import re
 import shlex
@@ -294,7 +295,7 @@ def _scope_flags(brief_text, changed, hunks):
     return flags
 
 
-def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
+def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=None) -> int:
     """Check the round diff for report/test and line-ending rules."""
     loaded = config.load(root)
     if loaded.errors:
@@ -621,7 +622,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
     red_tail = []
     red_fail = None
     if no_red and has_bullets:
-        red_fail = "--no-red refused: the brief has test bullets"
+        red_fail = "--no-red refused: the brief has test bullets; pass --red-evidence FILE when the tests run outside test_cmd"
         fails.append(red_fail)
         red_on_base = {"skipped": "--no-red"}
     elif fails:
@@ -630,6 +631,54 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         red_on_base = {"skipped": "--no-red"}
     elif not new_tests:
         red_on_base = {"skipped": "no test files changed"}
+    elif red_evidence is not None:
+        ev_data = None
+        try:
+            with open(red_evidence, "rb") as handle:
+                ev_data = handle.read()
+        except OSError as exc:
+            red_fail = "red evidence %s: cannot read (%s)" % (
+                red_evidence, exc,
+            )
+            fails.append(red_fail)
+            red_on_base = {
+                "evidence": os.path.abspath(red_evidence), "ok": False,
+            }
+        if ev_data is not None and not ev_data.strip():
+            red_fail = "red evidence %s: empty" % red_evidence
+            fails.append(red_fail)
+            red_on_base = {
+                "evidence": os.path.abspath(red_evidence), "ok": False,
+            }
+        elif ev_data is not None:
+            text = ev_data.decode("utf-8", errors="replace")
+            seen = set()
+            missing = []
+            for path in new_tests:
+                name = path.rsplit("/", 1)[-1].split(".", 1)[0]
+                if not name or name in seen:
+                    continue
+                seen.add(name)
+                if re.search(
+                    r"(?<![A-Za-z0-9_])" + re.escape(name)
+                    + r"(?![A-Za-z0-9_])",
+                    text,
+                ) is None:
+                    missing.append(name)
+            if missing:
+                red_fail = "red evidence %s does not name %s" % (
+                    red_evidence, ", ".join(missing),
+                )
+                fails.append(red_fail)
+                red_on_base = {
+                    "evidence": os.path.abspath(red_evidence), "ok": False,
+                }
+            else:
+                red_on_base = {
+                    "evidence": os.path.abspath(red_evidence),
+                    "sha256": hashlib.sha256(ev_data).hexdigest(),
+                    "ok": True,
+                }
     else:
         test_cmd = cfg_entry.get("test_cmd")
         cmd = _expand_test_cmd(test_cmd, new_tests) if isinstance(test_cmd, str) and test_cmd else None
@@ -758,6 +807,14 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False) -> int:
         print(line)
     if "skipped" in red_on_base:
         print("red-on-base: skipped (%s)" % red_on_base["skipped"])
+    elif red_on_base.get("ok") and "evidence" in red_on_base:
+        print(
+            "red-on-base: ok (evidence %s, sha256 %s, not run by pl)"
+            % (
+                red_on_base["evidence"],
+                red_on_base["sha256"][:12],
+            )
+        )
     elif red_on_base.get("ok"):
         print("red-on-base: ok (rc %s)" % red_on_base["rc"])
     else:

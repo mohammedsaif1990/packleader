@@ -300,6 +300,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-red", action="store_true",
         help="skip the red-on-base check (refused when the brief has test bullets)",
     )
+    verify_parser.add_argument(
+        "--red-evidence", metavar="FILE", default=None,
+        help="a file with the output of a red run of the new tests"
+        " on the base, made outside test_cmd",
+    )
     commit_parser = sub.add_parser("commit", help="commit an implemented, verified, gated round")
     commit_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     commit_parser.add_argument("-m", "--message", required=True, help="commit message")
@@ -319,6 +324,11 @@ def _build_parser() -> argparse.ArgumentParser:
     round_parser.add_argument("--round", type=int, default=None, help="round number")
     round_parser.add_argument("--poll", type=float, default=10.0, help="poll interval in seconds")
     round_parser.add_argument("--no-red", action="store_true", help="skip the red-on-base check")
+    round_parser.add_argument(
+        "--red-evidence", metavar="FILE", default=None,
+        help="a file with the output of a red run of the new tests"
+        " on the base, made outside test_cmd",
+    )
     round_parser.add_argument("--no-commit", action="store_true", help="skip the commit step")
     gate_run_parser = sub.add_parser("_gate-run", help=argparse.SUPPRESS)
     gate_run_parser.add_argument("worktree", help="worktree directory")
@@ -1044,10 +1054,18 @@ def main(argv=None) -> int:
         _round_tip(args.batch_dir)
         return rc
     if args.command == "verify":
+        if args.no_red and args.red_evidence is not None:
+            print(
+                "packleader: error: --red-evidence and --no-red"
+                " cannot be used together",
+                file=sys.stderr,
+            )
+            return 2
         from . import verify as _verify
         rc = _verify.run(
             args.root, args.batch_dir, member=args.member,
             round_n=args.round, no_red=args.no_red,
+            red_evidence=args.red_evidence,
         )
         _round_tip(args.batch_dir)
         return rc
@@ -1065,6 +1083,13 @@ def main(argv=None) -> int:
         _round_tip(args.batch_dir)
         return rc
     if args.command == "round":
+        if args.no_red and args.red_evidence is not None:
+            print(
+                "packleader: error: --red-evidence and --no-red"
+                " cannot be used together",
+                file=sys.stderr,
+            )
+            return 2
         if args.message is None and not args.no_commit:
             print(
                 "packleader: error: -m is required unless --no-commit",
@@ -1081,7 +1106,7 @@ def main(argv=None) -> int:
         return _round.run(
             args.root, args.batch_dir, args.message, member=args.member,
             round_n=args.round, poll_s=args.poll, no_red=args.no_red,
-            no_commit=args.no_commit,
+            red_evidence=args.red_evidence, no_commit=args.no_commit,
         )
     if args.command == "_gate-run":
         from . import gate as _gate
