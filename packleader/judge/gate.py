@@ -121,6 +121,27 @@ def _bullets(lines):
     return out
 
 
+def _prose_lines(lines):
+    """Return (line number, text) for the lines outside fenced code, with inline code spans removed."""
+    out = []
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].lstrip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            marker = stripped[:3]
+            k = None
+            for j in range(i + 1, len(lines)):
+                if lines[j].lstrip().startswith(marker):
+                    k = j
+                    break
+            if k is not None:
+                i = k + 1
+                continue
+        out.append((i + 1, re.sub(r"\x60[^\x60\n]*\x60", "", lines[i])))
+        i += 1
+    return out
+
+
 def check(doc, roots, max_items=DEFAULT_MAX_ITEMS):
     """Return one plain-text problem per failed gate check, in order."""
     problems = []
@@ -201,11 +222,13 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS):
             )
     if any(ALSO_HEAD.match(line) for line in lines):
         problems.append('"## Also" section: rewrite the item in place')
-    if OPEN_QUESTION_RE.search(doc):
-        problems.append(
-            "open question (TB-D / find out / if none-style wording): "
-            "settle it before judging"
-        )
+    for num, text in _prose_lines(lines):
+        hit = OPEN_QUESTION_RE.search(text)
+        if hit:
+            problems.append(
+                'line %d: open question "%s" (TB-D / find out / if none-style wording): settle it before judging'
+                % (num, hit.group(0).strip())
+            )
     cite_problems, _ = _cites.scan(doc, roots)
     for item in cite_problems:
         problems.append("cite: " + item)

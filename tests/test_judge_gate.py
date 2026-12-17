@@ -221,26 +221,24 @@ class GateAlsoTest(unittest.TestCase):
         self.assertIn(
             '"## Also" section: rewrite the item in place', problems
         )
+        num = doc.splitlines().index("A note marked " + word + " for later.") + 1
         self.assertIn(
-            "open question (TB-D / find out / if none-style wording): "
-            "settle it before judging",
+            'line %d: open question "%s" (TB-D / find out / if none-style wording): settle it before judging'
+            % (num, word),
             problems,
         )
         self.assertEqual(len(problems), 2)
-        open_q = (
-            "open question (TB-D / find out / if none-style wording): "
-            "settle it before judging"
-        )
+        def has_open(problems): return any("open question" in p for p in problems)
         # Red on base: round-1 pattern `if none\b,?` reported
         # `if none-style wording`; the D2.7 pattern `if none,? ` does not.
         hyphen = _clean_doc() + "A note on if none-style wording here.\n"
-        self.assertNotIn(open_q, gate.check(hyphen, ["."]))
+        self.assertFalse(has_open(gate.check(hyphen, ["."])))
         period = _clean_doc() + "A note: if none.\n"
-        self.assertNotIn(open_q, gate.check(period, ["."]))
+        self.assertFalse(has_open(gate.check(period, ["."])))
         comma = _clean_doc() + "A note: if none, skip for now.\n"
-        self.assertIn(open_q, gate.check(comma, ["."]))
+        self.assertTrue(has_open(gate.check(comma, ["."])))
         space = _clean_doc() + "A note: if none skip for now.\n"
-        self.assertIn(open_q, gate.check(space, ["."]))
+        self.assertTrue(has_open(gate.check(space, ["."])))
 
 
 @unittest.skipIf(shutil.which("git") is None, "git is not available")

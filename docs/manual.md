@@ -140,7 +140,7 @@ shows the real output of each of these commands.
 `pl plan new` writes `brief_<member>_r1.md` as a skeleton with `TBD` marks. Before the judge model
 is called, a program (`pl judge gate`) checks the form of the brief and refuses it when:
 
-- a `TBD` is left;
+- a `TBD` is left outside code (lines in a fenced block and inline code spans are skipped); the problem names the line and the matched words;
 - `## Inventory` is missing, or lacks one of its seven parts: Functions changed, Siblings,
   Registration, Edges, Harness, State readers, Tests pinning today;
 - "Functions changed" lists callers without a grep or a count;
