@@ -333,6 +333,9 @@ def add(root, slug, member=None, base=None) -> int:
         if added is None:
             _error(add_err)
             return 1
+        subs, sub_err = remote_git.run_git(host, wt_path, "submodule", "update", "--init", "--recursive")
+        if subs is None:
+            print("packleader: warning: submodule init failed on host %s: %s; run git submodule update --init --recursive in %s there" % (entry.host, sub_err, wt_path), file=sys.stderr)
         run_dir = remote_git.join(wt_path, ".packleader/run")
         made, made_err = remote_git.mkdir(host, run_dir)
         if made is None:
