@@ -34,6 +34,14 @@ _TEST_NAME_RE = re.compile(r"(?<![\w/\]])test_[A-Za-z0-9_]+(?![\w.])")
 _BRIEF_BULLET_RE = re.compile(r"^- T\d+", re.MULTILINE)
 _SCOPE_CITE_RE = re.compile(r"(?:([\w./-]+\.\w+)\s*)?:(\d+)(?:-(\d+))?")
 _HUNK_RE = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+")
+CR_HINT = (
+    "added lines end with CR: with core.autocrlf on "
+    "(the default of Git for Windows) "
+    'run "git config core.autocrlf false" in the repository '
+    "and write the changed files again with LF line ends, "
+    'or set eol = "off" under [verify] in '
+    ".packleader/product.toml"
+)
 _SCOPE_SLACK = 3
 _SCOPE_REMOVED_FLOOR = 10
 _SCOPE_SHOWN = 5
@@ -296,6 +304,160 @@ def _scope_flags(brief_text, changed, hunks):
     return flags
 
 
+def _parse_changed(numstat_out, unified_out, listed_out, wt_path):
+    """Split the three local git outputs into `(changed, hunks)`."""
+    changed = {}
+    for raw in numstat_out.split(b"\n"):
+        if not raw:
+            continue
+        parts = raw.split(b"\t")
+        if len(parts) < 3:
+            continue
+        added_raw, removed_raw = parts[0], parts[1]
+        path = _decode_path(b"\t".join(parts[2:]))
+        if not path:
+            continue
+        if added_raw == b"-" or removed_raw == b"-":
+            changed[path] = {
+                "binary": True, "added": 0, "removed": 0, "added_lines": [],
+            }
+            continue
+        try:
+            added = int(added_raw)
+            removed = int(removed_raw)
+        except ValueError:
+            continue
+        changed[path] = {
+            "binary": False, "added": added, "removed": removed,
+            "added_lines": [],
+        }
+    hunks = {}
+    current = None
+    pending_old = None
+    in_hunk = False
+    for raw in unified_out.split(b"\n"):
+        if raw.startswith(b"diff --git "):
+            current = None
+            pending_old = None
+            in_hunk = False
+        elif raw.startswith(b"--- ") and current is None and not in_hunk:
+            old = raw[len(b"--- "):]
+            if old.startswith(b"a/"):
+                old = old[len(b"a/"):]
+            pending_old = _decode_path(old)
+        elif raw.startswith(b"+++ ") and current is None and not in_hunk:
+            new = raw[len(b"+++ "):]
+            if new == b"/dev/null":
+                current = pending_old
+            else:
+                if new.startswith(b"b/"):
+                    new = new[len(b"b/"):]
+                current = _decode_path(new)
+        elif raw.startswith(b"@@") and current is not None:
+            in_hunk = True
+            hunk = _HUNK_RE.match(raw)
+            if hunk is not None:
+                hunks.setdefault(current, []).append(
+                    (int(hunk.group(1)), int(hunk.group(2) or 1))
+                )
+        elif raw.startswith(b"Binary files "):
+            in_hunk = False
+        elif in_hunk and current is not None and raw.startswith(b"+"):
+            entry = changed.get(current)
+            if entry is not None and not entry["binary"]:
+                entry["added_lines"].append(raw[1:])
+    for name_raw in listed_out.split(b"\0"):
+        if not name_raw:
+            continue
+        path = _decode_path(name_raw)
+        if not path or path in changed:
+            continue
+        try:
+            content = wt_path.joinpath(*path.split("/")).read_bytes()
+        except OSError:
+            continue
+        if b"\x00" in content[:8000]:
+            changed[path] = {
+                "binary": True, "added": 0, "removed": 0, "added_lines": [],
+            }
+            continue
+        lines = content.split(b"\n")
+        if lines and lines[-1] == b"":
+            lines.pop()
+        changed[path] = {
+            "binary": False, "added": len(lines), "removed": 0,
+            "added_lines": lines,
+        }
+    return (changed, hunks)
+
+
+def _cr_fail_paths(changed, worktree, base_sha):
+    """Return sorted paths with a CR-added line and no CRLF in the base."""
+    found = []
+    for path in sorted(changed):
+        entry = changed[path]
+        if entry["binary"]:
+            continue
+        if not any(line.endswith(b"\r") for line in entry["added_lines"]):
+            continue
+        out, _err = _git_bytes(
+            worktree, "cat-file", "blob", "%s:%s" % (base_sha, path)
+        )
+        if out is None:
+            found.append(path)
+        elif b"\r\n" not in out:
+            found.append(path)
+    return found
+
+
+def cr_precheck(loaded, rnd):
+    """Return paths that would fail the CR check, without running gates."""
+    if not isinstance(rnd, dict):
+        return []
+    if rnd.get("host"):
+        return []
+    worktree = rnd.get("worktree")
+    if not isinstance(worktree, str) or not os.path.isdir(worktree):
+        return []
+    base_sha = rnd.get("base_sha")
+    if not isinstance(base_sha, str) or not base_sha:
+        return []
+    verify_cfg = loaded.data.get("verify")
+    if not isinstance(verify_cfg, dict):
+        verify_cfg = {}
+    eol = verify_cfg.get("eol", "lf")
+    if eol not in ("lf", "off"):
+        eol = "lf"
+    if eol != "lf":
+        return []
+    diff_args = [
+        "-c", "core.autocrlf=false",
+        "-c", "core.quotepath=false",
+        "diff", "--no-color", "--no-ext-diff", "--no-renames",
+    ]
+    numstat_out, _numstat_err = _git_bytes(
+        worktree, *(diff_args + ["--numstat", base_sha])
+    )
+    if numstat_out is None:
+        return []
+    unified_out, _unified_err = _git_bytes(
+        worktree, *(diff_args + ["--unified=0", base_sha])
+    )
+    if unified_out is None:
+        return []
+    listed_out, _listed_err = _git_bytes(
+        worktree, "ls-files", "-z", "--others", "--exclude-standard",
+        *fingerprint.TOOL_PATHSPEC
+    )
+    if listed_out is None:
+        return []
+    wt_path = Path(worktree)
+    changed, _hunks = _parse_changed(
+        numstat_out, unified_out, listed_out, wt_path
+    )
+    return _cr_fail_paths(changed, worktree, base_sha)
+
+
 def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=None) -> int:
     """Check the round diff for report/test and line-ending rules."""
     loaded = config.load(root)
@@ -421,89 +583,10 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
         if listed_out is None:
             _error(listed_err)
             return 2
-    changed = {}
-    for raw in numstat_out.split(b"\n"):
-        if not raw:
-            continue
-        parts = raw.split(b"\t")
-        if len(parts) < 3:
-            continue
-        added_raw, removed_raw = parts[0], parts[1]
-        path = _decode_path(b"\t".join(parts[2:]))
-        if not path:
-            continue
-        if added_raw == b"-" or removed_raw == b"-":
-            changed[path] = {
-                "binary": True, "added": 0, "removed": 0, "added_lines": [],
-            }
-            continue
-        try:
-            added = int(added_raw)
-            removed = int(removed_raw)
-        except ValueError:
-            continue
-        changed[path] = {
-            "binary": False, "added": added, "removed": removed,
-            "added_lines": [],
-        }
-    hunks = {}
-    current = None
-    pending_old = None
-    in_hunk = False
-    for raw in unified_out.split(b"\n"):
-        if raw.startswith(b"diff --git "):
-            current = None
-            pending_old = None
-            in_hunk = False
-        elif raw.startswith(b"--- ") and current is None and not in_hunk:
-            old = raw[len(b"--- "):]
-            if old.startswith(b"a/"):
-                old = old[len(b"a/"):]
-            pending_old = _decode_path(old)
-        elif raw.startswith(b"+++ ") and current is None and not in_hunk:
-            new = raw[len(b"+++ "):]
-            if new == b"/dev/null":
-                current = pending_old
-            else:
-                if new.startswith(b"b/"):
-                    new = new[len(b"b/"):]
-                current = _decode_path(new)
-        elif raw.startswith(b"@@") and current is not None:
-            in_hunk = True
-            hunk = _HUNK_RE.match(raw)
-            if hunk is not None:
-                hunks.setdefault(current, []).append(
-                    (int(hunk.group(1)), int(hunk.group(2) or 1))
-                )
-        elif raw.startswith(b"Binary files "):
-            in_hunk = False
-        elif in_hunk and current is not None and raw.startswith(b"+"):
-            entry = changed.get(current)
-            if entry is not None and not entry["binary"]:
-                entry["added_lines"].append(raw[1:])
     wt_path = Path(worktree)
-    for name_raw in listed_out.split(b"\0"):
-        if not name_raw:
-            continue
-        path = _decode_path(name_raw)
-        if not path or path in changed:
-            continue
-        try:
-            content = wt_path.joinpath(*path.split("/")).read_bytes()
-        except OSError:
-            continue
-        if b"\x00" in content[:8000]:
-            changed[path] = {
-                "binary": True, "added": 0, "removed": 0, "added_lines": [],
-            }
-            continue
-        lines = content.split(b"\n")
-        if lines and lines[-1] == b"":
-            lines.pop()
-        changed[path] = {
-            "binary": False, "added": len(lines), "removed": 0,
-            "added_lines": lines,
-        }
+    changed, hunks = _parse_changed(
+        numstat_out, unified_out, listed_out, wt_path
+    )
     brief_rel = ".packleader/run/brief_%s_r%d.md" % (member, n)
     report_rel = ".packleader/run/report_%s_r%d.md" % (member, n)
     if host_name:
@@ -606,22 +689,11 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                 for path in cr_found:
                     fails.append("%s: added line ends with CR" % path)
         else:
-            for path in sorted(changed):
-                entry = changed[path]
-                if entry["binary"]:
-                    continue
-                if any(line.endswith(b"\r") for line in entry["added_lines"]):
-                    fails.append("%s: added line ends with CR" % path)
+            for path in _cr_fail_paths(changed, worktree, base_sha):
+                fails.append("%s: added line ends with CR" % path)
     hints = []
     if any(text.endswith(": added line ends with CR") for text in fails):
-        hints.append(
-            "added lines end with CR: with core.autocrlf on "
-            "(the default of Git for Windows) "
-            'run "git config core.autocrlf false" in the repository '
-            "and write the changed files again with LF line ends, "
-            'or set eol = "off" under [verify] in '
-            ".packleader/product.toml"
-        )
+        hints.append(CR_HINT)
     flags = []
     if eol_remote_flag is not None:
         flags.append(eol_remote_flag)

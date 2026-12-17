@@ -101,6 +101,13 @@ def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
         entry = members_cfg.get(member)
         if isinstance(entry, dict):
             cfg_entry = entry
+    cr_found = verify.cr_precheck(loaded, _rnd)
+    if cr_found:
+        for path in cr_found:
+            print("FAIL %s: added line ends with CR" % path)
+        print("HINT %s" % verify.CR_HINT)
+        print("round: stopped at line endings (rc 1)")
+        return 1
     gates_cfg = cfg_entry.get("gates")
     if not isinstance(gates_cfg, dict):
         gates_cfg = {}

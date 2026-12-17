@@ -354,10 +354,13 @@ def cr_paths(host, wt, base_sha, tree) -> list[str] | None:
     repo_q = shlex.quote(str(wt))
     args_q = " ".join(shlex.quote(a) for a in str_args)
     awk = "/^\\+\\+\\+ /{f=substr($0,7)} /^\\+.*\\r$/{print f}"
-    text = "git -C %s %s 2>&1 | awk '%s' | sort -u\necho \"__PL_RC=$?\"" % (
+    base_q = shlex.quote(str(base_sha))
+    text = "git -C %s %s 2>&1 | awk '%s' | sort -u | while IFS= read -r f; do git -C %s cat-file blob %s:\"$f\" 2>/dev/null | grep -q \"$(printf '\\r')\" || printf '%%s\\n' \"$f\"; done\necho \"__PL_RC=$?\"" % (
         repo_q,
         args_q,
         awk,
+        repo_q,
+        base_q,
     )
     try:
         out = _remote(host, text)
