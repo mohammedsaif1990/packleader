@@ -230,8 +230,8 @@ error and warns about unknown keys.
 | `[members.<id>]` | One repository |
 | `role` | The member's role, for example `implementer` |
 | `base` | The branch that rounds start from |
-| `path`, `remote` | Where the repository is, when it is not the project root |
-| `judge_path` | A clone of the repository on this machine that `pl judge run` reads. A member on another host needs it |
+| `path`, `remote` | Where the repository is, when it is not the project root. For a member with a `host`, `path` is the repository on that host (a separate `host_path` key is not needed: `judge_path` is the clone on this machine) |
+| `judge_path` | A clone of the repository on this machine that `pl judge run` reads. A member on another host needs it. `pl config check` names a member on another host that lacks it (not in 0.0.21; it comes with the next release) |
 | `forge` | `github`, `gitlab` or `none` |
 | `host` | A host from `[hosts]`; the default is this machine |
 | `gates` | Named shell commands. A gate passes when its exit code is 0. On a Windows host a gate runs under `cmd /c` (or `powershell -Command` when the host has `shell = "powershell"`), and a double quote in it is refused; `pl config check` warns about it (not in 0.0.21; it comes with the next release) |

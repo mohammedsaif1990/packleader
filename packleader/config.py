@@ -747,6 +747,17 @@ def notes(data) -> list[str]:
                     'members.%s.test_cmd is not set: pl verify needs it to run the new tests on the base commit (example: test_cmd = "python -m unittest {tests}")'
                     % member_id
                 )
+            host = mtable.get("host")
+            judge_path = mtable.get("judge_path")
+            if (
+                isinstance(host, str)
+                and host != "local"
+                and (not isinstance(judge_path, str) or not judge_path)
+            ):
+                items.append(
+                    "members.%s.judge_path is not set: member %s is on host %s, so pl judge run cannot read its repository on this machine (set judge_path to a clone of it here; path stays the repository on the host)"
+                    % (member_id, member_id, mtable["host"])
+                )
     return items
 
 
