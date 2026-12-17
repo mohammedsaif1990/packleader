@@ -16,6 +16,7 @@ from pathlib import Path
 from . import config, fingerprint
 from . import remote_git
 from . import verify_remote
+from .judge import gate as _judge_gate
 from .pipeline import rounds, state
 
 
@@ -533,7 +534,39 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
     if report_text is None or not report_text.strip():
         fails.append("report %s is missing or empty" % report_rel)
         report_text = ""
-    if _BRIEF_BULLET_RE.search(brief_text) is not None and not any(
+    _brief_bullets = _judge_gate._bullets(brief_text.splitlines())
+    _gates_cfg = cfg_entry.get("gates")
+    if isinstance(_gates_cfg, dict):
+        _gate_names = [
+            str(key).lower() for key in _gates_cfg.keys()
+        ]
+    else:
+        _gate_names = []
+
+    def _is_gate_proof(bullet_text):
+        low = " ".join(bullet_text.split()).lower()
+        for name in _gate_names:
+            if name and ("proven by gate " + name) in low:
+                return True
+        return False
+
+    def _is_not_red(bullet_text):
+        low = " ".join(bullet_text.split()).lower()
+        if "red on base: none" in low:
+            return True
+        if "regression guard (passes on base" in low:
+            return True
+        if "regression guard (passes on the base" in low:
+            return True
+        return _is_gate_proof(bullet_text)
+
+    all_gate_proofs = len(_brief_bullets) > 0 and all(
+        _is_gate_proof(text) for _, text in _brief_bullets
+    )
+    all_not_red = len(_brief_bullets) > 0 and all(
+        _is_not_red(text) for _, text in _brief_bullets
+    )
+    if _BRIEF_BULLET_RE.search(brief_text) is not None and not all_gate_proofs and not any(
         _matches_globs(path, test_globs) for path in changed
     ):
         fails.append("brief has test bullets but no test file changed")
@@ -621,7 +654,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
     red_on_base = None
     red_tail = []
     red_fail = None
-    if no_red and has_bullets:
+    if no_red and has_bullets and not all_not_red:
         red_fail = "--no-red refused: the brief has test bullets; pass --red-evidence FILE when the tests run outside test_cmd"
         fails.append(red_fail)
         red_on_base = {"skipped": "--no-red"}
@@ -629,6 +662,8 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
         red_on_base = {"skipped": "static checks failed"}
     elif no_red:
         red_on_base = {"skipped": "--no-red"}
+    elif all_not_red:
+        red_on_base = {"skipped": "no test bullet expects red on base"}
     elif not new_tests:
         red_on_base = {"skipped": "no test files changed"}
     elif red_evidence is not None:
