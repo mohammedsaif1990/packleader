@@ -16,6 +16,7 @@ from .product import Product
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 NUMBERED_RE = re.compile(r"^([0-9]+)-")
+AUDIT_PREFIX_RE = re.compile(r"^(?:\./|\.\\)?audit[/\\]+")
 
 PLAN = """\
 # Plan {nn}-{slug}
@@ -89,8 +90,11 @@ def _warn(msg):
 
 def new(root, slug, member=None, today=None) -> int:
     """Create ``<root>/audit/NN-<slug>/`` with its four files; return the exit code."""
+    given = slug
+    prefixed = AUDIT_PREFIX_RE.match(slug) is not None
+    slug = AUDIT_PREFIX_RE.sub("", slug, count=1).rstrip("/\\")
     if not SLUG_RE.match(slug):
-        _error("slug must be lowercase letters, digits and dashes (max 40)")
+        _error("slug must be lowercase letters, digits and dashes (max 40); give only the name, pl plan new makes audit/NN-<slug> itself")
         return 2
     loaded = config.load(root)
     for warning in loaded.warnings:
@@ -126,11 +130,19 @@ def new(root, slug, member=None, today=None) -> int:
             hit = NUMBERED_RE.match(child.name)
             if hit:
                 numbered.append((int(hit.group(1)), child.name))
+    nn = max([num for num, _name in numbered] + [0]) + 1
+    hit = NUMBERED_RE.match(slug)
+    if hit and (prefixed or int(hit.group(1)) <= nn):
+        rest = slug[hit.end():]
+        if not SLUG_RE.match(rest):
+            _error("slug %s has no name after its number" % given)
+            return 2
+        print("packleader: note: %s starts with a plan number; using %s (the folder is numbered %02d)" % (given, rest, nn), file=sys.stderr)
+        slug = rest
     for _num, name in numbered:
         if name.split("-", 1)[1] == slug:
             _error("plan %s exists: %s" % (slug, audit / name))
             return 2
-    nn = max([num for num, _name in numbered] + [0]) + 1
     nn_text = "%02d" % nn
     if today is None:
         day_text = date.today().isoformat()

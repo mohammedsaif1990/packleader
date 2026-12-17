@@ -124,7 +124,7 @@ shows the real output of each of these commands.
 
 | Step | Command | What it checks or does |
 |------|---------|------------------------|
-| Plan | `pl plan new` | Creates an audit folder. Every plan, brief, score and report is kept as a file. |
+| Plan | `pl plan new` | Creates an audit folder. Every plan, brief, score and report is kept as a file. It numbers the folder itself: given audit/17-fix, or 17-fix when 17 is not above the next plan number, it uses the name fix. |
 | Judge | `pl judge run` | First a program checks the document's form and resolves its `file:line` cites. Then a second model scores it from 0 to 10 against the request and the real code. Pass mark: 8. At most 3 tries for each document. A run that gives no judgement (the reply cannot be read, or the job failed) uses no try. Two judges at the same commit take turns making the checkout, so both can run at once. Each run removes the judge checkouts (under .packleader/judge/wt) that no run used for a day. A --ref that is not in the repository is fetched once before pl gives up and says so. |
 | Worktree | `pl worktree add` | One git worktree per task, so tasks run side by side and never touch your checkout. A repository with submodules gets them initialised in the new worktree, also on a member's host. On a remote host it fetches the base's remote first (for example origin for origin/main), and a base with no local branch falls back to origin/<base>. |
 | Put | `pl put` | Places the brief in the worktree and opens a round. It refuses a brief whose last judge try did not pass, or that changed since. The judge history is kept per --root: judge and put with the same --root (the message names the folder searched). |
