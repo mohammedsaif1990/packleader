@@ -252,6 +252,7 @@ error and warns about unknown keys.
 | `[judge]` | `rules`: text files added to the judge prompt; `edit_lines`: how many lines of a judged brief `pl put` accepts as changed (default 0) |
 | `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords`; `scope`: `"flag"` (default) flags a changed file that the brief does not name, a change away from the lines the brief cites and a file that loses far more lines than the brief cites, `"off"` skips that check |
 | `[policy]` | `auto_merge_when_clean`, `extra_stop_for` |
+| `[commit]` | `trailer`: text that `pl commit` and `pl round` add at the end of every commit message, such as a `Co-Authored-By:` line; a line the message already has is not added again |
 
 `pl init` writes a file with commented examples for the optional sections.
 

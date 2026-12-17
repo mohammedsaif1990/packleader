@@ -23,7 +23,7 @@ _REVIEWER_VALUES = ("radarhound", "none")
 
 _ROLE_NAMES = ("judge", "inventory", "implementer")
 
-_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge", "verify", "policy")
+_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge", "verify", "policy", "commit")
 _ROLE_FIELDS = ("agent", "model", "effort", "fallback")
 _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths", "busy", "busy_wait")
 _MEMBER_FIELDS = (
@@ -736,6 +736,27 @@ def validate(data) -> tuple[list[str], list[str]]:
                     errors.append(
                         "policy.extra_stop_for: expected list of strings"
                     )
+    if "commit" in data:
+        _commit_table = data["commit"]
+        if not isinstance(_commit_table, dict):
+            errors.append(
+                "commit: expected table, got %s" % _type_name(_commit_table)
+            )
+        else:
+            for _commit_key in _commit_table:
+                if _commit_key not in ("trailer",):
+                    warnings.append(
+                        "unknown key 'commit.%s' ignored" % _commit_key
+                    )
+            if "trailer" in _commit_table:
+                _commit_trailer = _commit_table["trailer"]
+                if (
+                    not isinstance(_commit_trailer, str)
+                    or not _commit_trailer.strip()
+                ):
+                    errors.append(
+                        "commit.trailer: expected non-empty string"
+                    )
     errors.sort()
     warnings.sort()
     return (errors, warnings)
@@ -800,3 +821,13 @@ def judge_edit_lines(data) -> int:
         if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
             return value
     return JUDGE_EDIT_LINES_DEFAULT
+
+
+def commit_trailer(data) -> str | None:
+    """Return the [commit] trailer text to add to every commit message, or None."""
+    commit = data.get("commit") if isinstance(data, dict) else None
+    if isinstance(commit, dict):
+        trailer = commit.get("trailer")
+        if isinstance(trailer, str) and trailer.strip():
+            return trailer.strip()
+    return None

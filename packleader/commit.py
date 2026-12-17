@@ -3,12 +3,35 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 
 from . import config, fingerprint, jobs, locks, remote_git
 from .pipeline import rounds, state
 from .verify import _git_bytes
+
+TRAILER_LINE_RE = re.compile(r"^[A-Za-z0-9-]+: \S")
+
+
+def with_trailer(message, trailer):
+    """Return message with each line of trailer it lacks added at its end."""
+    if trailer is None:
+        return message
+    wanted = [line.strip() for line in trailer.splitlines() if line.strip()]
+    have = {line.strip() for line in message.splitlines()}
+    missing = [line for line in wanted if line not in have]
+    if not missing:
+        return message
+    body = message.rstrip()
+    paragraphs = body.split("\n\n")
+    if len(paragraphs) > 1 and all(
+        TRAILER_LINE_RE.match(line) for line in paragraphs[-1].splitlines()
+    ):
+        sep = "\n"
+    else:
+        sep = "\n\n"
+    return body + sep + "\n".join(missing) + "\n"
 
 
 def _error(msg):
@@ -33,6 +56,7 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
         for msg in loaded.errors:
             _error(msg)
         return 2
+    message = with_trailer(message, config.commit_trailer(loaded.data))
     batch = str(batch_dir)
     try:
         data = state.load(batch)
