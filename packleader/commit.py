@@ -177,14 +177,21 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
                     "verify ran on an older tree "
                     "(changed after verify; run pl verify again)"
                 )
+            endings_cache: dict = {}
             for name in sorted(ran):
                 recorded = recorded_gates.get(name)
                 if isinstance(recorded, str) and current != recorded:
-                    refused.append(
-                        "gate %s ran on an older tree "
-                        "(changed after the gate; run pl gate %s again)"
-                        % (name, name)
-                    )
+                    if recorded not in endings_cache:
+                        same, _err = git("diff", "--quiet", "--ignore-cr-at-eol", recorded, current)
+                        endings_cache[recorded] = same is not None
+                    if endings_cache[recorded]:
+                        print("NOTE gate %s ran on a tree that differs only in line endings; accepted" % name)
+                    else:
+                        refused.append(
+                            "gate %s ran on an older tree "
+                            "(changed after the gate; run pl gate %s again)"
+                            % (name, name)
+                        )
     status_out, status_err = git(
         "-c", "core.quotepath=false", "status", "--porcelain",
         *tool_spec
