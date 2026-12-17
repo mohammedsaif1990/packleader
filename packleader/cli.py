@@ -217,6 +217,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="root directory (repeatable)",
     )
     judge_gate.add_argument("--member", default=None, help="member id: its repository is the first root")
+    judge_gate.add_argument("--cite-root", action="append", default=None, dest="cite_roots", help="another directory whose files the cites may name, read as it is on disk (repeatable)")
     judge_cites = judge_sub.add_parser(
         "cites", help="resolve file:line cites"
     )
@@ -228,6 +229,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="root directory (repeatable)",
     )
     judge_cites.add_argument("--member", default=None, help="member id: its repository is the first root")
+    judge_cites.add_argument("--cite-root", action="append", default=None, dest="cite_roots", help="another directory whose files the cites may name, read as it is on disk (repeatable)")
     judge_run = judge_sub.add_parser("run", help="run a judged try")
     judge_run.add_argument("document", help="document file (UTF-8)")
     judge_run.add_argument(
@@ -951,6 +953,13 @@ def main(argv=None) -> int:
                     print("packleader: error: %s" % error, file=sys.stderr)
                     return 2
                 _gate_roots = [directory] + [r for r in _gate_roots if r != directory]
+            for _cite_root in args.cite_roots or []:
+                if not os.path.isdir(_cite_root):
+                    print("packleader: error: --cite-root %s is not a directory" % _cite_root, file=sys.stderr)
+                    return 2
+                _abs_cite_root = os.path.abspath(_cite_root)
+                if _abs_cite_root not in _gate_roots:
+                    _gate_roots.append(_abs_cite_root)
             _gate_problems = _judge_gate.check(
                 _judge_gate.document(_gate_text), _gate_roots,
                 max_items=config.judge_max_items(config.load(project_root).data),
@@ -977,6 +986,13 @@ def main(argv=None) -> int:
                     print("packleader: error: %s" % error, file=sys.stderr)
                     return 2
                 _cites_roots = [directory] + [r for r in _cites_roots if r != directory]
+            for _cite_root in args.cite_roots or []:
+                if not os.path.isdir(_cite_root):
+                    print("packleader: error: --cite-root %s is not a directory" % _cite_root, file=sys.stderr)
+                    return 2
+                _abs_cite_root = os.path.abspath(_cite_root)
+                if _abs_cite_root not in _cites_roots:
+                    _cites_roots.append(_abs_cite_root)
             _cites_problems, _cites_report = _judge_cites.scan(
                 _cites_text, _cites_roots
             )
