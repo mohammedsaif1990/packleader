@@ -94,6 +94,29 @@ def read_left(backlog, by_priority=False) -> list:
     return left
 
 
+def _round_entry(batch, member, rnd) -> dict:
+    current = rnd.get("steps")
+    if not isinstance(current, dict):
+        current = {}
+    chosen = state.latest_step(current)
+    if chosen is None:
+        latest = "-"
+        outcome = None
+    else:
+        latest = chosen[0]
+        if isinstance(chosen[1], dict):
+            outcome = chosen[1].get("outcome")
+        else:
+            outcome = None
+    return {
+        "batch": batch,
+        "member": member,
+        "round": rnd.get("n"),
+        "step": latest,
+        "outcome": outcome,
+    }
+
+
 def collect(root, peek=False, backlog=None) -> dict:
     """Gather status data; never raises for unknown jobs or a bad backlog."""
     jobs_dir = jobs._jobs_dir(root)
@@ -181,6 +204,7 @@ def collect(root, peek=False, backlog=None) -> dict:
     if backlog is not None:
         left = read_left(backlog)
     rounds: list = []
+    older_rounds: list = []
     try:
         names = sorted(
             path.name
@@ -203,28 +227,24 @@ def collect(root, peek=False, backlog=None) -> dict:
             best = state.last_round(found, member_id)
             if best is None:
                 continue
-            current = best.get("steps")
-            if not isinstance(current, dict):
-                current = {}
-            chosen = state.latest_step(current)
-            if chosen is None:
-                latest = "-"
-                outcome = None
-            else:
-                latest = chosen[0]
-                if isinstance(chosen[1], dict):
-                    outcome = chosen[1].get("outcome")
-                else:
-                    outcome = None
-            rounds.append(
-                {
-                    "batch": name,
-                    "member": member_id,
-                    "round": best.get("n"),
-                    "step": latest,
-                    "outcome": outcome,
-                }
-            )
+            rounds.append(_round_entry(name, member_id, best))
+            history = members[member_id].get("rounds")
+            if isinstance(history, list):
+                past = []
+                for rnd in history:
+                    if not isinstance(rnd, dict):
+                        continue
+                    num = rnd.get("n")
+                    if not isinstance(num, int) or isinstance(num, bool):
+                        continue
+                    if num == best.get("n"):
+                        continue
+                    past.append(rnd)
+                past.sort(key=lambda item: item.get("n"))
+                for rnd in past:
+                    older_rounds.append(
+                        _round_entry(name, member_id, rnd)
+                    )
     return {
         "done": done,
         "ongoing": ongoing,
@@ -232,6 +252,7 @@ def collect(root, peek=False, backlog=None) -> dict:
         "done_older": older,
         "show_left": show_left,
         "rounds": rounds,
+        "older_rounds": older_rounds,
     }
 
 
@@ -276,6 +297,16 @@ def render(data: dict) -> str:
     if rounds:
         lines.append("Rounds:")
         for entry in rounds:
+            line = "  %s %s r%s %s" % (
+                entry["batch"], entry["member"],
+                entry["round"], entry["step"],
+            )
+            if entry.get("outcome") is not None:
+                line += " %s" % entry["outcome"]
+            lines.append(line)
+    if data.get("older_rounds"):
+        lines.append("Older rounds:")
+        for entry in data["older_rounds"]:
             line = "  %s %s r%s %s" % (
                 entry["batch"], entry["member"],
                 entry["round"], entry["step"],

@@ -782,6 +782,8 @@ def main(argv=None) -> int:
             }
             if data.get("rounds"):
                 payload["rounds"] = data["rounds"]
+            if data.get("older_rounds"):
+                payload["older_rounds"] = data["older_rounds"]
             print(json.dumps(payload))
         else:
             print(_status.render(data))

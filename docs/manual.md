@@ -173,7 +173,7 @@ pl wait <job id>                                 # ends when the job ends
 pl job list --running                            # every job that still runs, one line each
 pl waitfor --pid 1234                            # the same for any process
 pl waitfor --file out/report.json --timeout 30   # or for a file to appear
-pl status                                        # running, done and stalled jobs
+pl status                                        # running, done and stalled jobs and the rounds of each batch, older ones under Older rounds (not in 0.0.21; it comes with the next release)
 ```
 
 The rule for the session is: start it in the background, start the next independent task, and
