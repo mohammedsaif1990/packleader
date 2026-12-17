@@ -286,6 +286,27 @@ def add(root, slug, member=None, base=None) -> int:
         wt_path = wt_root + "/" + slug
         host = _remote_host(root, entry.host)
         want = base if base is not None else entry.base
+        remotes_text, _remotes_err = remote_git.run_git(host, repo_dir, "remote")
+        if remotes_text is None:
+            remotes = []
+        else:
+            remotes = [
+                line.strip()
+                for line in remotes_text.splitlines()
+                if line.strip()
+            ]
+        if "/" in want:
+            first = want.split("/", 1)[0]
+            if first in remotes:
+                fetched, fetch_err = remote_git.run_git(
+                    host, repo_dir, "fetch", "--quiet", first
+                )
+                if fetched is None:
+                    print(
+                        "packleader: warning: could not fetch %s on host %s: %s; %s may be stale"
+                        % (first, entry.host, fetch_err, want),
+                        file=sys.stderr,
+                    )
         sha, sha_err = remote_git.run_git(
             host, repo_dir, "rev-parse", "--verify", want + "^{commit}"
         )
@@ -293,6 +314,32 @@ def add(root, slug, member=None, base=None) -> int:
             sha, sha_err = remote_git.run_git(
                 host, repo_dir, "rev-parse", "--verify", want + "^{commit}"
             )
+        if sha is None:
+            if "/" not in want and "origin" in remotes:
+                fetched, fetch_err = remote_git.run_git(
+                    host, repo_dir, "fetch", "--quiet", "origin"
+                )
+                if fetched is None:
+                    print(
+                        "packleader: warning: could not fetch %s on host %s: %s; %s may be stale"
+                        % ("origin", entry.host, fetch_err, want),
+                        file=sys.stderr,
+                    )
+                found_sha, _found_err = remote_git.run_git(
+                    host,
+                    repo_dir,
+                    "rev-parse",
+                    "--verify",
+                    "origin/" + want + "^{commit}",
+                )
+                if found_sha is not None:
+                    old = want
+                    want = "origin/" + old
+                    sha = found_sha
+                    print(
+                        "no local %s on host %s; used origin/%s"
+                        % (old, entry.host, old)
+                    )
         if sha is None:
             _error("cannot resolve %s: %s" % (want, sha_err))
             return 2
