@@ -166,6 +166,22 @@ def _run_red(cmd, cwd, timeout_s):
             pass
 
 
+_MISSING_PKG_RE = re.compile(r"Cannot find package '([^']+)' imported from")
+_MISSING_MODULE_RE = re.compile(r"Cannot find module '(?![A-Za-z]:)([^'./\\][^']*)'")
+
+
+def _missing_package(out):
+    """Return the package a Node test run could not load, or None."""
+    text = (out if out is not None else b"").decode("utf-8", errors="replace")
+    match = _MISSING_PKG_RE.search(text)
+    if match is not None:
+        return match.group(1)
+    match = _MISSING_MODULE_RE.search(text)
+    if match is not None:
+        return match.group(1)
+    return None
+
+
 def _error(msg):
     print("packleader: error: %s" % msg, file=sys.stderr)
 
@@ -812,6 +828,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                     fails.append(red_fail)
                     red_on_base = {"rc": None, "ok": False}
                 else:
+                    pkg = _missing_package(out) if rc not in (None, 0) else None
                     if timed_out:
                         red_fail = (
                             "red-on-base timed out after %s s" % timeout_s
@@ -823,6 +840,20 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                                 "utf-8", errors="replace"
                             ).splitlines()[-20:]
                             red_tail = ["  | %s" % line for line in lines]
+                    elif rc != 0 and pkg is not None:
+                        red_fail = (
+                            "red-on-base could not run: package '%s' is not "
+                            "installed where the base tests ran; run the new "
+                            "tests on the base where it is installed and pass "
+                            "--red-evidence FILE" % pkg
+                        )
+                        fails.append(red_fail)
+                        red_on_base = {"rc": rc, "ok": False}
+                        text = (out or b"").decode(
+                            "utf-8", errors="replace"
+                        )
+                        tail = text.splitlines()[-20:]
+                        red_tail = ["  | %s" % line for line in tail]
                     elif rc != 0:
                         red_on_base = {
                             "rc": rc, "ok": True,
@@ -865,6 +896,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                             )
                         timeout_s = _RED_TIMEOUT_S
                         rc, out, timed_out = _run_red(cmd, red_path, timeout_s)
+                        pkg = _missing_package(out) if rc not in (None, 0) else None
                         if timed_out:
                             red_fail = (
                                 "red-on-base timed out after %s s" % timeout_s
@@ -876,6 +908,20 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                                     "utf-8", errors="replace"
                                 ).splitlines()[-20:]
                                 red_tail = ["  | %s" % line for line in lines]
+                        elif rc != 0 and pkg is not None:
+                            red_fail = (
+                                "red-on-base could not run: package '%s' is not "
+                                "installed where the base tests ran; run the new "
+                                "tests on the base where it is installed and pass "
+                                "--red-evidence FILE" % pkg
+                            )
+                            fails.append(red_fail)
+                            red_on_base = {"rc": rc, "ok": False}
+                            text = (out or b"").decode(
+                                "utf-8", errors="replace"
+                            )
+                            tail = text.splitlines()[-20:]
+                            red_tail = ["  | %s" % line for line in tail]
                         elif rc != 0:
                             red_on_base = {
                                 "rc": rc, "ok": True,
