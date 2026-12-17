@@ -3,6 +3,10 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## Unreleased
+
+- `pl judge gate` and `pl judge cites` take `--cite-root DIR`, as `pl judge run` does
+
 ## 0.0.22 (2026-12-17)
 
 - `pl gate` refuses while a listed process runs on the host

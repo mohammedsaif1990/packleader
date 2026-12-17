@@ -147,7 +147,7 @@ is called, a program (`pl judge gate`) checks the form of the brief and refuses 
 - a test bullet (`- T1 (Do 1): ...`) names no literal value to assert, or has no "Red on base:"
   clause that says why the test fails on the code as it is today;
 - a `file:line` cite does not resolve in the repository (`pl judge cites` runs this check alone).
-With --member M, `pl judge gate` and `pl judge cites` read the cites in the repository of member M (its judge_path, else its path) first. `--cite-root DIR` (repeatable) adds a checkout of another member to the cites both read, as in `pl judge run`.
+With --member M, `pl judge gate` and `pl judge cites` read the cites in the repository of member M (its judge_path, else its path) first. `--cite-root DIR` (repeatable) adds a checkout of another member to the cites both read, as in `pl judge run` (not in 0.0.22; it comes with the next release).
 When a product has more than one member and a cite of a file is not found, `pl judge run` adds a note that a file of another member's repository cannot be checked there.
 A cite with no file name, such as :17, belongs to the last file named before it; a number glued to another word (host:port, a time, a file type the check does not know) is not a cite.
 
@@ -212,7 +212,7 @@ requests, so it cannot enforce it.
 |---------|---------|
 | `pl init`, `pl config check` | Create and validate `.packleader/product.toml` |
 | `pl plan new`, `pl plan split-check` | Create an audit folder; check that child plans cover a parent plan |
-| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone. `pl judge run`, `gate` and `cites` take `--cite-root DIR` to resolve cites in DIR, a checkout of another member (repeatable) |
+| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone. `pl judge run` takes `--cite-root DIR` to resolve cites in DIR, a checkout of another member (repeatable); `gate` and `cites` take it too (not in 0.0.22; it comes with the next release) |
 | `pl worktree add`, `list`, `remove` | Manage task worktrees |
 | `pl put`, `pl implement` | Open a round with a judged brief; run the implementer |
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
