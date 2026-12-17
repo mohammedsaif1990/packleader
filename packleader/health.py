@@ -299,6 +299,45 @@ def _extract_text(message) -> str | None:
     return None
 
 
+def _is_prompt(record) -> bool:
+    """True for a user record that starts a new turn: a prompt or a notice, not a tool result."""
+    if record.get("type") != "user":
+        return False
+    if record.get("isMeta") is True:
+        return False
+    message = record.get("message")
+    if not isinstance(message, dict):
+        return False
+    content = message.get("content")
+    if isinstance(content, str):
+        return True
+    if isinstance(content, list):
+        for block in content:
+            if isinstance(block, dict) and block.get("type") != "tool_result":
+                return True
+        return False
+    return False
+
+
+def _tail_kind(message) -> str | None:
+    """"text" when the message ends with text, "tool_use" when it ends with a tool call, else None."""
+    content = message.get("content")
+    if isinstance(content, str):
+        return "text"
+    if isinstance(content, list):
+        for block in reversed(content):
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "text" and isinstance(
+                block.get("text"), str
+            ):
+                return "text"
+            if block.get("type") == "tool_use":
+                return "tool_use"
+        return None
+    return None
+
+
 def _check_sessions(root, home, transcripts, days, today, findings: list, ok: list) -> None:
     try:
         base_home = _home_base(home)
@@ -354,6 +393,12 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
         missing = 0
         for path in files:
             try:
+                rel = path.relative_to(base).parts
+            except ValueError:
+                rel = path.parts
+            if "subagents" in rel[:-1]:
+                continue
+            try:
                 if path.stat().st_mtime < since_ts:
                     continue
             except OSError:
@@ -364,8 +409,10 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
                 continue
             with handle:
                 cwd_value = None
+                headless = False
                 last_text = None
-                has_text = False
+                tail_text = False
+                final_text = None
                 for line in handle:
                     try:
                         record = json.loads(line)
@@ -377,16 +424,32 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
                         cwd = record.get("cwd")
                         if isinstance(cwd, str):
                             cwd_value = cwd
+                    if record.get("isSidechain") is True:
+                        continue
+                    entry = record.get("entrypoint")
+                    if isinstance(entry, str) and entry.startswith("sdk"):
+                        headless = True
+                        break
+                    if _is_prompt(record):
+                        if tail_text:
+                            final_text = last_text
+                        tail_text = False
+                        continue
                     if record.get("type") != "assistant":
                         continue
                     message = record.get("message")
                     if not isinstance(message, dict):
                         continue
-                    text = _extract_text(message)
-                    if text is None:
-                        continue
-                    has_text = True
-                    last_text = text
+                    kind = _tail_kind(message)
+                    if kind == "text":
+                        last_text = _extract_text(message)
+                        tail_text = last_text is not None
+                    elif kind == "tool_use":
+                        tail_text = False
+                if tail_text:
+                    final_text = last_text
+                if headless:
+                    continue
                 if cwd_value is None:
                     continue
                 parts = [
@@ -398,17 +461,17 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
                     continue
                 if parts[-1].lower() != project:
                     continue
-                if not has_text:
+                if final_text is None:
                     continue
                 matched += 1
-                if last_text is not None and "Done:" not in last_text:
+                if "Done:" not in final_text:
                     missing += 1
         if missing > 0:
             findings.append(
                 {
                     "id": "sessions-footer",
                     "level": "warn",
-                    "what": "%d of %d recent sessions ended without a Done/Ongoing/Left footer."
+                    "what": "%d of %d recent sessions ended their last finished reply without a Done:/Ongoing:/Left: footer (claude -p runs and subagents are not counted)."
                     % (missing, matched),
                     "fix": "Remind the session of the footer rule, or run: pl rules install --root %s."
                     % str(root),
