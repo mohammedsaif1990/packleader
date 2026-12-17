@@ -111,6 +111,7 @@ pl implement audit/01-add-discount       # returns at once and prints a job id
 pl wait <job id>                         # ends when the agent has finished
 pl round audit/01-add-discount -m "Add a percent discount"    # gate, verify, commit
 pl policy show                           # may this be merged without asking?
+pl left                                  # every batch still open; exit 1 while any remain (not in 0.0.21; it comes with the next release)
 ```
 
 The audit folder (`audit/01-add-discount`) is the "batch" that `pl put`, `pl implement` and
@@ -211,6 +212,7 @@ requests, so it cannot enforce it.
 | `pl worktree add`, `list`, `remove` | Manage task worktrees |
 | `pl put`, `pl implement` | Open a round with a judged brief; run the implementer |
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
+| `pl left` | Every batch still open: a planned batch with no round, a round not committed. Add a line `Closed: <why>` to a plan.md to close a batch that will get no round. Exit 1 while any remain. Not in 0.0.21; it comes with the next release |
 | `pl rebase` | Record a round's new base after you rebase its worktree. Not in 0.0.21; it comes with the next release |
 | `pl job start`, `state`, `stop`, `list`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs (`pl job list` is not in 0.0.21; it comes with the next release) |
 | `pl policy show`, `verdict` | The merge policy |

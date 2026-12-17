@@ -136,6 +136,11 @@ def _build_parser() -> argparse.ArgumentParser:
     status_parser.add_argument(
         "--backlog", default=None, help="backlog file"
     )
+    left_parser = sub.add_parser("left", help="list open batches and rounds; exit 1 while any remain")
+    left_parser.add_argument("--root", default=".", help="project root")
+    left_parser.add_argument(
+        "--json", action="store_true", help="print JSON output"
+    )
     policy_parser = sub.add_parser("policy", help="show the auto-merge policy")
     policy_sub = policy_parser.add_subparsers(dest="policy_command")
     policy_sub.required = True
@@ -788,6 +793,9 @@ def main(argv=None) -> int:
         else:
             print(_status.render(data))
         return 0
+    if args.command == "left":
+        from . import left as _left
+        return _left.run(args.root, as_json=args.json)
     if args.command == "nag":
         from . import nag as _nag
         if args.nag_action is None:
