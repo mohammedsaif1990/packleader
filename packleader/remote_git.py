@@ -323,6 +323,63 @@ def cat(host, path) -> str | None:
     return body
 
 
+def link_dir(host, src, dest) -> bool:
+    """Best-effort link of directory src at dest on host; True when dest is a link afterwards."""
+    for text_arg in (str(src), str(dest)):
+        if "\x00" in text_arg or "\r" in text_arg or "\n" in text_arg:
+            raise ValueError("git argument must not contain NUL, CR or LF")
+    if host.os == "windows":
+        S = _ps_quote(str(src).replace("/", "\\"))
+        D = _ps_quote(str(dest).replace("/", "\\"))
+        text = (
+            "if ((Test-Path -LiteralPath %s -PathType Container) "
+            "-and -not (Test-Path -LiteralPath %s)) "
+            "{ cmd /c mklink /J %s %s | Out-Null }\n"
+            "if (Test-Path -LiteralPath %s) "
+            "{ Write-Output \"__PL_RC=0\" } "
+            "else { Write-Output \"__PL_RC=1\" }"
+        ) % (S, D, D, S, D)
+    else:
+        S = shlex.quote(str(src))
+        D = shlex.quote(str(dest))
+        text = (
+            "if [ -d %s ] && [ ! -e %s ] && [ ! -L %s ]; "
+            "then ln -s %s %s >/dev/null 2>&1; fi\n"
+            "if [ -L %s ]; "
+            "then echo \"__PL_RC=0\"; else echo \"__PL_RC=1\"; fi"
+        ) % (S, D, D, S, D, D)
+    try:
+        out = _remote(host, text)
+    except JobError:
+        return False
+    body, _message = _split(out, "link %s" % dest)
+    return body is not None
+
+
+def unlink_dir(host, path) -> None:
+    """Best-effort removal of the link at path on host; a real directory is never touched."""
+    text_path = str(path)
+    if "\x00" in text_path or "\r" in text_path or "\n" in text_path:
+        raise ValueError("git argument must not contain NUL, CR or LF")
+    if host.os == "windows":
+        P = _ps_quote(text_path.replace("/", "\\"))
+        text = (
+            "$plI = Get-Item -LiteralPath %s -Force "
+            "-ErrorAction SilentlyContinue\n"
+            "if ($plI -and ($plI.Attributes "
+            "-band [IO.FileAttributes]::ReparsePoint)) "
+            "{ [IO.Directory]::Delete(%s) }"
+        ) % (P, P)
+    else:
+        P = shlex.quote(text_path)
+        text = "if [ -L %s ]; then rm -f %s; fi" % (P, P)
+    try:
+        _remote(host, text)
+    except JobError:
+        pass
+    return None
+
+
 def rmtree(host, path) -> None:
     """Best-effort removal of *path* on *host*; errors are ignored."""
     text_path = str(path)

@@ -65,6 +65,7 @@ def read_rel(host, wt, tree, rel) -> bytes | None:
 
 def _cleanup(host, wt, red) -> None:
     """Best-effort removal of the remote red-base worktree."""
+    remote_git.unlink_dir(host, remote_git.join(red, "node_modules"))
     remote_git.run_git(host, wt, "worktree", "remove", "--force", red)
     remote_git.rmtree(host, red)
     remote_git.run_git(host, wt, "worktree", "prune")
@@ -87,6 +88,7 @@ def red_run(root, host, wt, base_sha, n, tree, new_tests, cmd, timeout_s,
         )
         if added is None:
             raise VerifyRemoteError(add_err)
+        remote_git.link_dir(host, remote_git.join(wt, "node_modules"), remote_git.join(red, "node_modules"))
         checked, check_err = remote_git.run_git(
             host, red, "checkout", tree, "--", *new_tests
         )
