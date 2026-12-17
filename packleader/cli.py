@@ -247,6 +247,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="allow a try past 3",
     )
     judge_run.add_argument("--parent", default=None, help="parent plan file (UTF-8): its Goal and Constraints become fixed context")
+    judge_run.add_argument("--cite-root", action="append", default=None, dest="cite_roots", help="another directory whose files the cites may name, read as it is on disk (repeatable)")
     plan_parser = sub.add_parser("plan", help="manage audit plans")
     plan_sub = plan_parser.add_subparsers(dest="plan_command")
     plan_sub.required = True
@@ -985,6 +986,7 @@ def main(argv=None) -> int:
                 timeout=args.timeout,
                 extra_try=args.extra_try,
                 parent=args.parent,
+                cite_roots=args.cite_roots,
             )
     if args.command == "policy":
         if args.policy_command == "show":

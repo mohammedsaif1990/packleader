@@ -210,7 +210,7 @@ requests, so it cannot enforce it.
 |---------|---------|
 | `pl init`, `pl config check` | Create and validate `.packleader/product.toml` |
 | `pl plan new`, `pl plan split-check` | Create an audit folder; check that child plans cover a parent plan |
-| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone |
+| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone. `pl judge run --cite-root DIR` also resolves cites in DIR, a checkout of another member (repeatable; not in 0.0.21; it comes with the next release) |
 | `pl worktree add`, `list`, `remove` | Manage task worktrees |
 | `pl put`, `pl implement` | Open a round with a judged brief; run the implementer |
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |

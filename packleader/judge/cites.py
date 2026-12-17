@@ -98,7 +98,7 @@ def member_hint(problems, members) -> str:
         return ""
     for problem in problems:
         if problem.endswith(" not found: cite it with its directory"):
-            return "note: a cite of a file in another member's repository (members: %s) cannot be checked here; write the file name without a line number, or check it with pl judge cites --member <id>" % ", ".join(members)
+            return "note: a cite of a file in another member's repository (members: %s) cannot be checked here; name its repository with pl judge run --cite-root <dir>, write the file name without a line number, or check it with pl judge cites --member <id>" % ", ".join(members)
     return ""
 
 

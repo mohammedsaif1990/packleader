@@ -163,6 +163,7 @@ def judge(
     timeout=None,
     extra_try=False,
     parent=None,
+    cite_roots=None,
 ):
     """Run one judged try; return the process exit code."""
     if parent is not None:
@@ -208,6 +209,15 @@ def judge(
             % ", ".join(product.members)
         )
         return 2
+    if cite_roots is None:
+        cite_roots = []
+    abs_roots = []
+    for d in cite_roots:
+        if not os.path.isdir(d):
+            _error("--cite-root %s is not a directory" % d)
+            return 2
+        abs_roots.append(os.path.abspath(d))
+    cite_roots = abs_roots
     entry = product.members[member_id]
     if entry.judge_path:
         candidate = Path(entry.judge_path)
@@ -276,6 +286,12 @@ def judge(
         % (member_id, os.path.abspath(repo_dir), repo_from, ref, short),
         flush=True,
     )
+    if cite_roots:
+        print(
+            "cites also read: %s (as on disk, not at a ref)"
+            % ", ".join(cite_roots),
+            flush=True,
+        )
     judge_dir = Path(os.path.abspath(str(root))) / ".packleader" / "judge"
     wt_dir = judge_dir / "wt" / ("%s-%s" % (member_id, short))
     try:
@@ -294,7 +310,7 @@ def judge(
     else:
         module_paths = []
     problems = _gate.check(
-        _gate.document(doc_text), [str(wt_dir)],
+        _gate.document(doc_text), [str(wt_dir)] + list(cite_roots),
         max_items=config.judge_max_items(loaded.data),
     )
     problems.extend(
