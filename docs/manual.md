@@ -105,7 +105,7 @@ tells it to work this way:
 pl plan new add-discount                 # creates audit/01-add-discount/ with skeleton files
 # the brain writes your request into source.md, then fills in plan.md and brief_app_r1.md
 pl judge run --source audit/01-add-discount/source.md audit/01-add-discount/brief_app_r1.md
-pl worktree add add-discount             # isolated worktree on a new branch
+pl worktree add add-discount             # isolated worktree on a new branch, and prints its batch folder audit/01-add-discount (not in 0.0.21; it comes with the next release)
 pl put --worktree add-discount audit/01-add-discount audit/01-add-discount/brief_app_r1.md
 pl implement audit/01-add-discount       # returns at once and prints a job id
 pl wait <job id>                         # ends when the agent has finished

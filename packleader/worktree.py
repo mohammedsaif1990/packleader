@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import config
 from . import remote_git
-from .plan import SLUG_RE
+from .plan import NUMBERED_RE, SLUG_RE
 from .product import Product
 
 
@@ -250,6 +250,28 @@ def _porcelain_entries(text):
     return entries
 
 
+def _batch_dirs(root, slug):
+    audit = Path(root) / "audit"
+    if not audit.is_dir():
+        return []
+    try:
+        children = list(audit.iterdir())
+    except OSError:
+        return []
+    found = []
+    for c in children:
+        if not c.is_dir():
+            continue
+        hit = NUMBERED_RE.match(c.name)
+        if not hit:
+            continue
+        if c.name.split("-", 1)[1] != slug:
+            continue
+        found.append((int(hit.group(1)), c.name))
+    found.sort(key=lambda item: (item[0], item[1]))
+    return [audit / name for _num, name in found]
+
+
 def add(root, slug, member=None, base=None) -> int:
     """Add `<wt_root>/<slug>` on a new branch; return the exit code."""
     loaded, code = _load_member(root, member, allow_remote=True)
@@ -323,6 +345,8 @@ def add(root, slug, member=None, base=None) -> int:
         print("worktree %s" % wt_path)
         print("branch %s from %s (%s)" % (slug, want, sha[:12]))
         print("host %s" % entry.host)
+        for found in _batch_dirs(root, slug):
+            print("batch %s" % found)
         return 0
     _repo_resolved, wt_root = _places(repo_dir)
     wt_path = wt_root / slug
@@ -359,6 +383,8 @@ def add(root, slug, member=None, base=None) -> int:
         return 2
     print("worktree %s" % wt_path)
     print("branch %s from %s (%s)" % (slug, want, sha[:12]))
+    for found in _batch_dirs(root, slug):
+        print("batch %s" % found)
     return 0
 
 
