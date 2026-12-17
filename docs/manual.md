@@ -239,7 +239,7 @@ error and warns about unknown keys.
 | `test_cmd`, `test_globs` | The command and the file patterns for the red run in `pl verify` |
 | `known_failures`, `gate_retry` | Tests that are known to fail on the base, and a retry count for flaky gates |
 | `[roles.judge]`, `[roles.inventory]`, `[roles.implementer]` | Which agent takes each role: `agent`, `model`, `effort`, `fallback` |
-| `[hosts.<name>]` | A remote machine: `ssh` (an alias from your ssh config), `os`, `shell`, `work_root`, `live_paths`, `busy` |
+| `[hosts.<name>]` | A remote machine: `ssh` (an alias from your ssh config), `os`, `shell`, `work_root`, `live_paths`, `busy`, `busy_wait` (minutes `pl gate` waits for a busy process to end; 0 or unset refuses at once; not in 0.0.21, it comes with the next release) |
 | `[agents.<name>]` | Your own agent template: `rw`, `ro`, `model`, `effort`, `env`, `fallback_patterns`, `timeout_s`, `host` |
 | `[judge]` | `rules`: text files added to the judge prompt; `edit_lines`: how many lines of a judged brief `pl put` accepts as changed (default 0) |
 | `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords`; `scope`: `"flag"` (default) flags a changed file that the brief does not name, a change away from the lines the brief cites and a file that loses far more lines than the brief cites, `"off"` skips that check |

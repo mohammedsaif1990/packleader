@@ -30,6 +30,7 @@ class Host:
     work_root: str | None
     live_paths: tuple
     busy: tuple = ()
+    busy_wait: int = 0
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,7 @@ class Product:
                 work_root=table.get("work_root"),
                 live_paths=tuple(table.get("live_paths", ())),
                 busy=tuple(table.get("busy", ())),
+                busy_wait=table.get("busy_wait", 0),
             )
         members = {}
         for member_id, table in (data.get("members") or {}).items():
