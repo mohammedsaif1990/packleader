@@ -117,6 +117,21 @@ def _left_lines(workdir, host, batch, member, n):
     return lines
 
 
+def _report_text(workdir, host, report_rel):
+    """Return the implementer report text, or `None` when there is none."""
+    if host is not None:
+        text = remote_git.cat(host, remote_git.join(workdir, report_rel))
+    else:
+        try:
+            with open(os.path.join(workdir, *report_rel.split("/")), "rb") as handle:
+                text = handle.read().decode("utf-8", errors="replace")
+        except OSError:
+            return None
+    if text is None or not text.strip():
+        return None
+    return text
+
+
 def _compile_problems(workdir, base):
     """List the round's changed Python files that do not compile.
 
@@ -399,6 +414,7 @@ def role_run(root, batch_dir, member, round_n) -> int:
             return 2
         host_kw["host"] = found_host
     workdir = rnd.get("worktree") or root
+    report_before = _report_text(workdir, host_kw.get("host"), report_rel)
     try:
         prompt = template.implementer_prompt(brief_rel, report_rel)
         res = fallback.run_role(
@@ -421,6 +437,15 @@ def role_run(root, batch_dir, member, round_n) -> int:
         }
         for item in res.attempts
     ]
+    report_written = False
+    if res.outcome != "DONE":
+        report_after = _report_text(workdir, host_kw.get("host"), report_rel)
+        if report_after is not None and report_after != report_before:
+            report_written = True
+            res = fallback.RoleResult(
+                res.outcome, res.agent, res.model,
+                res.detail + "; report written", res.attempts,
+            )
     if res.outcome == "DONE" and "host" not in host_kw:
         base = rnd.get("base_sha")
         if not isinstance(base, str) or not base:
@@ -445,6 +470,12 @@ def role_run(root, batch_dir, member, round_n) -> int:
         res.detail, attempts,
     )
     print("%s %s" % (res.outcome, res.detail))
+    if report_written:
+        print(
+            "the implementer wrote its report %s before the job ended: "
+            "the work may be complete; read the report and check the "
+            "files below before you run the round again" % report_rel
+        )
     if res.outcome != "DONE":
         for line in _left_lines(workdir, host_kw.get("host"), batch, member, n):
             print(line)
