@@ -346,6 +346,10 @@ def add(root, slug, member=None, base=None) -> int:
     if added is None:
         _error(add_err)
         return 1
+    if (wt_path / ".gitmodules").is_file():
+        done, sub_err = _git(wt_path, "submodule", "update", "--init", "--recursive")
+        if done is None:
+            print("packleader: warning: submodule init failed: %s; run git submodule update --init --recursive in %s" % (sub_err, wt_path), file=sys.stderr)
     try:
         run_dir = wt_path / ".packleader" / "run"
         run_dir.mkdir(parents=True, exist_ok=True)
