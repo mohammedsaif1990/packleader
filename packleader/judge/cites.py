@@ -102,6 +102,31 @@ def member_hint(problems, members) -> str:
     return ""
 
 
+def default_root() -> str:
+    """The git top-level of the current directory, else "."."""
+    extra = {}
+    if os.name == "nt":
+        extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        proc = subprocess.run(
+            ["git", "-C", ".", "rev-parse", "--show-toplevel"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            universal_newlines=True,
+            encoding="utf-8",
+            errors="replace",
+            **extra
+        )
+    except (OSError, ValueError):
+        return "."
+    if proc.returncode != 0:
+        return "."
+    if proc.stdout is None or not proc.stdout.strip():
+        return "."
+    return proc.stdout.strip()
+
+
 def doc_tree(doc_path, roots, problems) -> str | None:
     """The git tree that holds doc_path when a cite failed in it and no root lies in that tree, else None."""
     found = False

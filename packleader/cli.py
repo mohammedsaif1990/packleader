@@ -947,7 +947,7 @@ def main(argv=None) -> int:
             except (OSError, UnicodeError) as exc:
                 print("packleader: error: %s" % exc, file=sys.stderr)
                 return 2
-            _gate_roots = args.root if args.root else ["."]
+            _gate_roots = args.root if args.root else [_judge_cites.default_root()]
             project_root = _gate_roots[0]
             if args.member is not None:
                 directory, error = _judge_cites.member_dir(project_root, args.member)
@@ -985,7 +985,7 @@ def main(argv=None) -> int:
             except (OSError, UnicodeError) as exc:
                 print("packleader: error: %s" % exc, file=sys.stderr)
                 return 2
-            _cites_roots = args.root if args.root else ["."]
+            _cites_roots = args.root if args.root else [_judge_cites.default_root()]
             project_root = _cites_roots[0]
             if args.member is not None:
                 directory, error = _judge_cites.member_dir(project_root, args.member)
