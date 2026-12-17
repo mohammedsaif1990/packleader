@@ -967,6 +967,11 @@ def main(argv=None) -> int:
             for _gate_problem in _gate_problems:
                 print("- %s" % _gate_problem)
             if _gate_problems:
+                if any(_p.startswith("cite: ") for _p in _gate_problems):
+                    print("cites read from: %s" % ", ".join(os.path.realpath(r) for r in _gate_roots))
+                    _gate_tree = _judge_cites.doc_tree(args.file, _gate_roots, _gate_problems)
+                    if _gate_tree is not None:
+                        print("note: %s lies in the git tree %s, which is not among the folders the cites were read from; if it was cited there, run again with --root %s" % (args.file, _gate_tree, _gate_tree))
                 print("GATE: fail %d problems" % len(_gate_problems))
                 return 1
             print("GATE: ok")

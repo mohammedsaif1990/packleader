@@ -102,6 +102,49 @@ def member_hint(problems, members) -> str:
     return ""
 
 
+def doc_tree(doc_path, roots, problems) -> str | None:
+    """The git tree that holds doc_path when a cite failed in it and no root lies in that tree, else None."""
+    found = False
+    for problem in problems:
+        if isinstance(problem, str) and (
+            " not found: cite it with its directory" in problem
+            or " beyond end of file (" in problem
+            or " is ambiguous: found as " in problem
+        ):
+            found = True
+            break
+    if not found:
+        return None
+    extra = {}
+    if os.name == "nt":
+        extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        proc = subprocess.run(
+            ["git", "-C", os.path.dirname(os.path.abspath(doc_path)), "rev-parse", "--show-toplevel"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            universal_newlines=True,
+            encoding="utf-8",
+            errors="replace",
+            **extra
+        )
+    except (OSError, ValueError):
+        return None
+    if proc.returncode != 0:
+        return None
+    if proc.stdout is None or not proc.stdout.strip():
+        return None
+    top = os.path.realpath(proc.stdout.strip())
+    key = os.path.normcase(top)
+    prefix = key if key.endswith(os.sep) else key + os.sep
+    for root in roots:
+        real = os.path.normcase(os.path.realpath(root))
+        if real == key or real.startswith(prefix):
+            return None
+    return top
+
+
 def scan(doc, roots):
     """Check every file:line cite; return (problems, report)."""
     matches = list(CITE_RE.finditer(doc))
