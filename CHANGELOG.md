@@ -37,6 +37,12 @@ Versions before 1.0 may change commands and file formats.
 - A remote command's exit marker no longer shows as an error; `pl config check` warns about a double quote in a Windows-host gate
 - `pl judge gate` and `pl judge cites` take `--member`; cites know more file types; "ambiguous" and "not found" are separate messages
 - `pl verify`, `pl commit` and the tree check ignore an untracked `.radarhound/` folder
+- `pl job list` shows every job with its state, start time and directory; `pl put` names the judge folder it searched
+- `pl judge run` notes that a cite in another member's repository needs that member's judge_path; `pl config check` names a remote member without it
+- `pl worktree add` initialises the submodules of a new local worktree
+- The `batch_dir` help of `pl put`, `pl implement`, `pl gate`, `pl verify`, `pl commit`, `pl rebase` and `pl round` names the audit folder `pl plan new` made
+- `pl health` does not report a rule line that says the opposite ("never poll with sleep")
+- `pl round` prints where the verify result lives (`<batch>/state.json`)
 
 ## 0.0.21 (2026-12-15)
 
