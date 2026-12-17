@@ -190,6 +190,27 @@ def _places(repo_dir):
     return (repo_resolved, wt_root)
 
 
+def _main_checkout(repo_dir):
+    """Return the main checkout when repo_dir is a linked worktree, else None."""
+    out, _ = _git(
+        repo_dir, "rev-parse", "--path-format=absolute", "--git-dir",
+        "--git-common-dir",
+    )
+    if out is None:
+        return None
+    lines = out.splitlines()
+    if len(lines) != 2:
+        return None
+    git_dir, common = lines[0], lines[1]
+    if os.path.normcase(os.path.realpath(git_dir)) == os.path.normcase(
+        os.path.realpath(common)
+    ):
+        return None
+    if Path(common).name == ".git":
+        return Path(common).resolve().parent
+    return None
+
+
 def locate(root, slug, member=None):
     """Find the worktree `<wt_root>/<slug>` for `member`.
 
@@ -218,10 +239,17 @@ def locate(root, slug, member=None):
     _repo_resolved, wt_root = _places(repo_dir)
     wt_path = wt_root / slug
     if not (wt_path / ".git").exists():
-        _error(
-            "no worktree %s under %s (run pl worktree add %s)"
-            % (slug, wt_root, slug)
-        )
+        main = _main_checkout(repo_dir)
+        if main is None:
+            _error(
+                "no worktree %s under %s (run pl worktree add %s)"
+                % (slug, wt_root, slug)
+            )
+        else:
+            _error(
+                "no worktree %s under %s: %s is itself a worktree of %s; run pl from %s"
+                % (slug, wt_root, _repo_resolved, main, main)
+            )
         return (None, 2)
     return ((wt_path, member_id), 0)
 
