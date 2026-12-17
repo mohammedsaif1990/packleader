@@ -374,3 +374,30 @@ nothing, which is what it is for. But a new user should not meet them at all, an
 error messages do not say how to fix them. Until that is fixed in the tool, the
 [manual](https://github.com/mohammedsaif1990/packleader/blob/main/docs/manual.md#set-up-a-project)
 names all three.
+
+## The same kind of task in a Claude Code session
+
+The first animation in the README is a second recording, made on 2026-12-17 with `pl` 0.0.21 and
+Claude Code 2.1.348 (model `claude-sonnet-5-5`, permission mode `acceptEdits`) on a fresh copy of
+the same toy repository. The user wrote one sentence:
+
+```text
+Use Packleader to add an optional percent discount to Cart.total(). A discount outside 0 to 100
+raises ValueError. Add tests.
+```
+
+The session ran 169 seconds in total and ended with a commit on a branch that was not pushed. The
+agent made the worktree and the audit folder, wrote the plan, the source and the brief, had the
+brief judged, had the change written and ran `pl round`. Its first brief failed the pre-judge gate
+because one step had no test, and it fixed that and ran the judge again.
+
+What the animation leaves out: reads of files and `--help` pages, and calls that the permission
+mode blocked, are shown as one grey line each. The status footer that the working rules ask for after
+every step is cut to its first paragraph, except in the last message. Command output is cut to four
+lines. The text of the agent's messages is not changed, except that the markdown marks (`**` and
+backticks) are not drawn and the folder of the toy repository is removed from paths.
+
+An earlier recording of this session on Windows stopped at `pl verify` because the toy repository
+had been copied with CRLF line endings, so the implementer's CRLF lines were rejected; that run is not
+shown. It is the same problem as case 2 in [the first attempt](#the-first-attempt).
+

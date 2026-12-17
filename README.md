@@ -12,10 +12,20 @@ test commands prove the change, and nothing is committed until they pass.
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://github.com/mohammedsaif1990/packleader/blob/main/pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/mohammedsaif1990/packleader/blob/main/LICENSE)
 
+![You ask Claude Code for a change and it drives Packleader](https://raw.githubusercontent.com/mohammedsaif1990/packleader/main/docs/assets/demo-chat.gif)
+
+<sub>A real Claude Code session on a toy repository. One sentence from the user; the agent makes the
+worktree, writes the brief, gets it judged, has the change written, and runs the gates, all by
+calling `pl`. Reads and blocked calls are not drawn, and the status footers in the middle are cut
+to their first paragraph. Nothing is added. See
+[docs/demo.md](https://github.com/mohammedsaif1990/packleader/blob/main/docs/demo.md).</sub>
+
+You talk to the agent and it runs `pl` for you. The commands it runs look like this:
+
 ![One Packleader round in a terminal](https://raw.githubusercontent.com/mohammedsaif1990/packleader/main/docs/assets/demo.gif)
 
-<sub>The real output of one round on a toy repository. Only the waiting is cut. The full record,
-with the three errors of our first attempt, is in
+<sub>The real output of one round on a toy repository, typed in a terminal. Only the waiting is cut.
+The full record, with the three errors of our first attempt, is in
 [docs/demo.md](https://github.com/mohammedsaif1990/packleader/blob/main/docs/demo.md).</sub>
 
 ## Quickstart
