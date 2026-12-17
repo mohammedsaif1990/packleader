@@ -228,6 +228,27 @@ def _utc_now():
     )
 
 
+def _product_root(root):
+    """Return (root, note): the main checkout of a linked worktree that has no product.toml of its own, else root unchanged."""
+    if os.path.isfile(os.path.join(str(root), ".packleader", "product.toml")):
+        return (root, None)
+    out, _err = _git(root, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    if out is None:
+        return (root, None)
+    lines = out.splitlines()
+    if len(lines) != 2:
+        return (root, None)
+    git_dir, common = lines
+    if os.path.normcase(os.path.realpath(git_dir)) == os.path.normcase(os.path.realpath(common)):
+        return (root, None)
+    if Path(common).name != ".git":
+        return (root, None)
+    main = Path(common).resolve().parent
+    if not os.path.isfile(str(main / ".packleader" / "product.toml")):
+        return (root, None)
+    return (str(main), "no .packleader/product.toml in %s; using the product root %s, the main checkout of this worktree" % (os.path.abspath(str(root)), main))
+
+
 def judge(
     document,
     source,
@@ -258,6 +279,9 @@ def judge(
     else:
         parent_block = ""
         extra = {}
+    root, note = _product_root(root)
+    if note:
+        _warn(note)
     loaded = config.load(root)
     for warning in loaded.warnings:
         _warn(warning)
