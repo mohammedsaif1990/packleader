@@ -25,6 +25,9 @@ def _bad_poll(value) -> bool:
     return not math.isfinite(value) or value <= 0
 
 
+_BATCH_DIR_HELP = "audit folder made by pl plan new (holds state.json), for example audit/01-add-discount"
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pl",
@@ -266,24 +269,24 @@ def _build_parser() -> argparse.ArgumentParser:
     worktree_remove.add_argument("--root", default=".", help="project root")
     worktree_remove.add_argument("--member", default=None, help="member id")
     put_parser = sub.add_parser("put", help="place a judged brief and open a round")
-    put_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    put_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     put_parser.add_argument("brief", help="judged brief file (UTF-8)")
     put_parser.add_argument("--worktree", required=True, help="worktree slug")
     put_parser.add_argument("--root", default=".", help="project root")
     put_parser.add_argument("--member", default=None, help="member id")
     implement_parser = sub.add_parser("implement", help="run the implementer role on a put round")
-    implement_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    implement_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     implement_parser.add_argument("--root", default=".", help="project root")
     implement_parser.add_argument("--member", default=None, help="member id")
     implement_parser.add_argument("--round", type=int, default=None, help="round number")
     gate_parser = sub.add_parser("gate", help="run a member's gates on an implemented round")
-    gate_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    gate_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     gate_parser.add_argument("names", nargs="+", help="gate names to run")
     gate_parser.add_argument("--root", default=".", help="project root")
     gate_parser.add_argument("--member", default=None, help="member id")
     gate_parser.add_argument("--round", type=int, default=None, help="round number")
     verify_parser = sub.add_parser("verify", help="run static checks on an implemented round")
-    verify_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    verify_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     verify_parser.add_argument("--root", default=".", help="project root")
     verify_parser.add_argument("--member", default=None, help="member id")
     verify_parser.add_argument("--round", type=int, default=None, help="round number")
@@ -292,18 +295,18 @@ def _build_parser() -> argparse.ArgumentParser:
         help="skip the red-on-base check (refused when the brief has test bullets)",
     )
     commit_parser = sub.add_parser("commit", help="commit an implemented, verified, gated round")
-    commit_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    commit_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     commit_parser.add_argument("-m", "--message", required=True, help="commit message")
     commit_parser.add_argument("--root", default=".", help="project root")
     commit_parser.add_argument("--member", default=None, help="member id")
     commit_parser.add_argument("--round", type=int, default=None, help="round number")
     rebase_parser = sub.add_parser("rebase", help="re-record a round's base after rebasing its worktree")
-    rebase_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    rebase_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     rebase_parser.add_argument("--root", default=".", help="project root")
     rebase_parser.add_argument("--member", default=None, help="member id")
     rebase_parser.add_argument("--round", type=int, default=None, help="round number")
     round_parser = sub.add_parser("round", help="gate, verify and commit an implemented round in one call")
-    round_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    round_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     round_parser.add_argument("-m", "--message", default=None, help="commit message")
     round_parser.add_argument("--root", default=".", help="project root")
     round_parser.add_argument("--member", default=None, help="member id")
@@ -316,7 +319,7 @@ def _build_parser() -> argparse.ArgumentParser:
     gate_run_parser.add_argument("gate_command", metavar="command", help="shell command to run")
     gate_run_parser.add_argument("--cwd", default=None, help="directory to run the command in (default: the worktree)")
     role_parser = sub.add_parser("_role-run", help=argparse.SUPPRESS)
-    role_parser.add_argument("batch_dir", help="batch directory holding state.json")
+    role_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     role_parser.add_argument("member", help="member id")
     role_parser.add_argument("round", type=int, help="round number")
     role_parser.add_argument("--root", default=".", help="project root")
