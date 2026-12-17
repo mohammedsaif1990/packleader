@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 
 from . import config, gate, gate_report, jobs, verify, commit
@@ -209,6 +210,7 @@ def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
             return 1
         print("round: gates ok (%d gates)" % len(declared))
     rc = verify.run(root, batch, member=member, round_n=n, no_red=no_red)
+    print("round: verify result in %s" % os.path.join(batch, "state.json"))
     if rc != 0:
         print("round: stopped at verify (rc %d)" % rc)
         return rc

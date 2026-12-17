@@ -128,7 +128,7 @@ shows the real output of each of these commands.
 | Verify | `pl verify` | Static checks on the diff, plus a "red run": the round's new tests must fail on the base commit. |
 | Commit | `pl commit` | Commits only a round that is implemented, gated and verified. |
 
-`pl round` runs gate, verify and commit in one call.
+`pl round` runs gate, verify and commit in one call. It prints the path of the batch `state.json`, where the verify result of the round is kept (not in 0.0.21; it comes with the next release).
 
 ### The brief
 
