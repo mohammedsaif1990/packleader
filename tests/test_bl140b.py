@@ -30,6 +30,13 @@ def _setup(tmp):
     _write_lines(main / "a.txt", 3)
     (wt / "pkg").mkdir(parents=True, exist_ok=True)
     _write_lines(wt / "pkg" / "new.txt", 5)
+    subprocess.run(
+        ["git", "add", "pkg/new.txt"],
+        cwd=str(wt),
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     return (main, wt)
 
 

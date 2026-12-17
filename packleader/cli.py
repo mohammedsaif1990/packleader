@@ -955,16 +955,19 @@ def main(argv=None) -> int:
                     print("packleader: error: %s" % error, file=sys.stderr)
                     return 2
                 _gate_roots = [directory] + [r for r in _gate_roots if r != directory]
+            _gate_disk_roots = []
             for _cite_root in args.cite_roots or []:
                 if not os.path.isdir(_cite_root):
                     print("packleader: error: --cite-root %s is not a directory" % _cite_root, file=sys.stderr)
                     return 2
                 _abs_cite_root = os.path.abspath(_cite_root)
+                _gate_disk_roots.append(_abs_cite_root)
                 if _abs_cite_root not in _gate_roots:
                     _gate_roots.append(_abs_cite_root)
             _gate_problems = _judge_gate.check(
                 _judge_gate.document(_gate_text), _gate_roots,
                 max_items=config.judge_max_items(config.load(project_root).data),
+                disk_roots=_gate_disk_roots,
             )
             for _gate_problem in _gate_problems:
                 print("- %s" % _gate_problem)
@@ -993,15 +996,17 @@ def main(argv=None) -> int:
                     print("packleader: error: %s" % error, file=sys.stderr)
                     return 2
                 _cites_roots = [directory] + [r for r in _cites_roots if r != directory]
+            _cites_disk_roots = []
             for _cite_root in args.cite_roots or []:
                 if not os.path.isdir(_cite_root):
                     print("packleader: error: --cite-root %s is not a directory" % _cite_root, file=sys.stderr)
                     return 2
                 _abs_cite_root = os.path.abspath(_cite_root)
+                _cites_disk_roots.append(_abs_cite_root)
                 if _abs_cite_root not in _cites_roots:
                     _cites_roots.append(_abs_cite_root)
             _cites_problems, _cites_report = _judge_cites.scan(
-                _cites_text, _cites_roots
+                _cites_text, _cites_roots, _cites_disk_roots
             )
             if _cites_report:
                 print(_cites_report)

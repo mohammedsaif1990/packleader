@@ -170,9 +170,11 @@ def doc_tree(doc_path, roots, problems) -> str | None:
     return top
 
 
-def scan(doc, roots):
+def scan(doc, roots, disk_roots=()):
     """Check every file:line cite; return (problems, report)."""
     matches = list(CITE_RE.finditer(doc))
+    disk = {os.path.abspath(d) for d in disk_roots}
+    tracked_cache = {}
     by_base = {}
     if matches:
         _, by_base = _index(list(roots))
@@ -195,11 +197,33 @@ def scan(doc, roots):
         first = int(match.group(2))
         last = int(match.group(3)) if match.group(3) is not None else first
         path = None
+        untracked = False
         for root in roots:
             cand = os.path.join(root, name)
             if os.path.exists(cand):
+                if os.path.isfile(cand) and os.path.abspath(root) not in disk:
+                    if root not in tracked_cache:
+                        files = _ls_files(root)
+                        if files is None:
+                            tracked_cache[root] = None
+                        elif os.name == "nt":
+                            tracked_cache[root] = set(f.lower() for f in files)
+                        else:
+                            tracked_cache[root] = set(files)
+                    tracked = tracked_cache[root]
+                    key = os.path.normpath(name).replace(os.sep, "/")
+                    if os.name == "nt":
+                        key = key.lower()
+                    if tracked is not None and key not in tracked:
+                        untracked = True
+                        continue
                 path = cand
                 break
+        if path is None and untracked:
+            problems.append(
+                "%s is not tracked by git: pl judge run reads the committed file at --ref; commit it or cite a tracked file" % name
+            )
+            continue
         if path is None:
             cands = by_base.get(name.split("/")[-1], [])
             uniq = []
