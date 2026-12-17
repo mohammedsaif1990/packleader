@@ -3,7 +3,7 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
-## Unreleased
+## 0.0.22 (2026-12-17)
 
 - `pl gate` refuses while a listed process runs on the host
 - Gate and verify jobs are judged by their exit code
@@ -43,6 +43,18 @@ Versions before 1.0 may change commands and file formats.
 - The `batch_dir` help of `pl put`, `pl implement`, `pl gate`, `pl verify`, `pl commit`, `pl rebase` and `pl round` names the audit folder `pl plan new` made
 - `pl health` does not report a rule line that says the opposite ("never poll with sleep")
 - `pl round` prints where the verify result lives (`<batch>/state.json`)
+- `pl gate` waits for a busy host when `busy_wait` is set
+- `pl status` lists older rounds under "Older rounds"
+- `pl worktree add` prints the numbered batch folder of its slug
+- `pl health` lists the sleep calls it counts and groups its findings
+- `pl waitfor --pid` says when the process was already gone
+- `pl judge cites`: a number glued to a word is not a cite
+- `pl left` lists every batch and round still open
+- `pl commit` accepts a gate whose tree differs only in line endings
+- `pl judge run --cite-root DIR` resolves cites in another member's checkout
+- The manual names the gate shell on every host and says to skip `pl init` when `product.toml` exists
+- `pl verify` and `pl round` take `--red-evidence FILE` for tests that run outside `test_cmd`
+- `pl worktree add` initialises submodules on a member's host too
 
 ## 0.0.21 (2026-12-15)
 

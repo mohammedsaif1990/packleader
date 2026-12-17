@@ -39,7 +39,7 @@ and prints one line for each:
 | SessionStart | loads the rules | A new Claude Code session starts with the Packleader rules |
 | Stop | `pl nag` | An idle session is pointed at the open backlog, or at parallel work while a job runs. A reply that ends on a question to the owner is sent back once, to decide and go on, unless the question is about an owner item such as a push or a delete (needs a Claude Code version that gives the Stop hook the reply text) |
 | PreToolUse | `pl guard-sleep` | A `sleep` of 60 seconds or more in a shell command is refused |
-| PreToolUse | `pl guard-ask` | The first ask of a question in the ask-the-user dialog is refused once, to decide and go on, unless it is about an owner item such as a push or a delete; the same question asked again is shown. Not in 0.0.21; it comes with the next release |
+| PreToolUse | `pl guard-ask` | The first ask of a question in the ask-the-user dialog is refused once, to decide and go on, unless it is about an owner item such as a push or a delete; the same question asked again is shown. |
 
 Set `PACKLEADER_NO_HOOK=1` before the first run to register none of them.
 
@@ -93,12 +93,12 @@ check these two yourself. The judge role needs no entry: it defaults to the `cla
 first worktree, run `git config core.autocrlf false` in the repository, or turn the check off
 with `[verify]` `eol = "off"` in `product.toml`.
 
-After a fix of line endings only, run `pl verify` again; `pl commit` accepts a gate whose tree differs from the current one only in line endings, so the tests need not run again (not in 0.0.21; it comes with the next release).
+After a fix of line endings only, run `pl verify` again; `pl commit` accepts a gate whose tree differs from the current one only in line endings, so the tests need not run again.
 
-`pl verify`, `pl commit` and the tree check ignore an untracked `.radarhound/` folder in a local worktree, so a review run there does not count as part of the round (not in 0.0.21; it comes with the next release).
+`pl verify`, `pl commit` and the tree check ignore an untracked `.radarhound/` folder in a local worktree, so a review run there does not count as part of the round.
 
 `pl rules install` adds the working rules to `CLAUDE.md`. `pl health` is read-only and tells you
-what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text. A line that says the opposite ("never poll with sleep") is not reported (not in 0.0.21; it comes with the next release). It prints config findings under Config: and session findings under Sessions:, and lists the long sleep calls it counts (not in 0.0.21; it comes with the next release).
+what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text. A line that says the opposite ("never poll with sleep") is not reported. It prints config findings under Config: and session findings under Sessions:, and lists the long sleep calls it counts.
 
 ## Run one task
 
@@ -109,13 +109,13 @@ tells it to work this way:
 pl plan new add-discount                 # creates audit/01-add-discount/ with skeleton files
 # the brain writes your request into source.md, then fills in plan.md and brief_app_r1.md
 pl judge run --source audit/01-add-discount/source.md audit/01-add-discount/brief_app_r1.md
-pl worktree add add-discount             # isolated worktree on a new branch, and prints its batch folder audit/01-add-discount (not in 0.0.21; it comes with the next release)
+pl worktree add add-discount             # isolated worktree on a new branch, and prints its batch folder audit/01-add-discount
 pl put --worktree add-discount audit/01-add-discount audit/01-add-discount/brief_app_r1.md
 pl implement audit/01-add-discount       # returns at once and prints a job id
 pl wait <job id>                         # ends when the agent has finished
 pl round audit/01-add-discount -m "Add a percent discount"    # gate, verify, commit
 pl policy show                           # may this be merged without asking?
-pl left                                  # every batch still open; exit 1 while any remain (not in 0.0.21; it comes with the next release)
+pl left                                  # every batch still open; exit 1 while any remain
 ```
 
 The audit folder (`audit/01-add-discount`) is the "batch" that `pl put`, `pl implement` and
@@ -125,15 +125,15 @@ shows the real output of each of these commands.
 | Step | Command | What it checks or does |
 |------|---------|------------------------|
 | Plan | `pl plan new` | Creates an audit folder. Every plan, brief, score and report is kept as a file. |
-| Judge | `pl judge run` | First a program checks the document's form and resolves its `file:line` cites. Then a second model scores it from 0 to 10 against the request and the real code. Pass mark: 8. At most 3 tries for each document. A run that gives no judgement (the reply cannot be read, or the job failed) uses no try (not in 0.0.21; it comes with the next release). Two judges at the same commit take turns making the checkout, so both can run at once (not in 0.0.21; it comes with the next release). |
-| Worktree | `pl worktree add` | One git worktree per task, so tasks run side by side and never touch your checkout. A repository with submodules gets them initialised in the new worktree, also on a member's host (not in 0.0.21; it comes with the next release). |
-| Put | `pl put` | Places the brief in the worktree and opens a round. It refuses a brief whose last judge try did not pass, or that changed since. The judge history is kept per --root: judge and put with the same --root (the message names the folder searched; not in 0.0.21, it comes with the next release). |
-| Implement | `pl implement` | Runs the implementer agent on the brief as a background job. A failed run lists the files it left changed; `pl implement` on the same round then tries again. Until it succeeds, `pl gate`, `pl verify`, `pl commit` and `pl rebase` refuse the round, by name (not in 0.0.21; it comes with the next release). A round whose job was killed before it recorded a result counts as failed, so `pl implement` retries it too (not in 0.0.21; it comes with the next release). |
+| Judge | `pl judge run` | First a program checks the document's form and resolves its `file:line` cites. Then a second model scores it from 0 to 10 against the request and the real code. Pass mark: 8. At most 3 tries for each document. A run that gives no judgement (the reply cannot be read, or the job failed) uses no try. Two judges at the same commit take turns making the checkout, so both can run at once. |
+| Worktree | `pl worktree add` | One git worktree per task, so tasks run side by side and never touch your checkout. A repository with submodules gets them initialised in the new worktree, also on a member's host. |
+| Put | `pl put` | Places the brief in the worktree and opens a round. It refuses a brief whose last judge try did not pass, or that changed since. The judge history is kept per --root: judge and put with the same --root (the message names the folder searched). |
+| Implement | `pl implement` | Runs the implementer agent on the brief as a background job. A failed run lists the files it left changed; `pl implement` on the same round then tries again. Until it succeeds, `pl gate`, `pl verify`, `pl commit` and `pl rebase` refuse the round, by name. A round whose job was killed before it recorded a result counts as failed, so `pl implement` retries it too. |
 | Gate | `pl gate` | Runs your own commands (tests, lint, build) on the result, on this machine or on a remote host over ssh. |
-| Verify | `pl verify` | Static checks on the diff, plus a "red run": the round's new tests must fail on the base commit. When the tests run outside `test_cmd` (your own script, another machine), `pl verify --red-evidence FILE` (also on `pl round`) takes FILE, the output of that red run on the base, instead: it must name each new test file, and its path and sha256 are kept in the round. Keep FILE outside the worktree. Not in 0.0.21; it comes with the next release. |
+| Verify | `pl verify` | Static checks on the diff, plus a "red run": the round's new tests must fail on the base commit. When the tests run outside `test_cmd` (your own script, another machine), `pl verify --red-evidence FILE` (also on `pl round`) takes FILE, the output of that red run on the base, instead: it must name each new test file, and its path and sha256 are kept in the round. Keep FILE outside the worktree. |
 | Commit | `pl commit` | Commits only a round that is implemented, gated and verified. |
 
-`pl round` runs gate, verify and commit in one call. It prints the path of the batch `state.json`, where the verify result of the round is kept (not in 0.0.21; it comes with the next release).
+`pl round` runs gate, verify and commit in one call. It prints the path of the batch `state.json`, where the verify result of the round is kept.
 
 ### The brief
 
@@ -147,9 +147,9 @@ is called, a program (`pl judge gate`) checks the form of the brief and refuses 
 - a test bullet (`- T1 (Do 1): ...`) names no literal value to assert, or has no "Red on base:"
   clause that says why the test fails on the code as it is today;
 - a `file:line` cite does not resolve in the repository (`pl judge cites` runs this check alone).
-With --member M, `pl judge gate` and `pl judge cites` read the cites in the repository of member M (its judge_path, else its path) first (not in 0.0.21; it comes with the next release).
-When a product has more than one member and a cite of a file is not found, `pl judge run` adds a note that a file of another member's repository cannot be checked there (not in 0.0.21; it comes with the next release).
-A cite with no file name, such as :17, belongs to the last file named before it; a number glued to another word (host:port, a time, a file type the check does not know) is not a cite (not in 0.0.21; it comes with the next release).
+With --member M, `pl judge gate` and `pl judge cites` read the cites in the repository of member M (its judge_path, else its path) first.
+When a product has more than one member and a cite of a file is not found, `pl judge run` adds a note that a file of another member's repository cannot be checked there.
+A cite with no file name, such as :17, belongs to the last file named before it; a number glued to another word (host:port, a time, a file type the check does not know) is not a cite.
 
 ### The judge output
 
@@ -165,7 +165,7 @@ category letter, its severity (`blocking`, `minor` or `cosmetic`) and its cost. 
 minus the costs, worked out by `pl` with fixed penalties, and it is the score that counts: 8 or
 more passes. A cosmetic finding costs 0, so the two numbers can differ.
 
-If you change a brief after it passed, `pl put` refuses it until it is judged again. With [judge] edit_lines = N in product.toml, a change of at most N lines is placed anyway and recorded in the round; the judged text is kept next to the judge history. This is not in 0.0.21; it comes with the next release.
+If you change a brief after it passed, `pl put` refuses it until it is judged again. With [judge] edit_lines = N in product.toml, a change of at most N lines is placed anyway and recorded in the round; the judged text is kept next to the judge history.
 
 If a gate fails, the round stays open. The brain reads the gate report, writes a fix brief and
 runs another round. Every round keeps its brief, its report and its gate output in the audit
@@ -177,9 +177,9 @@ folder, so you can read later why a change was made.
 pl job start --tag build ./gradlew assemble      # start in the background
 pl wait <job id>                                 # ends when the job ends
 pl job list --running                            # every job that still runs, one line each
-pl waitfor --pid 1234                            # the same for any process; a PID that was already gone gets a note on stderr (not in 0.0.21; it comes with the next release)
+pl waitfor --pid 1234                            # the same for any process; a PID that was already gone gets a note on stderr
 pl waitfor --file out/report.json --timeout 30   # or for a file to appear
-pl status                                        # running, done and stalled jobs and the rounds of each batch, older ones under Older rounds (not in 0.0.21; it comes with the next release)
+pl status                                        # running, done and stalled jobs and the rounds of each batch, older ones under Older rounds
 ```
 
 The rule for the session is: start it in the background, start the next independent task, and
@@ -212,13 +212,13 @@ requests, so it cannot enforce it.
 |---------|---------|
 | `pl init`, `pl config check` | Create and validate `.packleader/product.toml` |
 | `pl plan new`, `pl plan split-check` | Create an audit folder; check that child plans cover a parent plan |
-| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone. `pl judge run --cite-root DIR` also resolves cites in DIR, a checkout of another member (repeatable; not in 0.0.21; it comes with the next release) |
+| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone. `pl judge run --cite-root DIR` also resolves cites in DIR, a checkout of another member (repeatable) |
 | `pl worktree add`, `list`, `remove` | Manage task worktrees |
 | `pl put`, `pl implement` | Open a round with a judged brief; run the implementer |
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
-| `pl left` | Every batch still open: a planned batch with no round, a round not committed. Add a line `Closed: <why>` to a plan.md to close a batch that will get no round. Exit 1 while any remain. Not in 0.0.21; it comes with the next release |
-| `pl rebase` | Record a round's new base after you rebase its worktree. Not in 0.0.21; it comes with the next release |
-| `pl job start`, `state`, `stop`, `list`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs (`pl job list` is not in 0.0.21; it comes with the next release) |
+| `pl left` | Every batch still open: a planned batch with no round, a round not committed. Add a line `Closed: <why>` to a plan.md to close a batch that will get no round. Exit 1 while any remain. |
+| `pl rebase` | Record a round's new base after you rebase its worktree. |
+| `pl job start`, `state`, `stop`, `list`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs |
 | `pl policy show`, `verdict` | The merge policy |
 | `pl rules show`, `install`, `check` | The rules block in `CLAUDE.md` |
 | `pl nag`, `pl guard-sleep`, `pl guard-ask` | Claude Code hooks |
@@ -238,15 +238,15 @@ error and warns about unknown keys.
 | `role` | The member's role, for example `implementer` |
 | `base` | The branch that rounds start from |
 | `path`, `remote` | Where the repository is, when it is not the project root. For a member with a `host`, `path` is the repository on that host (a separate `host_path` key is not needed: `judge_path` is the clone on this machine) |
-| `judge_path` | A clone of the repository on this machine that `pl judge run` reads. A member on another host needs it. `pl config check` names a member on another host that lacks it (not in 0.0.21; it comes with the next release) |
+| `judge_path` | A clone of the repository on this machine that `pl judge run` reads. A member on another host needs it. `pl config check` names a member on another host that lacks it |
 | `forge` | `github`, `gitlab` or `none` |
 | `host` | A host from `[hosts]`; the default is this machine |
-| `gates` | Named shell commands. A gate passes when its exit code is 0. On this machine a gate runs in the system shell: `/bin/sh` on Linux and macOS, `cmd.exe` on Windows. On a member's host from `[hosts]`, it runs under `sh -c` when the host's `os` is `linux` or `macos`, and under `cmd /c` on a `windows` host (or `powershell -NoProfile -Command` when the host has `shell = "powershell"`); on a `windows` host a double quote in it is refused, and `pl config check` warns about it (not in 0.0.21; it comes with the next release) |
+| `gates` | Named shell commands. A gate passes when its exit code is 0. On this machine a gate runs in the system shell: `/bin/sh` on Linux and macOS, `cmd.exe` on Windows. On a member's host from `[hosts]`, it runs under `sh -c` when the host's `os` is `linux` or `macos`, and under `cmd /c` on a `windows` host (or `powershell -NoProfile -Command` when the host has `shell = "powershell"`); on a `windows` host a double quote in it is refused, and `pl config check` warns about it |
 | `gate_cwd` | The folder inside the worktree where the gates run |
 | `test_cmd`, `test_globs` | The command and the file patterns for the red run in `pl verify` |
 | `known_failures`, `gate_retry` | Tests that are known to fail on the base, and a retry count for flaky gates |
 | `[roles.judge]`, `[roles.inventory]`, `[roles.implementer]` | Which agent takes each role: `agent`, `model`, `effort`, `fallback` |
-| `[hosts.<name>]` | A remote machine: `ssh` (an alias from your ssh config), `os`, `shell`, `work_root`, `live_paths`, `busy`, `busy_wait` (minutes `pl gate` waits for a busy process to end; 0 or unset refuses at once; not in 0.0.21, it comes with the next release) |
+| `[hosts.<name>]` | A remote machine: `ssh` (an alias from your ssh config), `os`, `shell`, `work_root`, `live_paths`, `busy`, `busy_wait` (minutes `pl gate` waits for a busy process to end; 0 or unset refuses at once) |
 | `[agents.<name>]` | Your own agent template: `rw`, `ro`, `model`, `effort`, `env`, `fallback_patterns`, `timeout_s`, `host` |
 | `[judge]` | `rules`: text files added to the judge prompt; `edit_lines`: how many lines of a judged brief `pl put` accepts as changed (default 0) |
 | `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords`; `scope`: `"flag"` (default) flags a changed file that the brief does not name, a change away from the lines the brief cites and a file that loses far more lines than the brief cites, `"off"` skips that check |
@@ -260,9 +260,9 @@ error and warns about unknown keys.
 |----------|--------|
 | `PACKLEADER_NO_HOOK=1` | Register no hooks in `~/.claude/settings.json` |
 | `PACKLEADER_NO_NAG=1` | Silence the Stop hook |
-| `PACKLEADER_NO_DECIDE=1` | A reply that ends on a question to the owner is not sent back, and the ask-the-user dialog is never refused. Not in 0.0.21; it comes with the next release |
+| `PACKLEADER_NO_DECIDE=1` | A reply that ends on a question to the owner is not sent back, and the ask-the-user dialog is never refused. |
 | `PACKLEADER_NO_GUARD=1` | Allow long `sleep` commands |
-| `PACKLEADER_NO_PARALLEL_NAG=1` | No nudge towards parallel work while a job runs. Not in 0.0.21; it comes with the next release |
+| `PACKLEADER_NO_PARALLEL_NAG=1` | No nudge towards parallel work while a job runs. |
 | `PYTHONIOENCODING` | `pl` reads stdin and writes its output as UTF-8, also to a file or a pipe on Windows; set this Python variable to choose another encoding |
 
 ## Tools around it
