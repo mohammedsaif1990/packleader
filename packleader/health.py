@@ -28,6 +28,8 @@ CONFLICTS = [
     ),
 ]
 
+_NEGATION = re.compile(r"\b(never|avoid|not|stop|without)\b|n['\u2019]t\b", re.IGNORECASE)
+
 _HOOK_FIX = (
     "A release install of pl registers the hooks on its next run"
     " unless PACKLEADER_NO_HOOK=1 is set;"
@@ -244,7 +246,11 @@ def _check_conflicts(root, home, findings: list, ok: list) -> None:
             kept_lines, kept_numbers = _strip_rules_block(text)
             for line, number in zip(kept_lines, kept_numbers):
                 for cid, rx, why in compiled:
-                    if rx.search(line):
+                    found = rx.search(line)
+                    if found:
+                        clause = re.split(r"[.;:!?]", line[:found.start()])[-1]
+                        if _NEGATION.search(clause):
+                            continue
                         hits += 1
                         findings.append(
                             {
