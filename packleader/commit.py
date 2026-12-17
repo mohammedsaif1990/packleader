@@ -13,6 +13,8 @@ from .verify import _git_bytes
 
 TRAILER_LINE_RE = re.compile(r"^[A-Za-z0-9-]+: \S")
 
+PUSH_FAILED = 3
+
 
 def with_trailer(message, trailer):
     """Return message with each line of trailer it lacks added at its end."""
@@ -46,7 +48,7 @@ def _decode(raw):
     return raw.decode("utf-8", errors="replace")
 
 
-def run(root, batch_dir, message, member=None, round_n=None) -> int:
+def run(root, batch_dir, message, member=None, round_n=None, push=False) -> int:
     """Commit the round worktree; return the process exit code."""
     if not isinstance(message, str) or not message.strip():
         _error("commit message is empty")
@@ -312,4 +314,20 @@ def run(root, batch_dir, message, member=None, round_n=None) -> int:
         _error(exc)
         return 2
     print("commit: ok %s" % _short(new_head))
+    if push:
+        out, err = git("push", "-u", "origin", "HEAD")
+        if out is None:
+            if err:
+                print("push: fail %s" % err)
+            else:
+                print("push: fail")
+            print(
+                "commit stays in the worktree; push it by hand with:"
+                " git push -u origin HEAD"
+            )
+            return PUSH_FAILED
+        branch = rnd.get("branch")
+        if not isinstance(branch, str) or not branch:
+            branch = "HEAD"
+        print("push: ok %s" % branch)
     return 0

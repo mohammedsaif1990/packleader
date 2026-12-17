@@ -102,7 +102,7 @@ def _print_report(found, text) -> None:
 
 
 def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
-        no_red=False, red_evidence=None, no_commit=False) -> int:
+        no_red=False, red_evidence=None, no_commit=False, push=False) -> int:
     """Gate, verify and commit one implemented round; return the exit code."""
     loaded = config.load(root)
     if loaded.errors:
@@ -254,9 +254,12 @@ def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
     if no_commit:
         print("round: commit skipped")
     else:
-        rc = commit.run(root, batch, message, member=member, round_n=n)
+        rc = commit.run(root, batch, message, member=member, round_n=n, push=push)
         if rc != 0:
-            print("round: stopped at commit (rc %d)" % rc)
+            if rc == commit.PUSH_FAILED:
+                print("round: committed, but the push failed (rc %d)" % rc)
+            else:
+                print("round: stopped at commit (rc %d)" % rc)
             return rc
     if no_commit:
         print("round: ok (not committed)")

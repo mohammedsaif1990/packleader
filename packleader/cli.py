@@ -313,6 +313,7 @@ def _build_parser() -> argparse.ArgumentParser:
     commit_parser.add_argument("--root", default=".", help="project root")
     commit_parser.add_argument("--member", default=None, help="member id")
     commit_parser.add_argument("--round", type=int, default=None, help="round number")
+    commit_parser.add_argument("--push", action="store_true", help="after the commit, push the branch: git push -u origin HEAD")
     rebase_parser = sub.add_parser("rebase", help="re-record a round's base after rebasing its worktree")
     rebase_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     rebase_parser.add_argument("--root", default=".", help="project root")
@@ -332,6 +333,7 @@ def _build_parser() -> argparse.ArgumentParser:
         " on the base, made outside test_cmd",
     )
     round_parser.add_argument("--no-commit", action="store_true", help="skip the commit step")
+    round_parser.add_argument("--push", action="store_true", help="after the commit, push the branch: git push -u origin HEAD")
     gate_run_parser = sub.add_parser("_gate-run", help=argparse.SUPPRESS)
     gate_run_parser.add_argument("worktree", help="worktree directory")
     gate_run_parser.add_argument("gate_command", metavar="command", help="shell command to run")
@@ -1094,7 +1096,7 @@ def main(argv=None) -> int:
         from . import commit as _commit
         rc = _commit.run(
             args.root, args.batch_dir, args.message, member=args.member,
-            round_n=args.round,
+            round_n=args.round, push=args.push,
         )
         _round_tip(args.batch_dir)
         return rc
@@ -1117,6 +1119,13 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
             return 2
+        if args.push and args.no_commit:
+            print(
+                "packleader: error: --push and --no-commit"
+                " cannot be used together",
+                file=sys.stderr,
+            )
+            return 2
         if _bad_poll(args.poll):
             print(
                 "packleader: error: --poll must be > 0",
@@ -1128,6 +1137,7 @@ def main(argv=None) -> int:
             args.root, args.batch_dir, args.message, member=args.member,
             round_n=args.round, poll_s=args.poll, no_red=args.no_red,
             red_evidence=args.red_evidence, no_commit=args.no_commit,
+            push=args.push,
         )
     if args.command == "_gate-run":
         from . import gate as _gate
