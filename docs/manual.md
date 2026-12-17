@@ -133,7 +133,7 @@ shows the real output of each of these commands.
 | Verify | `pl verify` | Static checks on the diff, plus a "red run": the round's new tests must fail on the base commit. A red run that dies because a Node package is missing (`Cannot find package` or `Cannot find module` with a package name) does not count as red: verify fails with "red-on-base could not run" and asks for --red-evidence. A test bullet in the brief whose "Red on base:" clause reads "none" (or that says "Regression guard (passes on base"), or that says "proven by gate <name>" for one of the member's gates, expects no red run; when every test bullet is like that the red run is skipped, and when every bullet names a gate no test file needs to change. When the tests run outside `test_cmd` (your own script, another machine), `pl verify --red-evidence FILE` (also on `pl round`) takes FILE, the output of that red run on the base, instead: it must name each new test file, and its path and sha256 are kept in the round. Keep FILE outside the worktree. |
 | Commit | `pl commit` | Commits only a round that is implemented, gated and verified. |
 
-`pl round` runs gate, verify and commit in one call. It prints the path of the batch `state.json`, where the verify result of the round is kept.
+`pl round` runs gate, verify and commit in one call. It prints the path of the batch `state.json`, where the verify result of the round is kept. When `pl round` stops at the gates while another gate job still runs, it names that job (`pl wait <id>` waits for it, `pl job stop <id>` stops it) before the stop line.
 
 ### The brief
 

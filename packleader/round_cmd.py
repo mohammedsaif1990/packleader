@@ -34,6 +34,31 @@ def _gates_jobs_map(batch, member, n) -> dict:
     return dict(kept)
 
 
+def _still_running(root, batch, member, n):
+    """Return [(gate name, job id)] for gates whose job still runs."""
+    found = []
+    for name, job_id in sorted(_gates_jobs_map(batch, member, n).items()):
+        if not isinstance(job_id, str) or not job_id:
+            continue
+        try:
+            current = jobs.state(root, job_id)
+        except (jobs.JobError, OSError):
+            continue
+        if current.name == "RUNNING":
+            found.append((name, job_id))
+    return found
+
+
+def _print_still_running(root, batch, member, n) -> None:
+    """Name gate jobs that are still running."""
+    for name, job_id in _still_running(root, batch, member, n):
+        print(
+            "round: gate %s still running as job %s; wait with: pl wait %s, "
+            "or stop it with: pl job stop %s"
+            % (name, job_id, job_id, job_id)
+        )
+
+
 def _wait_state(root, job_id, poll_s):
     """Wait for `job_id` and return its state (`None` when unreadable)."""
     try:
@@ -117,6 +142,7 @@ def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
     else:
         rc = gate.start(root, batch, declared, member=member, round_n=n)
         if rc != 0:
+            _print_still_running(root, batch, member, n)
             print("round: stopped at gates (rc %d)" % rc)
             return rc
         jobs_map = _gates_jobs_map(batch, member, n)
@@ -213,6 +239,7 @@ def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
             _print_report(last_found, last_text)
             failures += 1
         if failures:
+            _print_still_running(root, batch, member, n)
             print("round: stopped at gates (rc 1)")
             return 1
         print("round: gates ok (%d gates)" % len(declared))
