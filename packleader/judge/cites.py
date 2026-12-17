@@ -117,6 +117,8 @@ def scan(doc, roots):
             current = file_part
             name = file_part
         else:
+            if match.start() > 0 and (doc[match.start() - 1].isalnum() or doc[match.start() - 1] in "_./-"):
+                continue
             if current is None:
                 continue
             name = current
