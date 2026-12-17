@@ -93,6 +93,15 @@ def member_dir(root, member):
     return (str(candidate if candidate.is_absolute() else Path(root) / candidate), None)
 
 
+def member_hint(problems, members) -> str:
+    if len(members) < 2:
+        return ""
+    for problem in problems:
+        if problem.endswith(" not found: cite it with its directory"):
+            return "note: a cite of a file in another member's repository (members: %s) cannot be checked here; write the file name without a line number, or check it with pl judge cites --member <id>" % ", ".join(members)
+    return ""
+
+
 def scan(doc, roots):
     """Check every file:line cite; return (problems, report)."""
     matches = list(CITE_RE.finditer(doc))

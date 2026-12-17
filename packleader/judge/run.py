@@ -18,6 +18,7 @@ from .. import locks
 from .. import plan
 from ..agents import template
 from ..product import Product
+from . import cites as _cites
 from . import gate as _gate
 from . import history as _history
 from . import prompt as _prompt
@@ -304,6 +305,9 @@ def judge(
     if problems:
         for problem in problems:
             print("- %s" % problem)
+        hint = _cites.member_hint(problems, list(product.members))
+        if hint:
+            print(hint)
         print("GATE: fail %d problems" % len(problems))
         return 1
     print("GATE: ok")

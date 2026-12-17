@@ -143,6 +143,7 @@ is called, a program (`pl judge gate`) checks the form of the brief and refuses 
   clause that says why the test fails on the code as it is today;
 - a `file:line` cite does not resolve in the repository (`pl judge cites` runs this check alone).
 With --member M, `pl judge gate` and `pl judge cites` read the cites in the repository of member M (its judge_path, else its path) first (not in 0.0.21; it comes with the next release).
+When a product has more than one member and a cite of a file is not found, `pl judge run` adds a note that a file of another member's repository cannot be checked there (not in 0.0.21; it comes with the next release).
 
 ### The judge output
 
