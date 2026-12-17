@@ -415,7 +415,7 @@ class T6EolTest(unittest.TestCase):
                 if line.startswith("FAIL ")
             ]
             self.assertEqual(fails, [])
-            self.assertIn("FLAG eol: not checked on this host", out)
+            self.assertNotIn("FLAG eol", out)
         with temp_dir(prefix="pl-test-bl75b2b-t6c-") as tmp:
             root, batch = _open_remote(
                 tmp, verify_extra='[verify]\neol = "off"'

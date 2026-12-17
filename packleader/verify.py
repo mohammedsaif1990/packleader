@@ -679,12 +679,11 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                     "report names %s, which no changed test file contains"
                     % name
                 )
-    eol_remote_flag = None
     if eol == "lf":
         if host_name:
             cr_found = remote_git.cr_paths(host, worktree, base_sha, tree)
             if cr_found is None:
-                eol_remote_flag = "eol: not checked on this host"
+                fails.append("eol: not checked on host %s; run git -C \"%s\" diff -U0 %s %s there and look for added lines that end in CR" % (host_name, worktree, base_sha, tree))
             else:
                 for path in cr_found:
                     fails.append("%s: added line ends with CR" % path)
@@ -695,8 +694,6 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
     if any(text.endswith(": added line ends with CR") for text in fails):
         hints.append(CR_HINT)
     flags = []
-    if eol_remote_flag is not None:
-        flags.append(eol_remote_flag)
     for path in sorted(changed):
         entry = changed[path]
         if entry["binary"] or not entry["added_lines"]:

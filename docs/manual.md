@@ -89,7 +89,7 @@ agent = "claude"
 check these two yourself. The judge role needs no entry: it defaults to the `claude` CLI.
 
 **On Windows**, git's default `core.autocrlf=true` checks files out with CRLF line endings, and
-`pl verify` then fails every changed file with "added line ends with CR". A file whose base version already has CRLF line endings (git stores it so) may keep them. `pl round` runs this check before the gates on a local round, so a line-ending problem stops it before a long gate run. Before you create the
+`pl verify` then fails every changed file with "added line ends with CR". A file whose base version already has CRLF line endings (git stores it so) may keep them. `pl round` runs this check before the gates on a local round, so a line-ending problem stops it before a long gate run. A remote round runs the same check on its host, Windows included; when the check cannot run there, verify fails and names the git command to run by hand. Before you create the
 first worktree, run `git config core.autocrlf false` in the repository, or turn the check off
 with `[verify]` `eol = "off"` in `product.toml`.
 

@@ -340,28 +340,55 @@ def rmtree(host, path) -> None:
     return None
 
 
+_WIN_CR_PS = (
+    "$plT = [IO.Path]::GetTempFileName()\n"
+    "& git -C %(repo)s -c core.autocrlf=false -c core.quotepath=false diff --no-color --no-ext-diff --no-renames -U0 \"--output=$plT\" %(base)s %(tree)s 2>$null\n"
+    "$plRc = $LASTEXITCODE\n"
+    "$plHit = @{}\n"
+    "if ($plRc -eq 0) {\n"
+    "    $plF = ''\n"
+    "    foreach ($plL in ([IO.File]::ReadAllText($plT) -split \"`n\")) {\n"
+    "        if ($plL.StartsWith('+++ ')) { $plF = $plL.Substring(6) }\n"
+    "        elseif ($plL.StartsWith('+') -and $plL.EndsWith(\"`r\") -and $plF) { $plHit[$plF] = 1 }\n"
+    "    }\n"
+    "}\n"
+    "Remove-Item -LiteralPath $plT -Force -ErrorAction SilentlyContinue\n"
+    "foreach ($plP in $plHit.Keys) {\n"
+    "    & git -C %(repo)s grep -q -e \"`r\" %(base)s -- \":(literal)$plP\" 2>$null\n"
+    "    if ($LASTEXITCODE -ne 0) { Write-Output $plP }\n"
+    "}\n"
+    "Write-Output \"__PL_RC=$plRc\"\n"
+)
+
+
 def cr_paths(host, wt, base_sha, tree) -> list[str] | None:
-    """Return sorted paths with CR-added lines; None when not checkable."""
+    """Return sorted paths with CR-added lines; None when the check failed."""
     if host.os == "windows":
-        return None
-    str_args = [
-        "-c", "core.autocrlf=false",
-        "-c", "core.quotepath=false",
-        "diff", "--no-color", "--no-ext-diff", "--no-renames",
-        "--unified=0", str(base_sha), str(tree),
-    ]
-    _check_args(str(wt), str_args)
-    repo_q = shlex.quote(str(wt))
-    args_q = " ".join(shlex.quote(a) for a in str_args)
-    awk = "/^\\+\\+\\+ /{f=substr($0,7)} /^\\+.*\\r$/{print f}"
-    base_q = shlex.quote(str(base_sha))
-    text = "git -C %s %s 2>&1 | awk '%s' | sort -u | while IFS= read -r f; do git -C %s cat-file blob %s:\"$f\" 2>/dev/null | grep -q \"$(printf '\\r')\" || printf '%%s\\n' \"$f\"; done\necho \"__PL_RC=$?\"" % (
-        repo_q,
-        args_q,
-        awk,
-        repo_q,
-        base_q,
-    )
+        _check_args(str(wt), [str(base_sha), str(tree)])
+        text = _WIN_CR_PS % {
+            "repo": _ps_quote(str(wt)),
+            "base": _ps_quote(str(base_sha)),
+            "tree": _ps_quote(str(tree)),
+        }
+    else:
+        str_args = [
+            "-c", "core.autocrlf=false",
+            "-c", "core.quotepath=false",
+            "diff", "--no-color", "--no-ext-diff", "--no-renames",
+            "--unified=0", str(base_sha), str(tree),
+        ]
+        _check_args(str(wt), str_args)
+        repo_q = shlex.quote(str(wt))
+        args_q = " ".join(shlex.quote(a) for a in str_args)
+        awk = "/^\\+\\+\\+ /{f=substr($0,7)} /^\\+.*\\r$/{print f}"
+        base_q = shlex.quote(str(base_sha))
+        text = "git -C %s %s 2>&1 | awk '%s' | sort -u | while IFS= read -r f; do git -C %s cat-file blob %s:\"$f\" 2>/dev/null | grep -q \"$(printf '\\r')\" || printf '%%s\\n' \"$f\"; done\necho \"__PL_RC=$?\"" % (
+            repo_q,
+            args_q,
+            awk,
+            repo_q,
+            base_q,
+        )
     try:
         out = _remote(host, text)
     except JobError:
@@ -369,4 +396,4 @@ def cr_paths(host, wt, base_sha, tree) -> list[str] | None:
     body, _message = _split(out, "git diff --unified=0")
     if body is None:
         return None
-    return [line for line in body.splitlines() if line]
+    return sorted({line.strip() for line in body.splitlines() if line.strip()})
