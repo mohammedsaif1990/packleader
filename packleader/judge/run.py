@@ -28,6 +28,7 @@ MAX_TRIES = 3
 MAX_VOID = 3
 WT_TRIES = 300
 WT_PAUSE_S = 0.2
+WT_KEEP_S = 24 * 3600
 VOID_NOTE = "NOTE no judgement, so no try is used: run the same command again"
 
 RUN_PROMPT = (
@@ -143,6 +144,79 @@ def _ensure_worktree(judge_dir, repo_dir, wt_dir, sha, short):
         return 0
     finally:
         lock.release()
+
+
+def _mark_used(judge_dir, wt_dir):
+    try:
+        target = judge_dir / "used" / wt_dir.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(_utc_now() + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _prune_worktrees(judge_dir, keep, now=None):
+    """Remove judge checkouts under judge_dir/wt that no run used for WT_KEEP_S; return how many."""
+    if now is None:
+        now = time.time()
+    try:
+        children = sorted((judge_dir / "wt").iterdir())
+    except OSError:
+        return 0
+    count = 0
+    for child in children:
+        if not child.is_dir():
+            continue
+        if child.name == keep.name:
+            continue
+        stamp = judge_dir / "used" / child.name
+        try:
+            if stamp.exists():
+                last = stamp.stat().st_mtime
+            else:
+                last = child.stat().st_mtime
+        except OSError:
+            continue
+        if now - last < WT_KEEP_S:
+            continue
+        try:
+            lock = locks.acquire(
+                "wt-" + locks.worktree_key(child),
+                directory=judge_dir / "locks",
+            )
+        except locks.LockBusy:
+            continue
+        try:
+            try:
+                if stamp.exists():
+                    last = stamp.stat().st_mtime
+                else:
+                    last = child.stat().st_mtime
+            except OSError:
+                continue
+            if now - last < WT_KEEP_S:
+                continue
+            top, _ = _git(child, "rev-parse", "--show-toplevel")
+            if top is None or _norm_path(top) != _norm_path(child):
+                continue
+            common, _ = _git(child, "rev-parse", "--git-common-dir")
+            if common is None:
+                continue
+            common_path = Path(common)
+            if not common_path.is_absolute():
+                common_path = child / common_path
+            if common_path.name == ".git":
+                repo = common_path.parent
+            else:
+                repo = common_path
+            done, _ = _git(repo, "worktree", "remove", "--force", str(child))
+            if done is None:
+                continue
+            count += 1
+            _drop(stamp)
+        finally:
+            lock.release()
+    return count
 
 
 def _utc_now():
@@ -278,8 +352,15 @@ def judge(
         return 2
     sha, sha_err = _git(repo_dir, "rev-parse", "--verify", ref + "^{commit}")
     if not sha:
-        _error(sha_err or ("cannot resolve ref %s" % ref))
-        return 2
+        fetched, fetch_err = _git(repo_dir, "fetch", "--quiet")
+        if fetched is not None:
+            sha, sha_err = _git(repo_dir, "rev-parse", "--verify", ref + "^{commit}")
+        if not sha:
+            if fetched is None:
+                _error("ref %s is not in %s, and git fetch there failed: %s" % (ref, os.path.abspath(str(repo_dir)), fetch_err))
+            else:
+                _error("ref %s is not in %s, even after git fetch there" % (ref, os.path.abspath(str(repo_dir))))
+            return 2
     short = sha[:12]
     print(
         "judging member %s in %s (%s) at %s (%s)"
@@ -301,9 +382,13 @@ def judge(
             ignore.write_text("*\n", encoding="utf-8")
     except OSError:
         pass
+    _mark_used(judge_dir, wt_dir)
     code = _ensure_worktree(judge_dir, repo_dir, wt_dir, sha, short)
     if code:
         return code
+    pruned = _prune_worktrees(judge_dir, wt_dir)
+    if pruned:
+        print("removed %d judge checkout(s) no run used for a day" % pruned, flush=True)
     _judge = loaded.data.get("judge")
     if isinstance(_judge, dict) and isinstance(_judge.get("gate_modules"), list):
         module_paths = _judge.get("gate_modules")
