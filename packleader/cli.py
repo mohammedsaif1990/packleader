@@ -82,6 +82,9 @@ def _build_parser() -> argparse.ArgumentParser:
     job_stop = job_sub.add_parser("stop", help="stop a running job")
     job_stop.add_argument("job_id", help="job id")
     job_stop.add_argument("--root", default=".", help="project root")
+    job_list = job_sub.add_parser("list", help="list the jobs of a project")
+    job_list.add_argument("--root", default=".", help="project root")
+    job_list.add_argument("--running", action="store_true", help="only jobs that still run")
     watch_parser = sub.add_parser("watch", help="watch a job until it ends")
     watch_parser.add_argument("job_id", help="job id")
     watch_parser.add_argument("--root", default=".", help="project root")
@@ -615,6 +618,24 @@ def main(argv=None) -> int:
                     if jobs.stop(args.root, args.job_id)
                     else "not running"
                 )
+                return 0
+            if args.job_command == "list":
+                items = jobs.listing(args.root)
+                if args.running:
+                    items = [entry for entry in items if entry[1] == "RUNNING"]
+                if not items:
+                    print("no jobs")
+                    return 0
+                for job_id, name, rc, started, cwd in items:
+                    line = "%s %s rc=%s %s" % (
+                        job_id,
+                        name,
+                        rc if rc is not None else "-",
+                        time.strftime("%m-%d %H:%M", time.localtime(started)) if started else "--",
+                    )
+                    if cwd:
+                        line += " %s" % cwd
+                    print(line)
                 return 0
         except jobs.JobError as exc:
             print("packleader: error: %s" % exc, file=sys.stderr)

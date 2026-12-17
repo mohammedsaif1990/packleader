@@ -537,6 +537,33 @@ def state(root, job_id: str) -> JobState:
     return JobState("DIED", None, "no process")
 
 
+def listing(root) -> list:
+    jobs_dir = _jobs_dir(root)
+    ids = sorted(
+        p.stem for p in jobs_dir.glob("*.json") if p.is_file()
+    )
+    out = []
+    for job_id in ids:
+        try:
+            current = state(root, job_id)
+            name = current.name
+            rc = current.rc
+        except JobError:
+            name = "UNKNOWN"
+            rc = None
+        data = _read_json(jobs_dir, job_id)
+        try:
+            started = float(data.get("started", 0.0))
+        except (TypeError, ValueError):
+            started = 0.0
+        cwd = data.get("cwd")
+        if not isinstance(cwd, str):
+            cwd = ""
+        out.append((job_id, name, rc, started, cwd))
+    out.sort(key=lambda item: item[0])
+    return out
+
+
 def _write_stop_marker(jobs_dir: Path, job_id: str) -> None:
     try:
         (jobs_dir / (job_id + ".stopped")).write_text(

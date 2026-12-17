@@ -169,6 +169,7 @@ folder, so you can read later why a change was made.
 ```sh
 pl job start --tag build ./gradlew assemble      # start in the background
 pl wait <job id>                                 # ends when the job ends
+pl job list --running                            # every job that still runs, one line each
 pl waitfor --pid 1234                            # the same for any process
 pl waitfor --file out/report.json --timeout 30   # or for a file to appear
 pl status                                        # running, done and stalled jobs
@@ -209,7 +210,7 @@ requests, so it cannot enforce it.
 | `pl put`, `pl implement` | Open a round with a judged brief; run the implementer |
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
 | `pl rebase` | Record a round's new base after you rebase its worktree. Not in 0.0.21; it comes with the next release |
-| `pl job start`, `state`, `stop`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs |
+| `pl job start`, `state`, `stop`, `list`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs (`pl job list` is not in 0.0.21; it comes with the next release) |
 | `pl policy show`, `verdict` | The merge policy |
 | `pl rules show`, `install`, `check` | The rules block in `CLAUDE.md` |
 | `pl nag`, `pl guard-sleep`, `pl guard-ask` | Claude Code hooks |
