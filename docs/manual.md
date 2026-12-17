@@ -246,6 +246,7 @@ error and warns about unknown keys.
 | `gates` | Named shell commands. A gate passes when its exit code is 0. On this machine a gate runs in the system shell: `/bin/sh` on Linux and macOS, `cmd.exe` on Windows. On a member's host from `[hosts]`, it runs under `sh -c` when the host's `os` is `linux` or `macos`, and under `cmd /c` on a `windows` host (or `powershell -NoProfile -Command` when the host has `shell = "powershell"`); on a `windows` host a double quote in it is refused, and `pl config check` warns about it |
 | `gate_cwd` | The folder inside the worktree where the gates run |
 | `test_cmd`, `test_globs` | The command and the file patterns for the red run in `pl verify` |
+| `busy_rc` | An exit code (1-255) that your `test_cmd` returns when it could not run, for example while another build holds the machine. `pl verify` then reports the red run as not run and fails the round, instead of reading that code as red |
 | `known_failures`, `gate_retry` | Tests that are known to fail on the base, and a retry count for flaky gates |
 | `[roles.judge]`, `[roles.inventory]`, `[roles.implementer]` | Which agent takes each role: `agent`, `model`, `effort`, `fallback` |
 | `[hosts.<name>]` | A remote machine: `ssh` (an alias from your ssh config), `os`, `shell`, `work_root`, `live_paths`, `busy`, `busy_wait` (minutes `pl gate` waits for a busy process to end; 0 or unset refuses at once) |

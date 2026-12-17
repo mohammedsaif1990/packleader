@@ -28,7 +28,7 @@ _ROLE_FIELDS = ("agent", "model", "effort", "fallback")
 _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths", "busy", "busy_wait")
 _MEMBER_FIELDS = (
     "role", "base", "path", "remote", "forge", "host", "gates",
-    "test_cmd", "test_globs", "known_failures", "gate_retry",
+    "test_cmd", "busy_rc", "test_globs", "known_failures", "gate_retry",
     "gate_cwd", "judge_path",
 )
 
@@ -449,6 +449,18 @@ def validate(data) -> tuple[list[str], list[str]]:
                 elif "{tests}" not in test_cmd and "{test_classes}" not in test_cmd:
                     errors.append(
                         "%s.test_cmd: must contain {tests} or {test_classes}" % dotted
+                    )
+            if "busy_rc" in table:
+                busy_rc = table["busy_rc"]
+                if (
+                    isinstance(busy_rc, bool)
+                    or not isinstance(busy_rc, int)
+                    or busy_rc < 1
+                    or busy_rc > 255
+                ):
+                    errors.append(
+                        "%s.busy_rc: expected int 1-255, got %r"
+                        % (dotted, busy_rc)
                     )
             if "test_globs" in table:
                 test_globs = table["test_globs"]

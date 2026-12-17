@@ -801,6 +801,9 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                 }
     else:
         test_cmd = cfg_entry.get("test_cmd")
+        busy_rc = cfg_entry.get("busy_rc")
+        if isinstance(busy_rc, bool) or not isinstance(busy_rc, int):
+            busy_rc = None
         cmd = _expand_test_cmd(test_cmd, new_tests) if isinstance(test_cmd, str) and test_cmd else None
         if not isinstance(test_cmd, str) or not test_cmd:
             red_fail = (
@@ -849,6 +852,15 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                         )
                         fails.append(red_fail)
                         red_on_base = {"rc": rc, "ok": False}
+                        text = (out or b"").decode(
+                            "utf-8", errors="replace"
+                        )
+                        tail = text.splitlines()[-20:]
+                        red_tail = ["  | %s" % line for line in tail]
+                    elif busy_rc is not None and rc == busy_rc:
+                        red_fail = "red-on-base not run: test_cmd exited %d, the member's busy_rc; run pl verify again when the host is free" % rc
+                        fails.append(red_fail)
+                        red_on_base = {"rc": rc, "ok": False, "busy": True}
                         text = (out or b"").decode(
                             "utf-8", errors="replace"
                         )
@@ -922,6 +934,15 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                             )
                             tail = text.splitlines()[-20:]
                             red_tail = ["  | %s" % line for line in tail]
+                        elif busy_rc is not None and rc == busy_rc:
+                            red_fail = "red-on-base not run: test_cmd exited %d, the member's busy_rc; run pl verify again when the host is free" % rc
+                            fails.append(red_fail)
+                            red_on_base = {"rc": rc, "ok": False, "busy": True}
+                            text = (out or b"").decode(
+                                "utf-8", errors="replace"
+                            )
+                            tail = text.splitlines()[-20:]
+                            red_tail = ["  | %s" % line for line in tail]
                         elif rc != 0:
                             red_on_base = {
                                 "rc": rc, "ok": True,
@@ -967,6 +988,8 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
         )
     elif red_on_base.get("ok"):
         print("red-on-base: ok (rc %s)" % red_on_base["rc"])
+    elif red_on_base.get("busy"):
+        print("red-on-base: not run (rc %s, busy_rc)" % red_on_base["rc"])
     else:
         print("red-on-base: FAIL %s" % red_fail)
     print("verify: %s" % outcome)
