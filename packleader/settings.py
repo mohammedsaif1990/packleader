@@ -4,7 +4,13 @@ import json
 import sys
 from typing import NamedTuple
 
-from . import config
+import copy
+import os
+import re
+import tempfile
+import tomllib
+
+from . import config, fsreplace
 
 
 class Setting(NamedTuple):
@@ -29,6 +35,8 @@ SETTINGS = (
     Setting("policy.extra_stop_for", "list", [], "extra situations that always stop for the owner"),
     Setting("commit.trailer", "str", None, "line added to every commit message pl commit writes"),
 )
+
+CHOICES = {"verify.eol": ("lf", "off"), "verify.scope": ("flag", "off")}
 
 
 def find(key):
@@ -103,4 +111,210 @@ def run_get(root, key, as_json):
         print(json.dumps(row, indent=2))
     else:
         print(render(row["value"]))
+    return 0
+
+
+def parse_value(item, text):
+    if item.kind == "int":
+        if re.fullmatch(r"-?[0-9]+", text.strip()) is None:
+            raise ValueError("%s: expected an integer" % item.key)
+        return int(text.strip())
+    if item.kind == "bool":
+        lowered = text.strip().lower()
+        if lowered == "true":
+            return True
+        if lowered == "false":
+            return False
+        raise ValueError("%s: expected true or false" % item.key)
+    if item.kind == "choice":
+        if text.strip() not in CHOICES[item.key]:
+            raise ValueError("%s: expected one of %s" % (item.key, ", ".join(CHOICES[item.key])))
+        return text.strip()
+    if item.kind == "str":
+        return text
+    if item.kind == "list":
+        if not text.strip():
+            return []
+        return [part.strip() for part in text.split(",")]
+    raise ValueError("%s: unknown setting kind %s" % (item.key, item.kind))
+
+
+def toml_literal(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, list):
+        return "[" + ", ".join(toml_literal(item) for item in value) + "]"
+    raise ValueError("cannot write value of type %s" % type(value).__name__)
+
+
+def edit_text(text, key, literal):
+    table, _, name = key.partition(".")
+    lines = text.splitlines(keepends=True)
+    header_re = re.compile(r"^\s*\[\s*([^\[\]]*?)\s*\]\s*(#.*)?$")
+    h = None
+    for index, line in enumerate(lines):
+        match = header_re.match(line)
+        if match is not None and match.group(1) == table:
+            h = index
+            break
+    if h is None:
+        eol = "\r\n" if "\r\n" in text else "\n"
+        out = text
+        if out != "" and not out.endswith("\n"):
+            out += eol
+        if out != "":
+            out += eol
+        return out + "[%s]%s%s = %s%s" % (table, eol, name, literal, eol)
+    any_re = re.compile(r"^\s*\[")
+    end = len(lines)
+    for index in range(h + 1, len(lines)):
+        if any_re.match(lines[index]):
+            end = index
+            break
+    key_re = re.compile(r"^\s*%s\s*=" % re.escape(name))
+    i = None
+    for index in range(h + 1, end):
+        if key_re.match(lines[index]):
+            i = index
+            break
+    if i is None:
+        eol = "\r\n" if lines[h].endswith("\r\n") else "\n"
+        if not lines[h].endswith("\n"):
+            lines[h] = lines[h] + eol
+        lines.insert(h + 1, "%s = %s%s" % (name, literal, eol))
+        return "".join(lines)
+    e = None
+    for trial in range(i, end):
+        try:
+            tomllib.loads("".join(lines[i:trial + 1]))
+        except tomllib.TOMLDecodeError:
+            continue
+        e = trial
+        break
+    if e is None:
+        return None
+    eol = "\r\n" if lines[i].endswith("\r\n") else "\n"
+    return "".join(lines[:i] + ["%s = %s%s" % (name, literal, eol)] + lines[e + 1:])
+
+
+def unset_text(text, key):
+    table, _, name = key.partition(".")
+    lines = text.splitlines(keepends=True)
+    header_re = re.compile(r"^\s*\[\s*([^\[\]]*?)\s*\]\s*(#.*)?$")
+    h = None
+    for index, line in enumerate(lines):
+        match = header_re.match(line)
+        if match is not None and match.group(1) == table:
+            h = index
+            break
+    if h is None:
+        return text
+    any_re = re.compile(r"^\s*\[")
+    end = len(lines)
+    for index in range(h + 1, len(lines)):
+        if any_re.match(lines[index]):
+            end = index
+            break
+    key_re = re.compile(r"^\s*%s\s*=" % re.escape(name))
+    i = None
+    for index in range(h + 1, end):
+        if key_re.match(lines[index]):
+            i = index
+            break
+    if i is None:
+        return text
+    e = None
+    for trial in range(i, end):
+        try:
+            tomllib.loads("".join(lines[i:trial + 1]))
+        except tomllib.TOMLDecodeError:
+            continue
+        e = trial
+        break
+    if e is None:
+        return None
+    return "".join(lines[:i] + lines[e + 1:])
+
+
+def run_set(root, key, value, unset):
+    item = find(key)
+    if item is None:
+        print("packleader: error: unknown setting '%s' (pl config show lists the settings)" % key, file=sys.stderr)
+        return 2
+    if unset and value is not None:
+        print("packleader: error: give a value or --unset, not both", file=sys.stderr)
+        return 2
+    if not unset and value is None:
+        print("packleader: error: give a value, or --unset to remove the setting", file=sys.stderr)
+        return 2
+    loaded = config.load(root)
+    if loaded.errors:
+        for error in loaded.errors:
+            print("packleader: error: %s" % error, file=sys.stderr)
+        return 1
+    if not unset:
+        try:
+            parsed = parse_value(item, value)
+        except ValueError as exc:
+            print("packleader: error: %s" % exc, file=sys.stderr)
+            return 2
+    path = loaded.path
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except OSError as exc:
+        print("packleader: error: cannot read %s: %s" % (path, exc), file=sys.stderr)
+        return 1
+    if unset:
+        new = unset_text(text, key)
+    else:
+        new = edit_text(text, key, toml_literal(parsed))
+    if new is None:
+        print("packleader: error: cannot edit %s in place (its layout is not one this command handles); edit the file by hand" % path, file=sys.stderr)
+        return 1
+    try:
+        new_data = tomllib.loads(new)
+    except tomllib.TOMLDecodeError:
+        print("packleader: error: cannot edit %s in place (its layout is not one this command handles); edit the file by hand" % path, file=sys.stderr)
+        return 1
+    expected = copy.deepcopy(loaded.data)
+    table, _, name = key.partition(".")
+    if unset:
+        if isinstance(expected.get(table), dict):
+            expected[table].pop(name, None)
+    else:
+        expected.setdefault(table, {})[name] = parsed
+    if new_data != expected:
+        print("packleader: error: cannot edit %s in place (its layout is not one this command handles); edit the file by hand" % path, file=sys.stderr)
+        return 1
+    errors, _warnings = config.validate(new_data)
+    if errors:
+        for error in errors:
+            print("packleader: error: %s" % error, file=sys.stderr)
+        return 1
+    if new == text:
+        print("unchanged: %s" % key)
+        return 0
+    try:
+        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix="product-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(new.encode("utf-8"))
+            fsreplace.replace(tmp_name, path)
+        except BaseException:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+    except OSError as exc:
+        print("packleader: error: cannot write %s: %s" % (path, exc), file=sys.stderr)
+        return 1
+    if unset:
+        print("unset %s (default %s)" % (key, render(item.default)))
+        return 0
+    print("set %s = %s" % (key, render(parsed)))
     return 0

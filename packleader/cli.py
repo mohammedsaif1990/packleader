@@ -74,6 +74,27 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print JSON output",
     )
+    set_parser = config_sub.add_parser("set", help="change one setting in product.toml")
+    set_parser.add_argument(
+        "key",
+        help="setting name, for example judge.max_items",
+    )
+    set_parser.add_argument(
+        "value",
+        nargs="?",
+        default=None,
+        help="new value; a list takes comma-separated items",
+    )
+    set_parser.add_argument(
+        "--unset",
+        action="store_true",
+        help="remove the setting so the default applies",
+    )
+    set_parser.add_argument(
+        "--root",
+        default=".",
+        help="project root holding .packleader/product.toml",
+    )
     init_parser = sub.add_parser("init", help="create .packleader/product.toml")
     init_parser.add_argument(
         "--root",
@@ -632,10 +653,12 @@ def main(argv=None) -> int:
             % (product.name, len(product.members), len(product.hosts))
         )
         return 0
-    if args.command == "config" and args.config_command in ("show", "get"):
+    if args.command == "config" and args.config_command in ("show", "get", "set"):
         from . import settings as _settings
         if args.config_command == "show":
             return _settings.run_show(args.root, args.json)
+        if args.config_command == "set":
+            return _settings.run_set(args.root, args.key, args.value, args.unset)
         return _settings.run_get(args.root, args.key, args.json)
     if args.command == "job":
         try:
