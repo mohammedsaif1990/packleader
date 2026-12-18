@@ -118,7 +118,11 @@ def run(root, batch_dir, brief, slug, member=None) -> int:
                 _error("%s changed since its last judge try; judge it again" % name)
                 return 2
         else:
-            _error("%s changed since its last judge try; judge it again" % name)
+            if limit == 0:
+                message = "%s changed since its last judge try; judge it again (to place a small edit without a new try, set [judge] edit_lines = N in product.toml; N is the most lines that may change)" % name
+            else:
+                message = "%s changed since its last judge try; judge it again (the text of the judged brief was not kept, so the edit cannot be measured)" % name
+            _error(message)
             return 2
     found, code = worktree.locate(root, slug, member)
     if found is None:

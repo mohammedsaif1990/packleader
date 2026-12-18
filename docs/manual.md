@@ -170,7 +170,7 @@ category letter, its severity (`blocking`, `minor` or `cosmetic`) and its cost. 
 minus the costs, worked out by `pl` with fixed penalties, and it is the score that counts: 8 or
 more passes. A cosmetic finding costs 0, so the two numbers can differ.
 
-If you change a brief after it passed, `pl put` refuses it until it is judged again. With [judge] edit_lines = N in product.toml, a change of at most N lines is placed anyway and recorded in the round; the judged text is kept next to the judge history.
+If you change a brief after it passed, `pl put` refuses it until it is judged again. With the limit at 0 the refusal names the setting. With [judge] edit_lines = N in product.toml, a change of at most N lines is placed anyway and recorded in the round; the judged text is kept next to the judge history.
 
 If a gate fails, the round stays open. The brain reads the gate report, writes a fix brief and
 runs another round. Every round keeps its brief, its report and its gate output in the audit
