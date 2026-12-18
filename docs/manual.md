@@ -216,6 +216,7 @@ requests, so it cannot enforce it.
 | Command | Purpose |
 |---------|---------|
 | `pl init`, `pl config check` | Create and validate `.packleader/product.toml` |
+| `pl config show`, `pl config get` | List every setting with its value and default, or print one value (`--json` for scripts). Read-only |
 | `pl plan new`, `pl plan split-check` | Create an audit folder; check that child plans cover a parent plan |
 | `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone. `pl judge run` takes `--cite-root DIR` to resolve cites in DIR, a checkout of another member (repeatable); `gate` and `cites` take it too (not in 0.0.22; it comes with the next release) |
 | `pl worktree add`, `list`, `remove` | Manage task worktrees |
@@ -235,6 +236,7 @@ requests, so it cannot enforce it.
 
 The file is `.packleader/product.toml`. Run `pl config check` after every edit: it names each
 error and warns about unknown keys.
+`pl config show` lists the settings below with the value in effect and whether the file sets it; `pl config get judge.max_items` prints one value.
 
 | Key | Meaning |
 |-----|---------|

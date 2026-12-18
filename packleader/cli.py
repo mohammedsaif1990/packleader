@@ -48,6 +48,32 @@ def _build_parser() -> argparse.ArgumentParser:
         default=".",
         help="project root holding .packleader/product.toml",
     )
+    show_parser = config_sub.add_parser("show", help="list the settings and their values")
+    show_parser.add_argument(
+        "--root",
+        default=".",
+        help="project root holding .packleader/product.toml",
+    )
+    show_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print JSON output",
+    )
+    get_parser = config_sub.add_parser("get", help="print one setting's value")
+    get_parser.add_argument(
+        "key",
+        help="setting name, for example judge.max_items",
+    )
+    get_parser.add_argument(
+        "--root",
+        default=".",
+        help="project root holding .packleader/product.toml",
+    )
+    get_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print JSON output",
+    )
     init_parser = sub.add_parser("init", help="create .packleader/product.toml")
     init_parser.add_argument(
         "--root",
@@ -606,6 +632,11 @@ def main(argv=None) -> int:
             % (product.name, len(product.members), len(product.hosts))
         )
         return 0
+    if args.command == "config" and args.config_command in ("show", "get"):
+        from . import settings as _settings
+        if args.config_command == "show":
+            return _settings.run_show(args.root, args.json)
+        return _settings.run_get(args.root, args.key, args.json)
     if args.command == "job":
         try:
             if args.job_command == "start":
