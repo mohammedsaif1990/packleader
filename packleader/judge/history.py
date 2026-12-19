@@ -6,7 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 
-SCORED = ("ok", "fail")
+SCORED = ("ok", "fail", "accepted")
 _NAME_HEX = 8
 
 

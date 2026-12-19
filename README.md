@@ -69,7 +69,7 @@ Set `PACKLEADER_NO_HOOK=1` to opt out.
 
 | | One agent session on its own | With Packleader |
 |---|---|---|
-| Who checks the plan | The model that wrote it | A second model, against your request and the real code. Pass mark 8 of 10, at most 3 tries |
+| Who checks the plan | The model that wrote it | A second model, against your request and the real code. Pass mark 8 of 10, at least 3 tries, then the first try that beats every earlier score |
 | Code the plan cites | Taken on trust | A program resolves every `file:line` cite before the judge is called |
 | Who runs the tests | The agent, and you trust its report | `pl gate` runs your commands and reads the exit code |
 | Do the new tests test the change? | Unknown | The new tests must fail on the base commit (the "red run") |

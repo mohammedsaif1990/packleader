@@ -299,17 +299,27 @@ def run_judge(batch_dir, score, min_score, root):
             series.append(value)
     series.append(score)
     found = judge_decision(series, min_score)
-    append_log(
-        batch_dir,
-        {
-            "at": _utc_now(),
-            "kind": "judge",
-            "score": score,
-            "decision": found["decision"],
-        },
+    stall = (
+        found["decision"] == "again"
+        and len(series) >= 6
+        and max(series[-3:]) <= max(series[:-3])
     )
+    record = {
+        "at": _utc_now(),
+        "kind": "judge",
+        "score": score,
+        "decision": found["decision"],
+    }
+    if stall:
+        record["stall"] = True
+    append_log(batch_dir, record)
     print("judge: %s" % found["decision"])
     print("why: %s" % found["why"])
+    if stall:
+        print(
+            "stall: 3 tries in a row with no new best score (best %s); judging goes on"
+            % max(series[:-3])
+        )
     return 0
 
 

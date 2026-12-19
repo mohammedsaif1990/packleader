@@ -105,7 +105,7 @@ class Bl109Test(unittest.TestCase):
                 ]
             )
             self.assertEqual(len(entries), 2)
-            self.assertEqual(history.SCORED, ("ok", "fail"))
+            self.assertEqual(history.SCORED, ("ok", "fail", "accepted"))
 
     def test_bl109_t2_one_name_two_folders(self):
         with temp_dir(prefix="pl-test-bl109-") as tmp:
@@ -127,7 +127,7 @@ class Bl109Test(unittest.TestCase):
             )
             code, out, err, mock_run = _judge(_argv(paths, doc_b))
             self.assertEqual(code, 0)
-            self.assertIn("judge try 1/3", out)
+            self.assertIn("judge try 1 of at least 3", out)
             history_b = json.loads(
                 (history.state_dir(tmp, doc_b) / "history.json").read_text(
                     encoding="utf-8"
@@ -144,10 +144,8 @@ class Bl109Test(unittest.TestCase):
                 (Path(tmp) / ".packleader" / "judge" / "brief_x_r1").exists()
             )
             code, out, err, mock_run = _judge(_argv(paths, doc_a))
-            self.assertEqual(code, 3)
-            self.assertIn("3 tries used on ", err)
-            self.assertIn(doc_a, err)
-            mock_run.assert_not_called()
+            self.assertEqual(code, 0)
+            self.assertIn("judge try 4 of at least 3", out)
 
     def test_bl109_t3_unreadable_reply_uses_no_try(self):
         with temp_dir(prefix="pl-test-bl109-") as tmp:
@@ -159,7 +157,7 @@ class Bl109Test(unittest.TestCase):
             self.assertIn(run.VOID_NOTE, out)
             code, out, err, _mock = _judge(argv, raw=PASS_RAW)
             self.assertEqual(code, 0)
-            self.assertIn("judge try 1/3: job j1", out)
+            self.assertIn("judge try 1 of at least 3: job j1", out)
             self.assertIn("RESULT: ok", out)
             self.assertNotIn("unchanged prompt", err)
             found = json.loads(
@@ -188,7 +186,7 @@ class Bl109Test(unittest.TestCase):
             self.assertIn(run.VOID_NOTE, out)
             code, out, err, _mock = _judge(argv, raw=FAIL_RAW)
             self.assertEqual(code, 1)
-            self.assertIn("judge try 1/3", out)
+            self.assertIn("judge try 1 of at least 3", out)
             self.assertIn("RESULT: fail judge", out)
             self.assertNotIn(run.VOID_NOTE, out)
             found = json.loads(
@@ -242,7 +240,7 @@ class Bl109Test(unittest.TestCase):
             self.assertEqual(len(found), 3)
             code, out, err, _mock = _judge(argv + ["--extra-try"])
             self.assertEqual(code, 0)
-            self.assertIn("judge try 1/3", out)
+            self.assertIn("judge try 1 of at least 3", out)
         with temp_dir(prefix="pl-test-bl109-") as tmp:
             paths = _write_repo(tmp)
             _seed(
@@ -256,7 +254,7 @@ class Bl109Test(unittest.TestCase):
             )
             code, out, err, _mock = _judge(_argv(paths))
             self.assertEqual(code, 0)
-            self.assertIn("judge try 2/3", out)
+            self.assertIn("judge try 2 of at least 3", out)
         self.assertEqual(run.MAX_VOID, 3)
 
     def test_bl109_t6_judgements_still_count(self):
@@ -274,12 +272,8 @@ class Bl109Test(unittest.TestCase):
             )
             argv = _argv(paths)
             code, out, err, mock_run = _judge(argv)
-            self.assertEqual(code, 3)
-            self.assertIn("3 tries used on ", err)
-            mock_run.assert_not_called()
-            code, out, err, _mock = _judge(argv + ["--extra-try"])
             self.assertEqual(code, 0)
-            self.assertIn("judge try 4/3", out)
+            self.assertIn("judge try 4 of at least 3", out)
 
     def test_bl109_t7_put_reads_the_documents_own_history(self):
         with temp_dir(prefix="pl-test-bl109-") as tmp:

@@ -151,7 +151,7 @@ class RunPassFailTest(unittest.TestCase):
                 code, out, _ = _run_cli(argv)
             self.assertEqual(code, 0)
             self.assertIn("GATE: ok", out)
-            self.assertIn("judge try 1/3: job j1", out)
+            self.assertIn("judge try 1 of at least 3: job j1", out)
             self.assertIn("COMPUTED 10", out)
             self.assertIn("RESULT: ok 10", out)
             self.assertEqual(mock_run.call_args[0][2], "ro")
@@ -262,7 +262,7 @@ class RunUnchangedTest(unittest.TestCase):
 
 @needs_git
 class RunTryCounterTest(unittest.TestCase):
-    def test_b4c_t4_fourth_try_refused_then_extra(self):
+    def test_b4c_t4_fourth_try_runs(self):
         with temp_dir(prefix="pl-test-judge-run-") as tmp:
             paths = _write_repo(tmp)
             state = Path(tmp) / ".packleader" / "judge" / "doc"
@@ -297,20 +297,9 @@ class RunTryCounterTest(unittest.TestCase):
             ), mock.patch(
                 "packleader.jobs.output", return_value=PASS_RAW
             ):
-                code, _, err = _run_cli(argv)
-            self.assertEqual(code, 3)
-            self.assertIn("3 tries used", err)
-            history = json.loads(history_path.read_text(encoding="utf-8"))
-            self.assertEqual(len(history), 3)
-            with mock.patch(
-                "packleader.agents.template.run_and_wait",
-                return_value=ok_result,
-            ), mock.patch(
-                "packleader.jobs.output", return_value=PASS_RAW
-            ):
-                code, out, _ = _run_cli(argv + ["--extra-try"])
+                code, out, _ = _run_cli(argv)
             self.assertEqual(code, 0)
-            self.assertIn("judge try 4/3", out)
+            self.assertIn("judge try 4 of at least 3", out)
             history = json.loads(history_path.read_text(encoding="utf-8"))
             self.assertEqual(len(history), 4)
 

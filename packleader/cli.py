@@ -294,7 +294,7 @@ def _build_parser() -> argparse.ArgumentParser:
     judge_run.add_argument(
         "--extra-try",
         action="store_true",
-        help="allow a try past 3",
+        help="run again after 3 runs in a row gave no judgement",
     )
     judge_run.add_argument("--parent", default=None, help="parent plan file (UTF-8): its Goal and Constraints become fixed context")
     judge_run.add_argument("--cite-root", action="append", default=None, dest="cite_roots", help="another directory whose files the cites may name, read as it is on disk (repeatable)")

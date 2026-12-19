@@ -58,7 +58,7 @@ class WorktreeUsesMainRootTest(unittest.TestCase):
                 ):
                     code, out, err = _run_cli(argv)
                 self.assertEqual(code, 0)
-                self.assertIn("judge try 1/3", out)
+                self.assertIn("judge try 1 of at least 3", out)
                 self.assertIn("using the product root", err)
                 self.assertEqual(
                     len(

@@ -116,11 +116,11 @@ class Bl100T4JudgePrintsJobAtStartTest(unittest.TestCase):
                 )
             self.assertEqual(code, 0)
             lines = out.splitlines()
-            self.assertIn("judge try 1/3: job j9 started", lines)
-            self.assertIn("judge try 1/3: job j9", lines)
+            self.assertIn("judge try 1 of at least 3: job j9 started", lines)
+            self.assertIn("judge try 1 of at least 3: job j9", lines)
             self.assertLess(
-                lines.index("judge try 1/3: job j9 started"),
-                lines.index("judge try 1/3: job j9"),
+                lines.index("judge try 1 of at least 3: job j9 started"),
+                lines.index("judge try 1 of at least 3: job j9"),
             )
             self.assertEqual(
                 lines[-3:],

@@ -111,7 +111,7 @@ No model was called for this. The fix is one line of the brief:
 ```text
 ~/shop $ pl judge run --source audit/01-add-discount/source.md audit/01-add-discount/brief_app_r1.md
 GATE: ok
-judge try 1/3: job j20261216-160310-judge-brief_app_r1-t1
+judge try 1 of at least 3: job j20261216-160310-judge-brief_app_r1-t1
 model score 9 | All citations check out and both asks are covered. Only small gaps: no listed test for discount=0, and the type of discount is unspecified.
 - H/cosmetic (-0) Tests T1-T3 vs Do 2: Do 2 asks for a bound-0 test, but T1-T3 only list discount=100 and the two out-of-range values. The 0 case is unpinned (it is the default, so it passes on the base code anyway). => Add T4: total(discount=0) equals the plain sum. It is not red on base, so mark it as a regression pin.
 COMPUTED 10

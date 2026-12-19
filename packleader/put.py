@@ -90,7 +90,7 @@ def run(root, batch_dir, brief, slug, member=None) -> int:
         return 2
     last = history[-1]
     result = last.get("result") if isinstance(last, dict) else None
-    if result != "ok":
+    if result not in ("ok", "accepted"):
         _error("last judge try of %s did not pass (%s)" % (name, result))
         return 2
     judged = last.get("doc_sha1") if isinstance(last, dict) else None

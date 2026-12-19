@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import config
+from .. import drive
 from .. import jobs
 from .. import locks
 from .. import plan
@@ -39,6 +40,21 @@ RUN_PROMPT = (
 
 def _error(msg):
     print("packleader: error: %s" % msg, file=sys.stderr)
+
+
+def _series(judged):
+    """Return the computed scores since the last ok or accepted try."""
+    series = []
+    for entry in judged:
+        result = entry.get("result") if isinstance(entry, dict) else None
+        if result in ("ok", "accepted"):
+            series = []
+            continue
+        value = entry.get("computed") if isinstance(entry, dict) else None
+        if isinstance(value, bool) or not isinstance(value, int):
+            continue
+        series.append(value)
+    return series
 
 
 def _warn(msg):
@@ -493,12 +509,6 @@ def judge(
         _error("unchanged prompt: revise the document before the next try")
         return 2
     n = len(judged) + 1
-    if n > MAX_TRIES and not extra_try:
-        _error(
-            "3 tries used on %s: the owner's go is needed (rerun with --extra-try)"
-            % document
-        )
-        return 3
     void = 0
     for entry in reversed(history):
         if isinstance(entry, dict) and entry.get("result") in _history.SCORED:
@@ -533,7 +543,7 @@ def judge(
     else:
         timeout_s = None
     def _started(job_id):
-        print("judge try %d/%d: job %s started" % (n, MAX_TRIES, job_id), flush=True)
+        print("judge try %d of at least %d: job %s started" % (n, MAX_TRIES, job_id), flush=True)
     try:
         result = template.run_and_wait(
             root,
@@ -552,7 +562,7 @@ def judge(
         return 2
     finally:
         _drop(prompt_file)
-    print("judge try %d/%d: job %s" % (n, MAX_TRIES, result.job_id))
+    print("judge try %d of at least %d: job %s" % (n, MAX_TRIES, result.job_id))
     try:
         raw_text = jobs.output(root, result.job_id)
     except (OSError, jobs.JobError) as exc:
@@ -664,9 +674,24 @@ def judge(
         word = "ok"
         code = 0
     else:
-        print("RESULT: fail judge %s" % computed)
-        word = "fail"
-        code = 1
+        scores = _series(judged) + [computed]
+        found = drive.judge_decision(scores, _score.PASS_MARK)
+        if found["decision"] == "accept":
+            print(
+                "RESULT: accepted %s (beats the best earlier score %s after %d tries)"
+                % (computed, max(scores[:-1]), len(scores))
+            )
+            word = "accepted"
+            code = 0
+        else:
+            print("RESULT: fail judge %s" % computed)
+            word = "fail"
+            code = 1
+            if len(scores) >= 6 and max(scores[-3:]) <= max(scores[:-3]):
+                print(
+                    "NOTE stall: 3 tries in a row with no new best score (best %s); judging goes on"
+                    % max(scores[:-3])
+                )
     history.append(
         {
             "try": n,
@@ -684,7 +709,7 @@ def judge(
         }
     )
     try:
-        if word == "ok":
+        if word in ("ok", "accepted"):
             _history.doc_copy(history_path, doc_sha1).write_bytes(doc_bytes)
         history_path.write_text(
             json.dumps(history, indent=2) + "\n",
