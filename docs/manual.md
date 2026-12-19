@@ -99,7 +99,7 @@ After a fix of line endings only, run `pl verify` again; `pl commit` accepts a g
 `pl verify`, `pl commit` and the tree check ignore an untracked `.radarhound/` folder in a local worktree, so a review run there does not count as part of the round.
 
 `pl rules install` adds the working rules to `CLAUDE.md`. `pl health` is read-only and tells you
-what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text. A line that says the opposite ("never poll with sleep") is not reported. It prints config findings under Config: and session findings under Sessions:, and lists the long sleep calls it counts. The footer check reads the last finished reply of each interactive session: the last text before the next prompt or notice, not a progress line written before a tool call. claude -p runs and subagent transcripts are not counted. `pl health --trend` adds one line per day of the window: sessions, last replies without the footer, last replies that ask you for a go on something that is not yours to decide, and long sleep calls.
+what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text. With nag.model = "gemini" it also checks that GEMINI_API_KEY is set. A line that says the opposite ("never poll with sleep") is not reported. It prints config findings under Config: and session findings under Sessions:, and lists the long sleep calls it counts. The footer check reads the last finished reply of each interactive session: the last text before the next prompt or notice, not a progress line written before a tool call. claude -p runs and subagent transcripts are not counted. `pl health --trend` adds one line per day of the window: sessions, last replies without the footer, last replies that ask you for a go on something that is not yours to decide, and long sleep calls.
 
 ## Run one task
 
@@ -276,7 +276,7 @@ In Claude Code, `/pl-config` does the same (install it with `pl health --install
 | `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords`; `scope`: `"flag"` (default) flags a changed file that the brief does not name, a change away from the lines the brief cites and a file that loses far more lines than the brief cites, `"off"` skips that check |
 | `[policy]` | `auto_merge_when_clean`, `auto_push_when_clean`, `extra_stop_for` |
 | `[commit]` | `trailer`: text that `pl commit` and `pl round` add at the end of every commit message, such as a `Co-Authored-By:` line; a line the message already has is not added again |
-| `[nag]` | `model`: `"off"` (default, the built-in checks) or `"gemini"` (see the Stop hook); `scrub_file`: a file of words, one per line, blanked out of a reply before it is sent; when set but unreadable, nothing is sent |
+| `[nag]` | `model`: `"off"` (default, the built-in checks) or `"gemini"` (see the Stop hook); `scrub_file`: a file of words, one per line, blanked out of a reply before it is sent; when set but unreadable, nothing is sent; a GEMINI_API_KEY set after Claude Code started reaches its hooks only after a restart, and pl health warns when nag.model is gemini but the key is missing |
 
 `pl init` writes a file with commented examples for the optional sections.
 

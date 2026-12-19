@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -313,6 +314,35 @@ def _check_conflicts(root, home, findings: list, ok: list) -> None:
         )
 
 
+def _check_nag_model(root, findings: list, ok: list) -> None:
+    """Warn when nag.model is gemini but this environment has no GEMINI_API_KEY."""
+    try:
+        from . import nag_model as _nag_model
+
+        if not _nag_model.enabled(root):
+            return
+        if os.environ.get(_nag_model.KEY_ENV, "").strip() != "":
+            ok.append("nag-model-key")
+            return
+        findings.append(
+            {
+                "id": "nag-model-key",
+                "level": "warn",
+                "what": "nag.model is gemini but GEMINI_API_KEY is not set in this environment, so pl nag uses the built-in check.",
+                "fix": "Set GEMINI_API_KEY; if you set it after Claude Code started, restart Claude Code: its hooks do not see it until then.",
+            }
+        )
+    except Exception:
+        findings.append(
+            {
+                "id": "nag-model-key-error",
+                "level": "warn",
+                "what": "The nag-model-key check failed.",
+                "fix": "Run pl config get nag.model and check GEMINI_API_KEY.",
+            }
+        )
+
+
 def _today_date(today):
     if today is None:
         return datetime.now(timezone.utc).date()
@@ -593,6 +623,7 @@ def collect(root, home=None, transcripts=None, days=7, today=None, trend=False) 
     _check_hook("guard", root_str, home, findings, ok)
     _check_hook("ask", root_str, home, findings, ok)
     _check_conflicts(root, home, findings, ok)
+    _check_nag_model(root, findings, ok)
     if trend:
         today_date = _today_date(today)
         counts = {}
