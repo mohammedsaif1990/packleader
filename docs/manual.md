@@ -191,6 +191,7 @@ pl wait <job id>                                 # ends when the job ends
 pl job list --running                            # every job that still runs, one line each
 pl waitfor --pid 1234                            # the same for any process; a PID that was already gone gets a note on stderr
 pl waitfor --file out/report.json --timeout 30   # or for a file to appear
+pl waitfor --probe memory:2048 --timeout 30      # or for a check to pass: memory:MB free, disk:MB[:PATH] free, network:HOST:PORT reachable
 pl status                                        # running, done and stalled jobs and the rounds of each batch, older ones under Older rounds
 ```
 

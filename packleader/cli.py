@@ -161,9 +161,10 @@ def _build_parser() -> argparse.ArgumentParser:
     wait_parser.add_argument(
         "--poll", type=float, default=60.0, help="poll interval in seconds"
     )
-    waitfor_parser = sub.add_parser("waitfor", help="wait for a process to exit or a file to appear")
+    waitfor_parser = sub.add_parser("waitfor", help="wait for a process to exit, a file to appear or a probe to pass")
     waitfor_parser.add_argument("--pid", type=int, default=None)
     waitfor_parser.add_argument("--file", default=None, dest="file_path")
+    waitfor_parser.add_argument("--probe", default=None, help="wait until a check passes: memory:MB (free memory), disk:MB[:PATH] (free disk) or network:HOST:PORT (reachable)")
     waitfor_parser.add_argument(
         "--poll", type=float, default=5.0, help="poll interval in seconds"
     )
@@ -854,9 +855,9 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
             return 2
-        if (args.pid is None) == (args.file_path is None):
+        if sum(x is not None for x in (args.pid, args.file_path, args.probe)) != 1:
             print(
-                "packleader: error: give exactly one of --pid and --file",
+                "packleader: error: give exactly one of --pid, --file and --probe",
                 file=sys.stderr,
             )
             return 2
@@ -873,7 +874,7 @@ def main(argv=None) -> int:
             )
             return 2
         from . import waitfor as _waitfor
-        return _waitfor.run(pid=args.pid, path=args.file_path, poll_s=args.poll, timeout_min=args.timeout)
+        return _waitfor.run(pid=args.pid, path=args.file_path, probe=args.probe, poll_s=args.poll, timeout_min=args.timeout)
     if args.command == "status":
         from . import status as _status
         data = _status.collect(
