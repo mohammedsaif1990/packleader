@@ -377,7 +377,7 @@ def _tail_kind(message) -> str | None:
     return None
 
 
-def _check_sessions(root, home, transcripts, days, today, findings: list, ok: list) -> None:
+def _check_sessions(root, home, transcripts, days, today, findings: list, ok: list, trend=None) -> None:
     try:
         base_home = _home_base(home)
         if transcripts is not None:
@@ -398,6 +398,10 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
                 if str(row.get("project", "")).lower() != project:
                     continue
                 total_sleep += int(row.get("sleep_calls", 0))
+                if isinstance(trend, dict):
+                    day_key = row.get("date")
+                    if day_key in trend:
+                        trend[day_key]["sleeps"] += int(row.get("sleep_calls", 0))
             except (TypeError, ValueError):
                 continue
         calls = [
@@ -430,6 +434,9 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
             files = []
         matched = 0
         missing = 0
+        if isinstance(trend, dict):
+            from . import nag as _nag
+            merge_ok, push_ok = _nag._auto_flags(root)
         for path in files:
             try:
                 rel = path.relative_to(base).parts
@@ -438,7 +445,8 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
             if "subagents" in rel[:-1]:
                 continue
             try:
-                if path.stat().st_mtime < since_ts:
+                mtime = path.stat().st_mtime
+                if mtime < since_ts:
                     continue
             except OSError:
                 continue
@@ -503,6 +511,14 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
                 if final_text is None:
                     continue
                 matched += 1
+                if isinstance(trend, dict):
+                    day = datetime.fromtimestamp(mtime, timezone.utc).date().isoformat()
+                    if day in trend:
+                        trend[day]["sessions"] += 1
+                        if "Done:" not in final_text:
+                            trend[day]["no_footer"] += 1
+                        if _nag._open_question(final_text, merge_ok, push_ok):
+                            trend[day]["asks_go"] += 1
                 if "Done:" not in final_text:
                     missing += 1
         if missing > 0:
@@ -566,7 +582,7 @@ def install_commands(home=None) -> dict:
         return {name: "skipped" for name, _text in COMMAND_FILES}
 
 
-def collect(root, home=None, transcripts=None, days=7, today=None) -> dict:
+def collect(root, home=None, transcripts=None, days=7, today=None, trend=False) -> dict:
     """Collect read-only health findings for `root`."""
     findings: list = []
     ok: list = []
@@ -576,8 +592,45 @@ def collect(root, home=None, transcripts=None, days=7, today=None) -> dict:
     _check_hook("guard", root_str, home, findings, ok)
     _check_hook("ask", root_str, home, findings, ok)
     _check_conflicts(root, home, findings, ok)
+    if trend:
+        today_date = _today_date(today)
+        counts = {}
+        for back in range(days - 1, -1, -1):
+            d = (today_date - timedelta(days=back)).isoformat()
+            counts[d] = {"sessions": 0, "no_footer": 0, "asks_go": 0, "sleeps": 0}
+        _check_sessions(root, home, transcripts, days, today, findings, ok, trend=counts)
+        result = {"root": root_str, "findings": findings, "ok": ok}
+        result["trend"] = [
+            {
+                "date": d,
+                "sessions": counts[d]["sessions"],
+                "no_footer": counts[d]["no_footer"],
+                "asks_go": counts[d]["asks_go"],
+                "sleeps": counts[d]["sleeps"],
+            }
+            for d in counts
+        ]
+        return result
     _check_sessions(root, home, transcripts, days, today, findings, ok)
     return {"root": root_str, "findings": findings, "ok": ok}
+
+
+def _append_trend(data, lines: list) -> None:
+    trend = data.get("trend")
+    if not isinstance(trend, list) or not trend:
+        return
+    lines.append("Trend (last %d days):" % len(trend))
+    for entry in trend:
+        lines.append(
+            "  %s  sessions %d, no footer %d, asks for a go %d, long sleeps %d"
+            % (
+                entry.get("date"),
+                entry.get("sessions"),
+                entry.get("no_footer"),
+                entry.get("asks_go"),
+                entry.get("sleeps"),
+            )
+        )
 
 
 def render(data) -> str:
@@ -587,6 +640,7 @@ def render(data) -> str:
     lines = ["pl health: %d finding(s), %d ok" % (len(findings), len(ok))]
     if not findings:
         lines.append("Everything checked is in order.")
+        _append_trend(data, lines)
         return "\n".join(lines)
     session_findings = [
         item
@@ -625,4 +679,5 @@ def render(data) -> str:
         lines.append("Sessions:")
         for item in session_findings:
             _append(item)
+    _append_trend(data, lines)
     return "\n".join(lines)

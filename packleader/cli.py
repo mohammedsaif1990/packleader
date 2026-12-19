@@ -232,6 +232,7 @@ def _build_parser() -> argparse.ArgumentParser:
     health_parser.add_argument("--home", default=None, help="home directory (default: Path.home())")
     health_parser.add_argument("--days", type=int, default=7, help="days to cover (default: 7)")
     health_parser.add_argument("--json", action="store_true", help="print JSON output")
+    health_parser.add_argument("--trend", action="store_true", help="also show the counts per day")
     health_parser.add_argument("--install-commands", action="store_true", help="write the /pl-health, /pl-fix, /pl-config and /pl-drive slash commands to ~/.claude/commands")
     judge_parser = sub.add_parser(
         "judge", help="build judge prompts and score replies"
@@ -955,7 +956,8 @@ def main(argv=None) -> int:
                 print("%s: %s" % (name, result.get(name)))
             return 0
         _health_data = _health.collect(
-            args.root, home=args.home, transcripts=args.dir, days=args.days
+            args.root, home=args.home, transcripts=args.dir, days=args.days,
+            trend=args.trend
         )
         if args.json:
             print(json.dumps(_health_data))

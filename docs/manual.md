@@ -99,7 +99,7 @@ After a fix of line endings only, run `pl verify` again; `pl commit` accepts a g
 `pl verify`, `pl commit` and the tree check ignore an untracked `.radarhound/` folder in a local worktree, so a review run there does not count as part of the round.
 
 `pl rules install` adds the working rules to `CLAUDE.md`. `pl health` is read-only and tells you
-what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text. A line that says the opposite ("never poll with sleep") is not reported. It prints config findings under Config: and session findings under Sessions:, and lists the long sleep calls it counts. The footer check reads the last finished reply of each interactive session: the last text before the next prompt or notice, not a progress line written before a tool call. claude -p runs and subagent transcripts are not counted.
+what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text. A line that says the opposite ("never poll with sleep") is not reported. It prints config findings under Config: and session findings under Sessions:, and lists the long sleep calls it counts. The footer check reads the last finished reply of each interactive session: the last text before the next prompt or notice, not a progress line written before a tool call. claude -p runs and subagent transcripts are not counted. `pl health --trend` adds one line per day of the window: sessions, last replies without the footer, last replies that ask you for a go on something that is not yours to decide, and long sleep calls.
 
 ## Run one task
 
