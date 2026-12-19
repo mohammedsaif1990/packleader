@@ -93,6 +93,19 @@ def _git(repo, *args):
     return ((proc.stdout or "").strip(), "")
 
 
+def _doc_tree(document, repo_dir):
+    """The git tree that holds document and its HEAD commit, and whether that commit is in repo_dir; (None, None, False) outside a git tree."""
+    top, _ = _git(os.path.dirname(os.path.abspath(document)), "rev-parse", "--show-toplevel")
+    if not top:
+        return (None, None, False)
+    top = os.path.realpath(top)
+    head, _ = _git(top, "rev-parse", "HEAD")
+    if not head:
+        return (top, None, False)
+    known, _ = _git(repo_dir, "cat-file", "-e", head + "^{commit}")
+    return (top, head, known is not None)
+
+
 def _norm_path(path):
     """Normalize for worktree comparison (D3)."""
     text = str(Path(path).resolve()).replace("\\", "/")
@@ -407,6 +420,10 @@ def judge(
         % (member_id, os.path.abspath(repo_dir), repo_from, ref, short),
         flush=True,
     )
+    doc_top, doc_head, doc_known = _doc_tree(document, repo_dir)
+    extra = dict(extra)
+    extra["doc_tree"] = doc_top
+    extra["doc_tree_head"] = doc_head
     if cite_roots:
         print(
             "cites also read: %s (as on disk, not at a ref)"
@@ -450,6 +467,13 @@ def judge(
         hint = _cites.member_hint(problems, list(product.members))
         if hint:
             print(hint)
+        if any(isinstance(problem, str) and problem.startswith("cite: ") for problem in problems):
+            line = "cites read from: %s (%s at %s)" % (os.path.realpath(str(wt_dir)), ref, short)
+            if cite_roots:
+                line += ", " + ", ".join(os.path.realpath(r) for r in cite_roots) + " (as on disk)"
+            print(line)
+            if doc_head and doc_head != sha and doc_known:
+                print("note: %s lies in the git tree %s at %s, not at %s; if it was cited there, commit it and run again with --ref %s" % (document, doc_top, doc_head[:12], short, doc_head[:12]))
         print("GATE: fail %d problems" % len(problems))
         return 1
     print("GATE: ok")

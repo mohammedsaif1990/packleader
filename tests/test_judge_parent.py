@@ -392,6 +392,8 @@ class NoParentUnchangedTest(unittest.TestCase):
                     "computed",
                     "result",
                     "doc_sha1",
+                    "doc_tree",
+                    "doc_tree_head",
                 },
             )
             prompt_text = (
