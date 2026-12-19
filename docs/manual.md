@@ -43,8 +43,9 @@ and prints one line for each:
 
 Set `PACKLEADER_NO_HOOK=1` before the first run to register none of them.
 
-Before an upgrade, run `pl upgrade check`. It tells you whether a Packleader job is running,
-because every session on the machine shares the installed tool.
+Before an upgrade, run `pl upgrade check`. It lists every running `pl` or `packleader` process (except the one
+you run it from and its parents) and every `rh review`, because every session on the machine shares the installed
+tool. `pl upgrade install` waits for them and gives uv 180 seconds per download unless `UV_HTTP_TIMEOUT` is set.
 
 ## Set up a project
 

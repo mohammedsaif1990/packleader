@@ -14,11 +14,11 @@ from packleader import cli, upgrade
 
 
 def _nt_stdout(cmds):
-    return "\n".join("%d\t%s" % (pid, cmd) for pid, cmd in cmds)
+    return "\n".join("%d\t1\t%s" % (pid, cmd) for pid, cmd in cmds)
 
 
 def _posix_stdout(cmds):
-    return "\n".join("  %d %s" % (pid, cmd) for pid, cmd in cmds)
+    return "\n".join("  %d     1 %s" % (pid, cmd) for pid, cmd in cmds)
 
 
 class UpgradeTest(unittest.TestCase):
@@ -63,7 +63,7 @@ class UpgradeTest(unittest.TestCase):
                     self.assertIn(upgrade.LIST_PS, argv)
                 else:
                     self.assertEqual(
-                        argv, ["ps", "-eo", "pid=,args="])
+                        argv, ["ps", "-eo", "pid=,ppid=,args="])
 
     def test_bl30c1_t2_lister_failure(self):
         with mock.patch.object(

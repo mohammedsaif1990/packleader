@@ -18,13 +18,17 @@ import urllib.request
 BUSY_RE = re.compile(
     r"packleader\._jobrun"
     r"|\b(pl|packleader)(\.exe)?\"?\s+(wait|watch)\b"
-    r"|-m\s+packleader\s+(wait|watch)\b"
-    r"|\brh(\.exe)?\"?\s+review\b"
+    r"|-m\s+packleader\b"
+    r"|^\s*\"(?:[^\"]*[\\/])?(?:pl|packleader)(?:\.exe)?\""
+    r"|^\s*(?:\S*[\\/])?(?:pl|packleader)(?:\.exe)?(?:\s|$)"
+    r"|[\\/]tools[\\/]packleader[\\/]"
+    r"|\brh(\.exe)?\"?\s+review\b",
+    re.IGNORECASE,
 )
 
 LIST_PS = (
     'Get-CimInstance Win32_Process | ForEach-Object { '
-    '"$($_.ProcessId)`t$($_.CommandLine)" }'
+    '"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine)" }'
 )
 
 
@@ -33,7 +37,10 @@ class UpgradeError(Exception):
 
 
 def busy(own_pids) -> list[str]:
-    """Return one line per running process that would break an upgrade."""
+    """Return one line per running process that would break an upgrade.
+
+    Every pl or packleader process and every rh review counts, except own_pids and their parents.
+    """
     own = set(own_pids or ())
     try:
         if os.name == "nt":
@@ -49,7 +56,7 @@ def busy(own_pids) -> list[str]:
             )
         else:
             result = subprocess.run(
-                ["ps", "-eo", "pid=,args="],
+                ["ps", "-eo", "pid=,ppid=,args="],
                 capture_output=True,
                 text=True,
             )
@@ -61,36 +68,55 @@ def busy(own_pids) -> list[str]:
         return ["?  cannot list processes: %s" % reason]
     entries: list[str] = []
     output = result.stdout or ""
+    parsed: list[tuple[int, str]] = []
+    parent: dict[int, int] = {}
     for raw in output.splitlines():
         if "Get-CimInstance" in raw:
             continue
         if os.name == "nt":
             if "\t" in raw:
-                pid_s, _, cmd = raw.partition("\t")
-                pid_s = pid_s.strip()
-                cmd = cmd.strip()
-            else:
-                parts = raw.strip().split(None, 1)
-                if len(parts) != 2:
+                fields = raw.split("\t", 2)
+                if len(fields) < 3:
                     continue
-                pid_s, cmd = parts[0].strip(), parts[1].strip()
-            if not cmd:
-                continue
+                pid_s = fields[0].strip()
+                ppid_s = fields[1].strip()
+                cmd = fields[2].strip()
+            else:
+                parts = raw.strip().split(None, 2)
+                if len(parts) < 3:
+                    continue
+                pid_s = parts[0].strip()
+                ppid_s = parts[1].strip()
+                cmd = parts[2].strip()
         else:
             stripped = raw.strip()
             if not stripped:
                 continue
-            parts = stripped.split(None, 1)
-            if len(parts) != 2:
+            parts = stripped.split(None, 2)
+            if len(parts) < 3:
                 continue
-            pid_s, cmd = parts[0].strip(), parts[1].strip()
-            if not cmd:
-                continue
+            pid_s = parts[0].strip()
+            ppid_s = parts[1].strip()
+            cmd = parts[2].strip()
         try:
             pid = int(pid_s)
+            ppid = int(ppid_s)
         except ValueError:
             continue
-        if pid in own:
+        parent[pid] = ppid
+        parsed.append((pid, cmd))
+    skip = set(own)
+    for start in list(own):
+        nxt = parent.get(start)
+        for _ in range(64):
+            if nxt is None or nxt == 0 or nxt in skip:
+                break
+            skip.add(nxt)
+            nxt = parent.get(nxt)
+    for pid, cmd in parsed:
+        if pid in skip:
+            continue
+        if not cmd:
             continue
         if not BUSY_RE.search(cmd):
             continue
@@ -200,6 +226,8 @@ def installed(tool: str) -> str:
 
 def _uv_run(argv: list[str]):
     """Run one uv argv, capturing output as text."""
+    env = dict(os.environ)
+    env.setdefault("UV_HTTP_TIMEOUT", "180")
     if os.name == "nt":
         return subprocess.run(
             argv,
@@ -209,6 +237,7 @@ def _uv_run(argv: list[str]):
             errors="replace",
             creationflags=getattr(
                 subprocess, "CREATE_NO_WINDOW", 0x08000000),
+            env=env,
         )
     return subprocess.run(
         argv,
@@ -216,6 +245,7 @@ def _uv_run(argv: list[str]):
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=env,
     )
 
 
@@ -249,7 +279,7 @@ def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str) -> str:
     install_cmd = " ".join(_quote_cmd_arg(arg) for arg in install_argv)
     repair_cmd = " ".join(_quote_cmd_arg(arg) for arg in repair_argv)
     log_q = _quote_cmd_arg(log_path)
-    lines = ["@echo off"]
+    lines = ["@echo off", "if not defined UV_HTTP_TIMEOUT set UV_HTTP_TIMEOUT=180"]
     for pid in pids:
         tag = "%d" % int(pid)
         lines.append("set PLW=0")
