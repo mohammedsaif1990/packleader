@@ -63,6 +63,28 @@ FIX_COMMAND_TEXT = (
     "Finish by running `pl health --root . --json` again and showing what is left.\n"
 )
 
+CONFIG_COMMAND_TEXT = (
+    "---\n"
+    "description: Show, get or set Packleader settings in product.toml\n"
+    "argument-hint: \"[KEY [VALUE | --unset]]\"\n"
+    "---\n"
+    "Show, get or set Packleader settings depending on the arguments, then report the output in a few lines:\n"
+    "\n"
+    "- no arguments: run `pl config show --root .`\n"
+    "- one argument (a key): run `pl config get $ARGUMENTS --root .`\n"
+    "- two arguments (a key and a value, or a key and `--unset`): run `pl config set $ARGUMENTS --root .`\n"
+    "Give a list value as comma-separated items without spaces, for example `a.md,b.md`.\n"
+    "Run exactly the matching command with $ARGUMENTS as typed. If $ARGUMENTS contains any shell metacharacter (; & | > < $ `), refuse and say so instead of running.\n"
+    "A change writes `.packleader/product.toml`: say which key changed and its new value.\n"
+    "If `pl` is not found, say so.\n"
+)
+
+COMMAND_FILES = (
+    ("pl-health.md", HEALTH_COMMAND_TEXT),
+    ("pl-fix.md", FIX_COMMAND_TEXT),
+    ("pl-config.md", CONFIG_COMMAND_TEXT),
+)
+
 
 def _project_name(root) -> str:
     try:
@@ -491,23 +513,20 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
 
 
 def install_commands(home=None) -> dict:
-    """Write the /pl-health and /pl-fix slash commands."""
+    """Write the /pl-health, /pl-fix and /pl-config slash commands."""
     try:
         base = _home_base(home)
         try:
             if not (base / ".claude").is_dir():
-                return {"pl-health.md": "skipped", "pl-fix.md": "skipped"}
+                return {name: "skipped" for name, _text in COMMAND_FILES}
         except OSError:
-            return {"pl-health.md": "skipped", "pl-fix.md": "skipped"}
+            return {name: "skipped" for name, _text in COMMAND_FILES}
         try:
             (base / ".claude" / "commands").mkdir(parents=True, exist_ok=True)
         except OSError:
-            return {"pl-health.md": "skipped", "pl-fix.md": "skipped"}
+            return {name: "skipped" for name, _text in COMMAND_FILES}
         result = {}
-        for name, text in (
-            ("pl-health.md", HEALTH_COMMAND_TEXT),
-            ("pl-fix.md", FIX_COMMAND_TEXT),
-        ):
+        for name, text in COMMAND_FILES:
             target = base / ".claude" / "commands" / name
             try:
                 try:
@@ -527,7 +546,7 @@ def install_commands(home=None) -> dict:
                 result[name] = "skipped"
         return result
     except Exception:
-        return {"pl-health.md": "skipped", "pl-fix.md": "skipped"}
+        return {name: "skipped" for name, _text in COMMAND_FILES}
 
 
 def collect(root, home=None, transcripts=None, days=7, today=None) -> dict:

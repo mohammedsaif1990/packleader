@@ -230,7 +230,7 @@ def _build_parser() -> argparse.ArgumentParser:
     health_parser.add_argument("--home", default=None, help="home directory (default: Path.home())")
     health_parser.add_argument("--days", type=int, default=7, help="days to cover (default: 7)")
     health_parser.add_argument("--json", action="store_true", help="print JSON output")
-    health_parser.add_argument("--install-commands", action="store_true", help="write the /pl-health and /pl-fix slash commands to ~/.claude/commands")
+    health_parser.add_argument("--install-commands", action="store_true", help="write the /pl-health, /pl-fix and /pl-config slash commands to ~/.claude/commands")
     judge_parser = sub.add_parser(
         "judge", help="build judge prompts and score replies"
     )
@@ -919,7 +919,7 @@ def main(argv=None) -> int:
         from . import health as _health
         if args.install_commands:
             result = _health.install_commands(args.home)
-            for name in ("pl-health.md", "pl-fix.md"):
+            for name, _text in _health.COMMAND_FILES:
                 print("%s: %s" % (name, result.get(name)))
             return 0
         _health_data = _health.collect(

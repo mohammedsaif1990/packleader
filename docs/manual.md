@@ -230,6 +230,7 @@ requests, so it cannot enforce it.
 | `pl rules show`, `install`, `check` | The rules block in `CLAUDE.md` |
 | `pl nag`, `pl guard-sleep`, `pl guard-ask` | Claude Code hooks |
 | `pl tokens`, `pl health` | Token use per day and project; a health check |
+| `pl health --install-commands` | Write the `/pl-health`, `/pl-fix` and `/pl-config` slash commands to `~/.claude/commands`; in Claude Code, `/pl-config` shows the settings, `/pl-config judge.max_items` reads one and `/pl-config judge.max_items 3` changes it |
 | `pl agent list`, `show`, `canary` | Agent templates, and a live test of one agent |
 | `pl upgrade check`, `install` | Upgrade only when no job runs |
 
@@ -239,6 +240,7 @@ The file is `.packleader/product.toml`. Run `pl config check` after every edit: 
 error and warns about unknown keys.
 `pl config show` lists the settings below with the value in effect and whether the file sets it; `pl config get judge.max_items` prints one value.
 `pl config set KEY VALUE` writes a setting and `pl config set KEY --unset` removes it.
+In Claude Code, `/pl-config` does the same (install it with `pl health --install-commands`).
 
 | Key | Meaning |
 |-----|---------|
