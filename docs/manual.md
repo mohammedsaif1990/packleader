@@ -37,7 +37,7 @@ and prints one line for each:
 | Hook | Command | What it does |
 |------|---------|--------------|
 | SessionStart | loads the rules | A new Claude Code session starts with the Packleader rules |
-| Stop | `pl nag` | An idle session is pointed at the open backlog, or at parallel work while a job runs. A reply that ends on a question to the owner is sent back once, to decide and go on, unless the question is about an owner item such as a push or a delete (needs a Claude Code version that gives the Stop hook the reply text). Under an auto policy (policy.auto_merge_when_clean or policy.auto_push_when_clean true) a closing question about a merge or a push is not the owner's, so it is sent back too. A reply without a Done: line and a Left: line is sent back once; PACKLEADER_NO_FOOTER=1 turns that off. A Left: line that hands a machine block to the owner (low memory, a full disk, an unreachable server: "tell me when", "let me know when", "check the connection") is sent back with the fixed sentence for the kind and the probe to start; PACKLEADER_NO_BLOCK_CHECK=1 turns that off. |
+| Stop | `pl nag` | An idle session is pointed at the open backlog, or at parallel work while a job runs. A reply that ends on a question to the owner is sent back once, to decide and go on, unless the question is about an owner item such as a push or a delete (needs a Claude Code version that gives the Stop hook the reply text). Under an auto policy (policy.auto_merge_when_clean or policy.auto_push_when_clean true) a closing question about a merge or a push is not the owner's, so it is sent back too. With nag.model = "gemini" (or PACKLEADER_NAG_MODEL=gemini) and a key in GEMINI_API_KEY, Google's gemini-decision-2 reads the reply's last 2000 characters and decides whether it asks the owner something the agent can decide (threshold 0.5, 3 second timeout); without a key, on a timeout or an error the built-in check above decides. E-mail addresses and the words in nag.scrub_file are blanked out first; Google's Gemini API terms say text sent on the free tier may be used to improve Google's products; check the terms for your key's tier. A reply without a Done: line and a Left: line is sent back once; PACKLEADER_NO_FOOTER=1 turns that off. A Left: line that hands a machine block to the owner (low memory, a full disk, an unreachable server: "tell me when", "let me know when", "check the connection") is sent back with the fixed sentence for the kind and the probe to start; PACKLEADER_NO_BLOCK_CHECK=1 turns that off. |
 | PreToolUse | `pl guard-sleep` | A `sleep` of 60 seconds or more in a shell command is refused |
 | PreToolUse | `pl guard-ask` | The first ask of a question in the ask-the-user dialog is refused once, to decide and go on, unless it is about an owner item such as a push or a delete; the same question asked again is shown. |
 
@@ -276,6 +276,7 @@ In Claude Code, `/pl-config` does the same (install it with `pl health --install
 | `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords`; `scope`: `"flag"` (default) flags a changed file that the brief does not name, a change away from the lines the brief cites and a file that loses far more lines than the brief cites, `"off"` skips that check |
 | `[policy]` | `auto_merge_when_clean`, `auto_push_when_clean`, `extra_stop_for` |
 | `[commit]` | `trailer`: text that `pl commit` and `pl round` add at the end of every commit message, such as a `Co-Authored-By:` line; a line the message already has is not added again |
+| `[nag]` | `model`: `"off"` (default, the built-in checks) or `"gemini"` (see the Stop hook); `scrub_file`: a file of words, one per line, blanked out of a reply before it is sent; when set but unreadable, nothing is sent |
 
 `pl init` writes a file with commented examples for the optional sections.
 
@@ -289,6 +290,8 @@ In Claude Code, `/pl-config` does the same (install it with `pl health --install
 | `PACKLEADER_NO_GUARD=1` | Allow long `sleep` commands |
 | `PACKLEADER_NO_PARALLEL_NAG=1` | No nudge towards parallel work while a job runs. |
 | `PACKLEADER_NO_BLOCK_CHECK=1` | A Left: line that hands a machine block to the owner is not sent back. |
+| `PACKLEADER_NAG_MODEL` | `gemini` or `off`: overrides `nag.model` |
+| `GEMINI_API_KEY` | The Google AI Studio key the nag model uses; sent only in the request header |
 | `PYTHONIOENCODING` | `pl` reads stdin and writes its output as UTF-8, also to a file or a pipe on Windows; set this Python variable to choose another encoding |
 
 ## Tools around it

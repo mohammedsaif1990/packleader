@@ -33,6 +33,8 @@ def _nag_env(**overrides):
         os.environ.pop("PACKLEADER_BACKLOG", None)
         os.environ.pop("PACKLEADER_NO_NAG", None)
         os.environ.pop("PACKLEADER_NO_HOOK", None)
+        os.environ.pop("GEMINI_API_KEY", None)
+        os.environ.pop("PACKLEADER_NAG_MODEL", None)
         for key, value in overrides.items():
             if value == "":
                 os.environ.pop(key, None)

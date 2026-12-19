@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import blocks, config, offer, policy, status
+from . import blocks, config, nag_model, offer, policy, status
 
 
 NAG_LIMIT = 2
@@ -235,6 +235,15 @@ def _decide_reason(question) -> str:
     return "\n".join(lines)
 
 
+def _model_reason(p) -> str:
+    return "\n".join(
+        [
+            "Packleader: your reply asks the owner something you can decide yourself (read by %s, p=%.2f)." % (nag_model.MODEL, p)
+        ]
+        + _decide_reason("").splitlines()[1:]
+    )
+
+
 def _block_reason(kind, line) -> str:
     shown = line
     if len(shown) > _QUESTION_SHOWN:
@@ -279,13 +288,25 @@ def _run_block(stream, home=None, out=None) -> int:
             or os.path.isfile(os.path.join(root, ".packleader", "product.toml"))
         ):
             merge_ok, push_ok = _auto_flags(root)
-            question = _open_question(data.get("last_assistant_message"), merge_ok, push_ok)
-            if question != "":
-                out.write(
-                    json.dumps({"decision": "block", "reason": _decide_reason(question)})
-                    + "\n"
-                )
-                return 0
+            message = data.get("last_assistant_message")
+            p = None
+            if nag_model.enabled(root):
+                p = nag_model.ask(message, root, merge_ok, push_ok)
+            if p is not None:
+                if p >= nag_model.THRESHOLD:
+                    out.write(
+                        json.dumps({"decision": "block", "reason": _model_reason(p)})
+                        + "\n"
+                    )
+                    return 0
+            else:
+                question = _open_question(message, merge_ok, push_ok)
+                if question != "":
+                    out.write(
+                        json.dumps({"decision": "block", "reason": _decide_reason(question)})
+                        + "\n"
+                    )
+                    return 0
         message = data.get("last_assistant_message")
         if (
             os.environ.get("PACKLEADER_NO_FOOTER") != "1"

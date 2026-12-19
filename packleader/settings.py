@@ -35,9 +35,11 @@ SETTINGS = (
     Setting("policy.merged_card_state", "str", "REVIEW", "board state a merged card moves to"),
     Setting("policy.extra_stop_for", "list", [], "extra situations that always stop for the owner"),
     Setting("commit.trailer", "str", None, "line added to every commit message pl commit writes"),
+    Setting("nag.model", "choice", "off", "who reads a reply for a question the agent can decide: off (built-in checks) or gemini (Google gemini-decision-2, needs GEMINI_API_KEY)"),
+    Setting("nag.scrub_file", "str", None, "file of words blanked out of a reply before it goes to the nag model"),
 )
 
-CHOICES = {"verify.eol": ("lf", "off"), "verify.scope": ("flag", "off")}
+CHOICES = {"verify.eol": ("lf", "off"), "verify.scope": ("flag", "off"), "nag.model": ("off", "gemini")}
 
 
 def find(key):

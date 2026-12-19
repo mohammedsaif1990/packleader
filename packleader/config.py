@@ -23,7 +23,7 @@ _REVIEWER_VALUES = ("radarhound", "none")
 
 _ROLE_NAMES = ("judge", "inventory", "implementer")
 
-_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge", "verify", "policy", "commit")
+_TOP_FIELDS = ("version", "schema", "product", "roles", "hosts", "members", "agents", "judge", "verify", "policy", "commit", "nag")
 _ROLE_FIELDS = ("agent", "model", "effort", "fallback")
 _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths", "busy", "busy_wait")
 _MEMBER_FIELDS = (
@@ -776,6 +776,28 @@ def validate(data) -> tuple[list[str], list[str]]:
                 ):
                     errors.append(
                         "commit.trailer: expected non-empty string"
+                    )
+    if "nag" in data:
+        _nag_table = data["nag"]
+        if not isinstance(_nag_table, dict):
+            errors.append(
+                "nag: expected table, got %s" % _type_name(_nag_table)
+            )
+        else:
+            for _nag_key in _nag_table:
+                if _nag_key not in ("model", "scrub_file"):
+                    warnings.append(
+                        "unknown key 'nag.%s' ignored" % _nag_key
+                    )
+            if "model" in _nag_table:
+                _check_one_of(
+                    _nag_table["model"], "nag.model", ("off", "gemini"), errors
+                )
+            if "scrub_file" in _nag_table:
+                _nag_scrub = _nag_table["scrub_file"]
+                if not isinstance(_nag_scrub, str) or _nag_scrub == "":
+                    errors.append(
+                        "nag.scrub_file: expected non-empty string"
                     )
     errors.sort()
     warnings.sort()
