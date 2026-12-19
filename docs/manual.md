@@ -140,7 +140,9 @@ shows the real output of each of these commands.
 
 `pl drive judge BATCH --score N` records a judge score in `drive.log` and prints the decision: `pass` at the minimum (`--min`, else policy.min_judge_score, else 8), otherwise `again`; after four tries without a pass, the first try that scores above every earlier one is `accept`. There is no cap on tries. `pl drive review BATCH --real N --edge M` records a review (N findings to fix, M edge or rare ones) and prints `fix`, `done` (edge findings go to the backlog) or `stall` (the real count did not fall in three rounds; tell the owner). `pl drive log BATCH` prints the log.
 
-`pl drive next` takes several batch folders, for example `pl drive next audit/01-add-discount audit/02-fix-login`, and a batch with several members names the step of each member. It then prints one block per member (`batch:`, `member:`, `next:`, `command:`, `why:` and `mode:`, which is `background` for implement, wait and round, `session` for work the session does, `none` for done or stopped) and a last line `start now: N in the background, M in this session`. Start every step it names side by side; `--member` and `--round` need one batch folder.
+`pl drive next` takes several batch folders, for example `pl drive next audit/01-add-discount audit/02-fix-login`, and a batch with several members names the step of each member. It then prints one block per member (`batch:`, `member:`, `next:`, `command:`, `why:` and `mode:`, which is `background` for implement, wait, round and blocked, `session` for work the session does, `none` for done or stopped) and a last line `start now: N in the background, M in this session`. Start every step it names side by side; `--member` and `--round` need one batch folder.
+
+`pl drive blocked BATCH --kind memory` (or `--kind disk`, or `--kind network --host HOST --port PORT`) marks a batch blocked by the machine: it writes `drive.blocked`, records the block in `drive.log` and prints the sentence to say (`say:`), `fix: none on the allow-list` and the line to start in the background (`watch: pl waitfor --probe ...`). `--mb` (default 2048) is the free memory or disk to wait for, `--path` the folder whose disk counts (default the batch folder) and `--timeout` the minutes in the watch line (default 60). While it is blocked, `pl drive next` checks the probe once: still blocked, it says `next: blocked` with the watch line as its command (`mode: background`); passed, it removes the marker, prints `resumed: KIND (DETAIL)` and names the real next step. A stop wins over a block.
 
 ### The brief
 
@@ -234,7 +236,7 @@ requests, so it cannot enforce it.
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
 | `pl left` | Every batch still open: a planned batch with no round, a round not committed. Add a line `Closed: <why>` to a plan.md to close a batch that will get no round. Exit 1 while any remain. |
 | `pl rebase` | Record a round's new base after you rebase its worktree. |
-| `pl drive next`, `stop`, `resume`, `judge`, `review`, `log` | Name the next step of a round from its `state.json` (put, implement, wait, fix, round, review, triage, done); `stop` writes a marker that makes it say `stopped` until `resume`; judge, review and log decide and record the two loops |
+| `pl drive next`, `stop`, `resume`, `judge`, `review`, `log`, `blocked` | Name the next step of a round from its `state.json` (put, implement, wait, fix, round, review, triage, done); `stop` writes a marker that makes it say `stopped` until `resume`; judge, review and log decide and record the two loops; blocked waits for a machine block to clear |
 | `pl job start`, `state`, `stop`, `list`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs |
 | `pl policy show`, `verdict` | The merge policy |
 | `pl rules show`, `install`, `check` | The rules block in `CLAUDE.md` |

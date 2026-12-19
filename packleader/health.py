@@ -88,6 +88,7 @@ DRIVE_COMMAND_TEXT = (
     "\n"
     "- one or more batch folders: for each folder run `pl drive next BATCH_DIR --root .`. When its `command:` line is not `-`, start that command (in the background when it is long); when it is `-`, do the work its `why:` line names. Do not wait for one folder before you start the next folder's step: drive all folders side by side, and when a folder's command ends, run `pl drive next BATCH_DIR --root .` for that folder again. Go on until every folder prints `next: done` or `next: stopped`.\n"
     "- the last argument `stop`, `resume` or `log`: for each folder before it run `pl drive WORD BATCH_DIR` with that word (for example `pl drive stop audit/01-add-discount`) and show the output.\n"
+    "When a step cannot go on because the machine is short of memory or disk space, or a host is unreachable, run `pl drive blocked BATCH_DIR --kind memory` (or `--kind disk`, or `--kind network --host HOST --port PORT`), say its `say:` line, start its `watch:` line in the background and step the other folders; never hand the block to the owner.\n"
     "Run only these commands, with the folders as typed. If $ARGUMENTS contains any shell metacharacter (; & | > < $ `), refuse and say so instead of running.\n"
     "Never ask the owner for a go between steps and never skip, reorder or repeat a step on your own: `pl drive next` decides. After each step, report it in one line.\n"
     "Run at most one heavy build per host at a time; start every other step that does not wait on a running one at once.\n"

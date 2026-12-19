@@ -8,14 +8,18 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from .pipeline import rounds, state
-from . import config, policy
+from . import blocks, config, policy, probe as probe_mod
 
-BACKGROUND_ACTIONS = ("implement", "wait", "round")
+BACKGROUND_ACTIONS = ("implement", "wait", "round", "blocked")
 
 STOP_FILE = "drive.stop"
+BLOCK_FILE = "drive.blocked"
+BLOCK_TIMEOUT_MIN = 60
 LOG_FILE = "drive.log"
 JUDGE_MIN_TRIES = 3
 STALL_ROUNDS = 3
+# Allow-listed fixes per block kind. Empty: no fix is safe without the owner.
+FIXES = {}
 
 
 def mode_of(result):
@@ -133,6 +137,22 @@ def run_next(batch_dir, member, round_n, root, as_json):
     if not isinstance(members, dict):
         members = {}
     suffix = "" if root == "." else " --root " + root
+    stopped = os.path.exists(os.path.join(batch_dir, STOP_FILE))
+    block = None if stopped else _block_check(batch_dir)
+    if block is not None and "action" in block:
+        result = dict(block)
+        result["member"] = None
+        result["round"] = None
+        if as_json:
+            print(json.dumps(result, indent=2))
+        else:
+            command = result["command"] if result["command"] is not None else "-"
+            print("next: %s" % result["action"])
+            print("command: %s" % command)
+            print("why: %s" % result["why"])
+        if result.get("action") == "error":
+            return 2
+        return 0
     if not members:
         result = _put_result(batch_dir, suffix)
     else:
@@ -141,14 +161,17 @@ def run_next(batch_dir, member, round_n, root, as_json):
         except rounds.RoundError as exc:
             print("packleader: error: %s" % exc, file=sys.stderr)
             return 2
-        stopped = os.path.exists(os.path.join(batch_dir, STOP_FILE))
         base = next_step(batch_dir, member, n, rnd, stopped, root)
         result = dict(base)
         result["member"] = member
         result["round"] = n
+    if block is not None and "resumed" in block:
+        result["resumed"] = block["resumed"]
     if as_json:
         print(json.dumps(result, indent=2))
     else:
+        if "resumed" in result:
+            print("resumed: %s" % result["resumed"])
         command = result["command"] if result["command"] is not None else "-"
         print("next: %s" % result["action"])
         print("command: %s" % command)
@@ -195,13 +218,25 @@ def run_next_many(batch_dirs, member, round_n, root, as_json):
         members = data.get("members", {})
         if not isinstance(members, dict):
             members = {}
+        stopped = os.path.exists(os.path.join(batch_dir, STOP_FILE))
+        block = None if stopped else _block_check(batch_dir)
+        if block is not None and "action" in block:
+            result = dict(block)
+            result["batch"] = batch_dir
+            result["member"] = None
+            result["round"] = None
+            result["mode"] = mode_of(result)
+            results.append(result)
+            continue
+        resumed = block.get("resumed") if block is not None else None
         if not members:
             result = _put_result(batch_dir, suffix)
             result["batch"] = batch_dir
             result["mode"] = mode_of(result)
+            if resumed is not None:
+                result["resumed"] = resumed
             results.append(result)
             continue
-        stopped = os.path.exists(os.path.join(batch_dir, STOP_FILE))
         for name in sorted(members):
             rnd = state.last_round(data, name)
             if rnd is None:
@@ -223,12 +258,15 @@ def run_next_many(batch_dirs, member, round_n, root, as_json):
             result["member"] = name
             result["round"] = rnd.get("n")
             result["mode"] = mode_of(result)
+            if resumed is not None:
+                result["resumed"] = resumed
             results.append(result)
     background = sum(1 for item in results if item.get("mode") == "background")
     session = sum(1 for item in results if item.get("mode") == "session")
     if as_json:
-        steps = [
-            {
+        steps = []
+        for item in results:
+            step = {
                 "action": item["action"],
                 "batch": item["batch"],
                 "command": item["command"],
@@ -237,13 +275,16 @@ def run_next_many(batch_dirs, member, round_n, root, as_json):
                 "round": item["round"],
                 "why": item["why"],
             }
-            for item in results
-        ]
+            if "resumed" in item:
+                step["resumed"] = item["resumed"]
+            steps.append(step)
         print(json.dumps({"steps": steps, "background": background, "session": session}, indent=2))
     else:
         for item in results:
             print("batch: %s" % item["batch"])
             print("member: %s" % (item["member"] if item["member"] is not None else "-"))
+            if "resumed" in item:
+                print("resumed: %s" % item["resumed"])
             print("next: %s" % item["action"])
             print("command: %s" % (item["command"] if item["command"] is not None else "-"))
             print("why: %s" % item["why"])
@@ -283,6 +324,98 @@ def run_resume(batch_dir):
     os.remove(marker)
     print("drive: resumed %s" % batch_dir)
     return 0
+
+
+def block_spec(kind, mb, host, port, path):
+    if kind == "memory":
+        spec = "memory:%d" % (2048 if mb is None else mb)
+    elif kind == "disk":
+        spec = "disk:%d:%s" % (2048 if mb is None else mb, path)
+    elif kind == "network":
+        if host is None or port is None:
+            raise probe_mod.ProbeError("--kind network needs --host and --port")
+        spec = "network:%s:%d" % (host, port)
+    else:
+        raise probe_mod.ProbeError("unknown block kind %r" % kind)
+    probe_mod.parse(spec)
+    return spec
+
+
+def _spec_arg(spec):
+    for ch in spec:
+        if ch.isspace():
+            return '"%s"' % spec
+    return spec
+
+
+def run_blocked(batch_dir, kind, mb=None, host=None, port=None, path=None, timeout_min=BLOCK_TIMEOUT_MIN):
+    if not os.path.isdir(batch_dir):
+        return _no_folder(batch_dir)
+    if not _is_int(timeout_min) or timeout_min <= 0:
+        print("packleader: error: --timeout must be > 0", file=sys.stderr)
+        return 2
+    if path is None:
+        path = batch_dir
+    if kind == "disk":
+        path = os.path.abspath(path)
+    try:
+        spec = block_spec(kind, mb, host, port, path)
+    except probe_mod.ProbeError as exc:
+        print("packleader: error: %s" % exc, file=sys.stderr)
+        return 2
+    marker = os.path.join(batch_dir, BLOCK_FILE)
+    with open(marker, mode="w", encoding="ascii", newline="\n") as handle:
+        handle.write(json.dumps({"kind": kind, "probe": spec, "since": _utc_now(), "timeout": timeout_min}, sort_keys=True) + "\n")
+    append_log(batch_dir, {"at": _utc_now(), "kind": "blocked", "block": kind, "probe": spec})
+    print("drive: blocked %s (%s)" % (batch_dir, kind))
+    print("say: " + blocks.SENTENCES[kind])
+    fixes = FIXES.get(kind)
+    if fixes:
+        print("fix: " + ", ".join(fixes))
+    else:
+        print("fix: none on the allow-list")
+    print("watch: pl waitfor --probe %s --timeout %d" % (_spec_arg(spec), timeout_min))
+    return 0
+
+
+def _block_check(batch_dir):
+    path = os.path.join(batch_dir, BLOCK_FILE)
+    try:
+        with open(path, encoding="ascii") as handle:
+            text = handle.read()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return None
+    try:
+        marker = json.loads(text)
+    except ValueError:
+        marker = None
+    if not isinstance(marker, dict):
+        return {"action": "error", "command": None, "why": "bad block marker %s: delete it or run pl drive blocked again" % path}
+    kind = marker.get("kind")
+    spec = marker.get("probe")
+    if kind not in blocks.KINDS or not isinstance(spec, str):
+        return {"action": "error", "command": None, "why": "bad block marker %s: delete it or run pl drive blocked again" % path}
+    try:
+        parsed = probe_mod.parse(spec)
+    except probe_mod.ProbeError:
+        return {"action": "error", "command": None, "why": "bad block marker %s: delete it or run pl drive blocked again" % path}
+    timeout = marker.get("timeout")
+    if not _is_int(timeout) or timeout <= 0:
+        timeout = BLOCK_TIMEOUT_MIN
+    try:
+        ok, detail = probe_mod.check(parsed)
+    except probe_mod.ProbeError as exc:
+        return {"action": "error", "command": None, "why": "block probe %s: %s" % (spec, exc)}
+    if not ok:
+        return {"action": "blocked", "command": "pl waitfor --probe %s --timeout %d" % (_spec_arg(spec), timeout), "why": blocks.SENTENCES[kind] + "; last check: " + detail}
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    append_log(batch_dir, {"at": _utc_now(), "kind": "unblocked", "block": kind, "detail": detail})
+    return {"resumed": "%s (%s)" % (kind, detail)}
 
 
 def judge_decision(scores, min_score):

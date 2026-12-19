@@ -423,6 +423,14 @@ def _build_parser() -> argparse.ArgumentParser:
     drive_review.add_argument("--round", type=int, default=None, help="round number")
     drive_log = drive_sub.add_parser("log", help="print the drive log of a batch")
     drive_log.add_argument("batch_dir", help=_BATCH_DIR_HELP)
+    drive_blocked = drive_sub.add_parser("blocked", help="mark a round blocked by the machine (low memory, a full disk, an unreachable host) until a probe passes")
+    drive_blocked.add_argument("batch_dir", help=_BATCH_DIR_HELP)
+    drive_blocked.add_argument("--kind", required=True, choices=("memory", "disk", "network"), help="what blocks the round")
+    drive_blocked.add_argument("--mb", type=int, default=None, help="free MB the probe waits for (memory and disk, default 2048)")
+    drive_blocked.add_argument("--host", default=None, help="host the network probe connects to")
+    drive_blocked.add_argument("--port", type=int, default=None, help="port the network probe connects to")
+    drive_blocked.add_argument("--path", default=None, help="folder whose disk the disk probe checks (default the batch folder)")
+    drive_blocked.add_argument("--timeout", type=int, default=60, help="minutes in the watch line (default 60)")
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -1205,6 +1213,8 @@ def main(argv=None) -> int:
             return _drive.run_review(args.batch_dir, args.real, args.edge, from_file=args.from_file, member=args.member, round_n=args.round)
         if args.drive_command == "log":
             return _drive.run_log(args.batch_dir)
+        if args.drive_command == "blocked":
+            return _drive.run_blocked(args.batch_dir, args.kind, mb=args.mb, host=args.host, port=args.port, path=args.path, timeout_min=args.timeout)
         return _drive.run_resume(args.batch_dir)
     if args.command == "rebase":
         from . import rebase as _rebase
