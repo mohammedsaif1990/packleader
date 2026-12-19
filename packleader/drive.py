@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,6 +53,15 @@ def next_step(batch, member, n, rnd, stopped, root):
                 "command": None,
                 "why": "round committed; run the review of the commit",
             }
+        review = steps.get("review")
+        if isinstance(review, dict) and review.get("decision") in ("fix", "stall"):
+            why = (
+                "review found %s real finding(s); write a fix brief and pl put it as a new round"
+                % review.get("real")
+            )
+            if review.get("decision") == "stall":
+                why += "; stall noted (the real count did not fall in 3 rounds)"
+            return {"action": "fix", "command": None, "why": why}
         if "triage" not in steps:
             return {
                 "action": "triage",
@@ -370,9 +380,14 @@ def _no_folder(batch_dir):
     return 2
 
 
-def run_judge(batch_dir, score, min_score, root):
+def run_judge(batch_dir, score, min_score, root, from_file=None):
     if not os.path.isdir(batch_dir):
         return _no_folder(batch_dir)
+    if from_file is not None:
+        score, problem = _score_from(from_file)
+        if problem is not None:
+            print("packleader: error: " + problem, file=sys.stderr)
+            return 2
     if (
         not isinstance(score, int)
         or isinstance(score, bool)
@@ -439,15 +454,58 @@ def run_judge(batch_dir, score, min_score, root):
     return 0
 
 
-def run_review(batch_dir, real, edge):
+def run_review(batch_dir, real, edge, from_file=None, member=None, round_n=None):
     if not os.path.isdir(batch_dir):
         return _no_folder(batch_dir)
+    if from_file is not None:
+        if edge is not None:
+            print(
+                "packleader: error: --edge cannot be used with --from",
+                file=sys.stderr,
+            )
+            return 2
+        real, edge, problem = _counts_from(from_file)
+        if problem is not None:
+            print("packleader: error: " + problem, file=sys.stderr)
+            return 2
+    if edge is None:
+        edge = 0
     if real < 0 or edge < 0:
         print(
             "packleader: error: --real and --edge must be 0 or more",
             file=sys.stderr,
         )
         return 2
+    try:
+        data = state.load(batch_dir)
+    except (state.StateError, OSError) as exc:
+        print("packleader: error: %s" % exc, file=sys.stderr)
+        return 2
+    target = None
+    if not data.get("members") and member is None and round_n is None:
+        target = None
+    else:
+        try:
+            member, n, rnd = rounds.resolve(data, batch_dir, member, round_n)
+        except rounds.RoundError as exc:
+            print("packleader: error: %s" % exc, file=sys.stderr)
+            return 2
+        steps = rnd.get("steps", {})
+        if not isinstance(steps, dict):
+            steps = {}
+        commit = steps.get("commit")
+        if not (
+            isinstance(commit, dict)
+            and isinstance(commit.get("sha"), str)
+            and commit.get("sha") != ""
+        ):
+            print(
+                "packleader: error: round %d of member %s is not committed; review a committed round"
+                % (n, member),
+                file=sys.stderr,
+            )
+            return 2
+        target = (member, n)
     earlier = []
     for record in read_log(batch_dir):
         if record.get("kind") != "review":
@@ -473,6 +531,40 @@ def run_review(batch_dir, real, edge):
     )
     print("review: %s" % found["decision"])
     print("why: %s" % found["why"])
+    if target is not None:
+        member, n = target
+        state.set_step(
+            data, member, n, "review",
+            real=real, edge=edge, decision=found["decision"],
+        )
+        if found["decision"] == "done":
+            state.set_step(data, member, n, "triage", edge=edge)
+        else:
+            rnd = rounds.find_round(data, member, n)
+            if isinstance(rnd, dict):
+                steps = rnd.get("steps")
+                if isinstance(steps, dict):
+                    steps.pop("triage", None)
+        try:
+            state.save(batch_dir, data)
+            state.write_tracker(batch_dir, data)
+        except OSError as exc:
+            print(
+                "pl drive review: cannot save the batch state: %s"
+                % (exc.strerror or exc),
+                file=sys.stderr,
+            )
+            return 2
+        if found["decision"] == "done":
+            print(
+                "state: recorded review and triage for member %s round %s"
+                % (member, n)
+            )
+        else:
+            print(
+                "state: recorded review for member %s round %s"
+                % (member, n)
+            )
     return 0
 
 
@@ -495,3 +587,42 @@ def run_log(batch_dir):
         else:
             print(head)
     return 0
+
+
+def _score_from(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError as exc:
+        return (None, "cannot read the judge output %s: %s" % (path, exc.strerror or exc))
+    lines = re.findall(r"^RESULT: .*$", text, re.M)
+    if not lines:
+        return (None, "no RESULT line in %s" % path)
+    last = lines[-1]
+    match = re.match(r"RESULT: (?:ok|accepted|fail judge) (-?\d+)\b", last)
+    if match is None:
+        return (None, "the judge gave no score (%s); judge again" % last.strip())
+    return (max(1, min(10, int(match.group(1)))), None)
+
+
+def _counts_from(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except OSError as exc:
+        return (None, None, "cannot read the review result %s: %s" % (path, exc.strerror or exc))
+    except ValueError:
+        return (None, None, "cannot read the review result %s: %s" % (path, "not valid JSON"))
+    findings = payload.get("findings") if isinstance(payload, dict) else None
+    if not isinstance(findings, list):
+        return (None, None, "cannot read the review result %s: %s" % (path, "no findings list"))
+    real = 0
+    edge = 0
+    for item in findings:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("severity", "")).lower() in ("critical", "major"):
+            real += 1
+        else:
+            edge += 1
+    return (real, edge, None)

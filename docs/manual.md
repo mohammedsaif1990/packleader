@@ -214,6 +214,8 @@ round is merged and reported afterwards. These always stop for you:
 
 Add your own with `extra_stop_for = ["..."]`. The judge loop and the review loop have no cap; `pl drive judge` and `pl drive review` decide when they end, and `max_review_fix_rounds` is a limit only when you set it.
 
+`pl drive judge BATCH --from FILE` takes the score from the last `RESULT:` line of a saved `pl judge run` output instead of `--score`; a last `RESULT:` line with no score (`fail unscorable`, `fail job`) is an error and nothing is recorded. `pl drive review BATCH --from FILE` counts the findings of a Radarhound review JSON (`.radarhound/reviews/<id>.json`): a finding of severity Critical or Major in its `findings` list is real, any other is edge (the hidden ones, in `mode_hidden`, are not counted). When the batch has rounds, `pl drive review` records the review on the round (`--member` and `--round` pick it, and the round must be committed), so `pl drive next` then says `done`, or `fix` while real findings remain.
+
 The policy is advice that the session must read and follow. `pl` does not open or merge pull
 requests, so it cannot enforce it.
 
