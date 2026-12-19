@@ -29,6 +29,7 @@ SETTINGS = (
     Setting("verify.scope", "choice", "flag", "how pl verify treats files outside the brief: flag or off"),
     Setting("verify.flag_keywords", "list", [], "words that make pl verify flag a changed line"),
     Setting("policy.auto_merge_when_clean", "bool", False, "merge a clean round without asking the owner"),
+    Setting("policy.auto_push_when_clean", "bool", False, "push a clean item to origin without asking the owner"),
     Setting("policy.min_judge_score", "int", 8, "lowest judge score that passes (1 to 10)"),
     Setting("policy.max_review_fix_rounds", "int", 2, "most review-and-fix rounds before the owner is asked (0 to 10)"),
     Setting("policy.merged_card_state", "str", "REVIEW", "board state a merged card moves to"),

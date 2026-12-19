@@ -698,6 +698,7 @@ def validate(data) -> tuple[list[str], list[str]]:
             for _policy_key in _policy_table:
                 if _policy_key not in (
                     "auto_merge_when_clean",
+                    "auto_push_when_clean",
                     "min_judge_score",
                     "max_review_fix_rounds",
                     "merged_card_state",
@@ -712,6 +713,13 @@ def validate(data) -> tuple[list[str], list[str]]:
                 ):
                     errors.append(
                         "policy.auto_merge_when_clean: expected true or false"
+                    )
+            if "auto_push_when_clean" in _policy_table:
+                if not isinstance(
+                    _policy_table["auto_push_when_clean"], bool
+                ):
+                    errors.append(
+                        "policy.auto_push_when_clean: expected true or false"
                     )
             if "min_judge_score" in _policy_table:
                 _policy_score = _policy_table["min_judge_score"]

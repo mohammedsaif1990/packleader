@@ -37,7 +37,7 @@ and prints one line for each:
 | Hook | Command | What it does |
 |------|---------|--------------|
 | SessionStart | loads the rules | A new Claude Code session starts with the Packleader rules |
-| Stop | `pl nag` | An idle session is pointed at the open backlog, or at parallel work while a job runs. A reply that ends on a question to the owner is sent back once, to decide and go on, unless the question is about an owner item such as a push or a delete (needs a Claude Code version that gives the Stop hook the reply text) |
+| Stop | `pl nag` | An idle session is pointed at the open backlog, or at parallel work while a job runs. A reply that ends on a question to the owner is sent back once, to decide and go on, unless the question is about an owner item such as a push or a delete (needs a Claude Code version that gives the Stop hook the reply text). Under an auto policy (policy.auto_merge_when_clean or policy.auto_push_when_clean true) a closing question about a merge or a push is not the owner's, so it is sent back too. A reply without a Done: line and a Left: line is sent back once; PACKLEADER_NO_FOOTER=1 turns that off. |
 | PreToolUse | `pl guard-sleep` | A `sleep` of 60 seconds or more in a shell command is refused |
 | PreToolUse | `pl guard-ask` | The first ask of a question in the ask-the-user dialog is refused once, to decide and go on, unless it is about an owner item such as a push or a delete; the same question asked again is shown. |
 
@@ -265,7 +265,7 @@ In Claude Code, `/pl-config` does the same (install it with `pl health --install
 | `[agents.<name>]` | Your own agent template: `rw`, `ro`, `model`, `effort`, `env`, `fallback_patterns`, `timeout_s`, `host` |
 | `[judge]` | `rules`: text files added to the judge prompt; `edit_lines`: how many lines of a judged brief `pl put` accepts as changed (default 0) |
 | `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords`; `scope`: `"flag"` (default) flags a changed file that the brief does not name, a change away from the lines the brief cites and a file that loses far more lines than the brief cites, `"off"` skips that check |
-| `[policy]` | `auto_merge_when_clean`, `extra_stop_for` |
+| `[policy]` | `auto_merge_when_clean`, `auto_push_when_clean`, `extra_stop_for` |
 | `[commit]` | `trailer`: text that `pl commit` and `pl round` add at the end of every commit message, such as a `Co-Authored-By:` line; a line the message already has is not added again |
 
 `pl init` writes a file with commented examples for the optional sections.

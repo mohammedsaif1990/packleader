@@ -29,11 +29,15 @@ def _read_bytes(path):
 @contextlib.contextmanager
 def _nag_env(**overrides):
     with mock.patch.dict(os.environ):
+        os.environ["PACKLEADER_NO_FOOTER"] = "1"
         os.environ.pop("PACKLEADER_BACKLOG", None)
         os.environ.pop("PACKLEADER_NO_NAG", None)
         os.environ.pop("PACKLEADER_NO_HOOK", None)
         for key, value in overrides.items():
-            os.environ[key] = value
+            if value == "":
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
         yield
 
 

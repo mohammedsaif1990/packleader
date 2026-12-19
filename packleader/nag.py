@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import offer, status
+from . import config, offer, policy, status
 
 
 NAG_LIMIT = 2
@@ -22,9 +22,11 @@ _QUESTION_TRAIL = "*_`\"')]> \t"
 _QUESTION_TAIL = 2
 _QUESTION_SHOWN = 200
 _FOOTER_RE = re.compile(r"^\W*(?:Done|Ongoing|Left)\W*:", re.IGNORECASE)
+_DONE_LINE_RE = re.compile(r"^\W*Done\W*:", re.IGNORECASE | re.MULTILINE)
+_LEFT_LINE_RE = re.compile(r"^\W*Left\W*:", re.IGNORECASE | re.MULTILINE)
 _LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 _ASK_RE = re.compile(
-    r"\b(?:let me know|tell me (?:if|which|whether|what|how)|your call|up to you)\b",
+    r"\b(?:let me know|tell me (?:if|which|whether|what|how)|your call|up to you|go-ahead|your go|your approval)\b",
     re.IGNORECASE,
 )
 _OWNER_RE = re.compile(
@@ -169,7 +171,29 @@ def _parallel_reason(backlog_path, items) -> str:
     return "\n".join(lines)
 
 
-def _open_question(text) -> str:
+def _auto_flags(root) -> tuple[bool, bool]:
+    try:
+        loaded = config.load(root)
+        if loaded.errors:
+            return (False, False)
+        p = policy.effective(loaded.data, policy.user_auto_merge())
+        return (bool(p["auto_merge_when_clean"]), bool(p["auto_push_when_clean"]))
+    except Exception:
+        return (False, False)
+
+
+def _owner_line(line, merge_ok=False, push_ok=False) -> bool:
+    for match in _OWNER_RE.finditer(line):
+        word = match.group(0).lower()
+        if word.startswith("merg") and merge_ok:
+            continue
+        if word.startswith("push") and push_ok:
+            continue
+        return True
+    return False
+
+
+def _open_question(text, merge_ok=False, push_ok=False) -> str:
     """Return the line near the end of a reply that asks the owner what to do, or "".
 
     A question about an owner item (a push, a delete, a cost, a secret ...) is
@@ -192,7 +216,7 @@ def _open_question(text) -> str:
         kept.append((line, asks))
     tail = kept[-_QUESTION_TAIL:]
     asking = [line for line, asks in tail if asks or _ASK_RE.search(line)]
-    if not asking or any(_OWNER_RE.search(line) for line in asking):
+    if not asking or any(_owner_line(line, merge_ok, push_ok) for line in asking):
         return ""
     return asking[-1]
 
@@ -242,13 +266,38 @@ def _run_block(stream, home=None, out=None) -> int:
             os.path.exists(backlog_path)
             or os.path.isfile(os.path.join(root, ".packleader", "product.toml"))
         ):
-            question = _open_question(data.get("last_assistant_message"))
+            merge_ok, push_ok = _auto_flags(root)
+            question = _open_question(data.get("last_assistant_message"), merge_ok, push_ok)
             if question != "":
                 out.write(
                     json.dumps({"decision": "block", "reason": _decide_reason(question)})
                     + "\n"
                 )
                 return 0
+        message = data.get("last_assistant_message")
+        if (
+            os.environ.get("PACKLEADER_NO_FOOTER") != "1"
+            and (
+                os.path.exists(backlog_path)
+                or os.path.isfile(os.path.join(root, ".packleader", "product.toml"))
+            )
+            and isinstance(message, str)
+            and message.strip() != ""
+            and (
+                _DONE_LINE_RE.search(message) is None
+                or _LEFT_LINE_RE.search(message) is None
+            )
+        ):
+            out.write(
+                json.dumps(
+                    {
+                        "decision": "block",
+                        "reason": "Packleader: your reply has no footer. End it with three labelled lines: **Done:** what finished, **Ongoing:** what is running now, **Left:** what remains, owner items first. Do not repeat the reply; send only the corrected ending.",
+                    }
+                )
+                + "\n"
+            )
+            return 0
         if not os.path.exists(backlog_path):
             return 0
         left = status.read_left(backlog_path, by_priority=True)

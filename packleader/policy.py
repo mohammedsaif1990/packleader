@@ -69,8 +69,13 @@ def effective(data, user_auto=None) -> dict:
             text = item.strip()
             if text and text not in stops:
                 stops.append(text)
+    if "auto_push_when_clean" in table:
+        push_auto = table["auto_push_when_clean"]
+    else:
+        push_auto = False
     return {
         "auto_merge_when_clean": auto,
+        "auto_push_when_clean": push_auto,
         "min_judge_score": score,
         "max_review_fix_rounds": rounds,
         "merged_card_state": state,
