@@ -192,6 +192,7 @@ def in_index(pkg: str, version: str) -> bool:
 
 
 POLL_S = 30
+RETRY_WAIT_S = 30  # seconds to wait before the one --no-cache retry of a failed install
 
 
 def installed(tool: str) -> str:
@@ -250,13 +251,16 @@ def _uv_run(argv: list[str]):
 
 
 def install(uv: str, pkg: str, version: str) -> tuple[int, list[str]]:
-    """Run the foreground uv install with the pyvenv repair; print nothing."""
+    """Run the foreground uv install with the pyvenv repair and one --no-cache retry; print nothing."""
     install_argv = [uv, "tool", "install", "--refresh", "%s==%s" % (pkg, version)]
     result = _uv_run(install_argv)
     combined = (result.stdout or "") + (result.stderr or "")
     if result.returncode != 0 and "No pyvenv.cfg" in combined:
         _uv_run([uv, "tool", "uninstall", pkg])
         result = _uv_run(install_argv)
+    if result.returncode != 0:
+        time.sleep(RETRY_WAIT_S)
+        result = _uv_run([uv, "tool", "install", "--no-cache", "%s==%s" % (pkg, version)])
     text = (result.stdout or "") + "\n" + (result.stderr or "")
     tail = [line for line in text.splitlines() if line.strip()][-20:]
     return (result.returncode, tail)
@@ -271,13 +275,15 @@ def _quote_cmd_arg(value: str) -> str:
     return '"%s"' % text
 
 
-def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str) -> str:
+def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str, retry_wait: int = RETRY_WAIT_S) -> str:
     """Build the Windows hand-off .cmd text (CRLF) that installs after exit."""
     install_argv = [
         uv, "tool", "install", "--refresh", "%s==%s" % (pkg, version)]
     repair_argv = [uv, "tool", "uninstall", pkg]
+    retry_argv = [uv, "tool", "install", "--no-cache", "%s==%s" % (pkg, version)]
     install_cmd = " ".join(_quote_cmd_arg(arg) for arg in install_argv)
     repair_cmd = " ".join(_quote_cmd_arg(arg) for arg in repair_argv)
+    retry_cmd = " ".join(_quote_cmd_arg(arg) for arg in retry_argv)
     log_q = _quote_cmd_arg(log_path)
     lines = ["@echo off", "if not defined UV_HTTP_TIMEOUT set UV_HTTP_TIMEOUT=180"]
     for pid in pids:
@@ -302,9 +308,20 @@ def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str) -> str:
     lines.append(
         '"%SystemRoot%\\System32\\findstr.exe" /c:"No pyvenv.cfg" '
         + log_q + " >nul")
-    lines.append("if errorlevel 1 goto plinstalled")
+    lines.append("if errorlevel 1 goto plretry")
     lines.append("call " + repair_cmd + " >> " + log_q + " 2>&1")
     lines.append("call " + install_cmd + " >> " + log_q + " 2>&1")
+    lines.append("set PLRC=%errorlevel%")
+    lines.append("if %PLRC% EQU 0 goto plinstalled")
+    lines.append(":plretry")
+    lines.append(
+        ">> " + log_q + " echo retry: install failed, waiting "
+        + ("%d" % int(retry_wait))
+        + " s, then once more with --no-cache")
+    lines.append(
+        '"%SystemRoot%\\System32\\PING.EXE" -n '
+        + ("%d" % (int(retry_wait) + 1)) + " 127.0.0.1 >nul")
+    lines.append("call " + retry_cmd + " >> " + log_q + " 2>&1")
     lines.append("set PLRC=%errorlevel%")
     lines.append(":plinstalled")
     lines.append(">> " + log_q + " echo exit=%PLRC%")
@@ -318,6 +335,36 @@ def handoff_paths() -> tuple[str, str]:
     base = os.path.join(
         tempfile.gettempdir(), "packleader-upgrade-%s" % stamp)
     return (base + ".cmd", base + ".log")
+
+
+def last_handoff() -> tuple[str, int | None] | None:
+    """The newest hand-off log in the temp dir and its last exit code (None while it has none); None when there is no log."""
+    folder = tempfile.gettempdir()
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return None
+    names = [
+        name for name in names
+        if name.startswith("packleader-upgrade-") and name.endswith(".log")
+    ]
+    if not names:
+        return None
+    name = max(names)
+    path = os.path.join(folder, name)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return (path, None)
+    code = None
+    for line in lines:
+        match = re.match(r"^exit=(-?\d+)\s*$", line.strip())
+        if match:
+            code = int(match.group(1))
+    if code is None:
+        return (path, None)
+    return (path, code)
 
 
 def start_handoff(script_text: str, script_path: str):

@@ -198,14 +198,23 @@ class UpgradeInstallTest(unittest.TestCase):
                 stack.enter_context(entered)
             run = stack.enter_context(mock.patch.object(
                 upgrade.subprocess, "run", return_value=bad))
+            sleep = stack.enter_context(mock.patch.object(
+                upgrade.time, "sleep"))
             rc, out, err = _run_cli([
                 "upgrade", "install", "--tool", "radarhound",
                 "--version", "9.9.9",
             ])
         self.assertEqual(rc, 5)
         self.assertIn("packleader: error: install failed (exit 1)", err)
-        self.assertEqual(run.call_count, 1)
-        self.assertEqual(run.call_args[0][0], install_argv)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0][0][0], install_argv)
+        self.assertEqual(
+            run.call_args_list[1][0][0],
+            ["fake-uv", "tool", "install", "--no-cache",
+             "radarhound==9.9.9"],
+        )
+        self.assertEqual(sleep.call_count, 1)
+        sleep.assert_called_once_with(30)
 
         first = SimpleNamespace(
             returncode=1, stdout="x\n", stderr="No pyvenv.cfg\n")
@@ -352,11 +361,20 @@ class UpgradeInstallTest(unittest.TestCase):
         self.assertIn("set PLRC=%errorlevel%", text)
         self.assertIn('>> "C:\\tmp\\up.log" echo exit=%PLRC%', text)
         self.assertNotIn("echo exit=%PLRC%>>", text)
+        self.assertIn(
+            '"C:\\tools\\uv.exe" "tool" "install" "--no-cache" '
+            '"packleader==9.9.9"',
+            text,
+        )
+        self.assertIn(
+            '"%SystemRoot%\\System32\\PING.EXE" -n 31 127.0.0.1 >nul',
+            text)
+        self.assertIn("if errorlevel 1 goto plretry", text)
         uv_lines = [
             line for line in text.splitlines()
             if '"C:\\tools\\uv.exe"' in line
         ]
-        self.assertEqual(len(uv_lines), 3)
+        self.assertEqual(len(uv_lines), 4)
         for line in uv_lines:
             self.assertTrue(line.startswith('call "'), line)
         with self.assertRaises(upgrade.UpgradeError):
@@ -474,7 +492,8 @@ class UpgradeInstallTest(unittest.TestCase):
             probe3 = subprocess.Popen([sys.executable, "-c", "pass"])
             probe3.wait(timeout=30)
             script3 = upgrade.handoff_script(
-                fake3, "packleader", "9.9.9", [probe3.pid], log3)
+                fake3, "packleader", "9.9.9", [probe3.pid], log3,
+                retry_wait=0)
             bat3 = os.path.join(tmp, "hand3.cmd")
             with open(bat3, "w", encoding="utf-8", newline="") as handle:
                 handle.write(script3)
@@ -491,6 +510,7 @@ class UpgradeInstallTest(unittest.TestCase):
                 ]
             self.assertEqual(rows3, [
                 "tool install --refresh packleader==9.9.9",
+                "tool install --no-cache packleader==9.9.9",
             ])
             with open(log3, encoding="utf-8") as handle:
                 log3_lines = [

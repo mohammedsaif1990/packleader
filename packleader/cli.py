@@ -1419,6 +1419,10 @@ def main(argv=None) -> int:
                 return 2
             _installed = _upgrade.installed(_tool)
             print("tool: %s %s -> %s" % (_tool, _installed, _target))
+            if _tool == "packleader":
+                _last = _upgrade.last_handoff()
+                if _last is not None and _last[1] is not None and _last[1] != 0:
+                    print("last install: failed (exit %d), log %s" % (_last[1], _last[0]))
             _busy = _upgrade.busy({os.getpid(), os.getppid()})
             if _busy:
                 print("busy:")

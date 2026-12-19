@@ -45,7 +45,7 @@ Set `PACKLEADER_NO_HOOK=1` before the first run to register none of them.
 
 Before an upgrade, run `pl upgrade check`. It lists every running `pl` or `packleader` process (except the one
 you run it from and its parents) and every `rh review`, because every session on the machine shares the installed
-tool. `pl upgrade install` waits for them and gives uv 180 seconds per download unless `UV_HTTP_TIMEOUT` is set.
+tool. `pl upgrade install` waits for them and gives uv 180 seconds per download unless `UV_HTTP_TIMEOUT` is set. When the install fails, it waits 30 seconds and tries once more without the uv cache; on Windows the install of pl itself runs after pl exits and writes a log in the temp folder, and the next pl upgrade check says when that install failed (last install: failed (exit N), log <path>).
 
 ## Set up a project
 
