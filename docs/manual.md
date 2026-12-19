@@ -207,10 +207,9 @@ round is merged and reported afterwards. These always stop for you:
 - a database write
 - a deploy (a merge is not a deploy)
 - an unresolved major review finding in a high-risk domain
-- a judge score under 8 after 3 tries
 - a test failure not proven to exist already on the base
 
-Add your own with `extra_stop_for = ["..."]`.
+Add your own with `extra_stop_for = ["..."]`. The judge loop and the review loop have no cap; `pl drive judge` and `pl drive review` decide when they end, and `max_review_fix_rounds` is a limit only when you set it.
 
 The policy is advice that the session must read and follow. `pl` does not open or merge pull
 requests, so it cannot enforce it.

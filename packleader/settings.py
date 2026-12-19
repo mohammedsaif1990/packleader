@@ -31,7 +31,7 @@ SETTINGS = (
     Setting("policy.auto_merge_when_clean", "bool", False, "merge a clean round without asking the owner"),
     Setting("policy.auto_push_when_clean", "bool", False, "push a clean item to origin without asking the owner"),
     Setting("policy.min_judge_score", "int", 8, "lowest judge score that passes (1 to 10)"),
-    Setting("policy.max_review_fix_rounds", "int", 2, "most review-and-fix rounds before the owner is asked (0 to 10)"),
+    Setting("policy.max_review_fix_rounds", "int", None, "most review-and-fix rounds before the owner is asked (0 to 10); not set means no cap"),
     Setting("policy.merged_card_state", "str", "REVIEW", "board state a merged card moves to"),
     Setting("policy.extra_stop_for", "list", [], "extra situations that always stop for the owner"),
     Setting("commit.trailer", "str", None, "line added to every commit message pl commit writes"),

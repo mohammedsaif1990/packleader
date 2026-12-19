@@ -191,14 +191,13 @@ One command ran three checks:
 ~/shop $ pl policy show
 auto_merge_when_clean: off
 min_judge_score: 8
-max_review_fix_rounds: 2
+max_review_fix_rounds: unlimited
 merged_card_state: REVIEW
 stop_for:
 - a database schema change or migration
 - a database write
 - a deploy (a merge is not a deploy)
 - an unresolved Major finding in a high-risk domain
-- a judge score under the minimum after 3 tries
 - a test failure not proven pre-existing on the base
 action: ask the owner before opening or merging an MR
 ```

@@ -79,7 +79,7 @@ class VerdictCleanIsYesTest(unittest.TestCase):
 
 class VerdictReasonsInOrderTest(unittest.TestCase):
     def test_bl73b_t3_verdict_reasons_in_order(self):
-        base = policy.effective(ON)
+        base = policy.effective({"policy": {"auto_merge_when_clean": True, "max_review_fix_rounds": 2}})
         facts = {"judge_score": 7, "judge_tries": 3, "diff_verified": False, "gates_green": False, "failures_proven_preexisting": False, "review_critical_or_major": 1, "review_fix_rounds": 3, "stops_hit": ["a database write"]}
         self.assertEqual(
             policy.verdict(base, facts),

@@ -60,14 +60,13 @@ DEFAULT_STOPS = [
     "a database write",
     "a deploy (a merge is not a deploy)",
     "an unresolved Major finding in a high-risk domain",
-    "a judge score under the minimum after 3 tries",
     "a test failure not proven pre-existing on the base",
 ]
 
 DEFAULT_SHOW = (
     "auto_merge_when_clean: off\n"
     "min_judge_score: 8\n"
-    "max_review_fix_rounds: 2\n"
+    "max_review_fix_rounds: unlimited\n"
     "merged_card_state: REVIEW\n"
     "stop_for:\n"
     + "".join("- %s\n" % item for item in DEFAULT_STOPS)

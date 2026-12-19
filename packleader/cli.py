@@ -196,7 +196,8 @@ def _build_parser() -> argparse.ArgumentParser:
     policy_verdict = policy_sub.add_parser("verdict", help="print whether a clean round may auto-merge")
     policy_verdict.add_argument("--root", default=".", help="project root holding .packleader/product.toml")
     policy_verdict.add_argument("--judge-score", type=int, required=True)
-    policy_verdict.add_argument("--judge-tries", type=int, required=True)
+    policy_verdict.add_argument("--judge-tries", type=int, default=1)
+    policy_verdict.add_argument("--judge-accepted", action="store_true", default=False)
     policy_verdict.add_argument("--diff-verified", action="store_true", default=False)
     policy_verdict.add_argument("--gates-green", action="store_true", default=False)
     policy_verdict.add_argument("--preexisting-ok", action="store_true", default=False)
@@ -1110,7 +1111,7 @@ def main(argv=None) -> int:
             return _policy.show(args.root)
         if args.policy_command == "verdict":
             from . import policy as _policy
-            return _policy.verdict_cli(args.root, {"judge_score": args.judge_score, "judge_tries": args.judge_tries, "diff_verified": args.diff_verified, "gates_green": args.gates_green, "failures_proven_preexisting": args.preexisting_ok, "review_critical_or_major": args.review_major, "review_fix_rounds": args.review_fix_rounds, "stops_hit": args.stop})
+            return _policy.verdict_cli(args.root, {"judge_score": args.judge_score, "judge_tries": args.judge_tries, "judge_accepted": args.judge_accepted, "diff_verified": args.diff_verified, "gates_green": args.gates_green, "failures_proven_preexisting": args.preexisting_ok, "review_critical_or_major": args.review_major, "review_fix_rounds": args.review_fix_rounds, "stops_hit": args.stop})
     if args.command == "plan":
         if args.plan_command == "new":
             from . import plan as _plan

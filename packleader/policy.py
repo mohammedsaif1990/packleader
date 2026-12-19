@@ -14,7 +14,6 @@ STOP_FOR = (
     "a database write",
     "a deploy (a merge is not a deploy)",
     "an unresolved Major finding in a high-risk domain",
-    "a judge score under the minimum after 3 tries",
     "a test failure not proven pre-existing on the base",
 )
 
@@ -56,7 +55,7 @@ def effective(data, user_auto=None) -> dict:
     else:
         auto = False
     score = table.get("min_judge_score", 8)
-    rounds = table.get("max_review_fix_rounds", 2)
+    rounds = table.get("max_review_fix_rounds")
     state = table.get("merged_card_state", "REVIEW")
     if isinstance(state, str):
         state = state.strip()
@@ -109,18 +108,29 @@ def show(root=".") -> int:
         else:
             lines.append("auto_merge_when_clean: off")
     lines.append("min_judge_score: %s" % policy["min_judge_score"])
-    lines.append("max_review_fix_rounds: %s" % policy["max_review_fix_rounds"])
+    if policy["max_review_fix_rounds"] is None:
+        lines.append("max_review_fix_rounds: unlimited")
+    else:
+        lines.append("max_review_fix_rounds: %s" % policy["max_review_fix_rounds"])
     lines.append("merged_card_state: %s" % policy["merged_card_state"])
     lines.append("stop_for:")
     for item in policy["stop_for"]:
         lines.append("- %s" % item)
     if policy["auto_merge_when_clean"]:
-        lines.append(
-            "clean: judge score at least %s, diff verified, gates and tests green "
-            "(failures proven pre-existing on the base), review with no Critical "
-            "or Major finding and at most %s review-driven fix rounds"
-            % (policy["min_judge_score"], policy["max_review_fix_rounds"])
-        )
+        if policy["max_review_fix_rounds"] is None:
+            lines.append(
+                "clean: judge score at least %s, diff verified, gates and tests green "
+                "(failures proven pre-existing on the base), review with no Critical "
+                "or Major finding and no cap on review-driven fix rounds"
+                % (policy["min_judge_score"],)
+            )
+        else:
+            lines.append(
+                "clean: judge score at least %s, diff verified, gates and tests green "
+                "(failures proven pre-existing on the base), review with no Critical "
+                "or Major finding and at most %s review-driven fix rounds"
+                % (policy["min_judge_score"], policy["max_review_fix_rounds"])
+            )
         lines.append(
             "action: when the round is clean, open the MR and merge it without "
             "asking the owner, then report; stop and ask the owner for any "
@@ -138,7 +148,7 @@ def verdict(policy, facts) -> tuple[bool, list[str]]:
     if not policy.get("auto_merge_when_clean"):
         return (False, ["policy off"])
     reasons: list[str] = []
-    if facts["judge_score"] < policy["min_judge_score"]:
+    if facts.get("judge_accepted") is not True and facts["judge_score"] < policy["min_judge_score"]:
         reasons.append("judge score under minimum")
     if not facts["diff_verified"]:
         reasons.append("diff not verified")
@@ -146,7 +156,7 @@ def verdict(policy, facts) -> tuple[bool, list[str]]:
         reasons.append("gates or tests not green")
     if facts["review_critical_or_major"] > 0:
         reasons.append("review has a Critical or Major finding")
-    if facts["review_fix_rounds"] > policy["max_review_fix_rounds"]:
+    if policy["max_review_fix_rounds"] is not None and facts["review_fix_rounds"] > policy["max_review_fix_rounds"]:
         reasons.append("review fix rounds over maximum")
     stop_for = list(policy.get("stop_for", []))
     seen: set = set()
@@ -197,6 +207,7 @@ def verdict_cli(root, facts) -> int:
     policy = effective(loaded.data, user_auto_merge())
     clean_facts = dict(facts)
     clean_facts["stops_hit"] = stripped
+    clean_facts["judge_accepted"] = bool(facts.get("judge_accepted", False))
     ok, reasons = verdict(policy, clean_facts)
     if ok:
         print("AUTO-MERGE: yes")
