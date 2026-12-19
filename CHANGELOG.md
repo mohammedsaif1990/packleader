@@ -3,6 +3,13 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.25 (2026-12-19)
+
+- `pl nag` can ask Google's gemini-decision-2 whether a reply asks the owner something the agent could decide; opt in with `[nag] model = "gemini"` in product.toml or `PACKLEADER_NAG_MODEL=gemini`, with a key in `GEMINI_API_KEY`. E-mails and `nag.scrub_file` words are blanked out before the call; without a key, on a timeout or any error the built-in check decides. Off by default
+- `pl health` warns when `nag.model` is gemini but `GEMINI_API_KEY` does not reach the session (restart Claude Code after setting it)
+- `pl upgrade install` retries a failed install once with `--no-cache`; `pl upgrade check` reports a failed hand-off and its log
+- `pl judge run` says where it read the cites on a cite failure and records the brief's git tree in the judge history
+
 ## 0.0.24 (2026-12-19)
 
 - `/pl-drive` slash command and rules v11: the session runs the step `pl drive next` names and drives every open card at once
