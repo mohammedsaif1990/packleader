@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, offer, policy, status
+from . import blocks, config, offer, policy, status
 
 
 NAG_LIMIT = 2
@@ -235,6 +235,18 @@ def _decide_reason(question) -> str:
     return "\n".join(lines)
 
 
+def _block_reason(kind, line) -> str:
+    shown = line
+    if len(shown) > _QUESTION_SHOWN:
+        shown = shown[:_QUESTION_SHOWN] + "..."
+    lines = [
+        'Packleader: your Left: line hands a %s block to the owner: "%s"' % (kind, shown),
+        'A %s block is not the owner\'s to fix. Write this sentence instead: "%s"' % (kind, blocks.SENTENCES[kind]),
+        "Then start its probe in the background (`pl waitfor --probe %s --timeout 60`), carry on with the work that does not need it, and send only the corrected ending." % blocks.PROBES[kind],
+    ]
+    return "\n".join(lines)
+
+
 def _run_block(stream, home=None, out=None) -> int:
     """Run the Stop hook; print nothing or one block line, always return 0.
 
@@ -298,6 +310,21 @@ def _run_block(stream, home=None, out=None) -> int:
                 + "\n"
             )
             return 0
+        if (
+            os.environ.get("PACKLEADER_NO_BLOCK_CHECK") != "1"
+            and (
+                os.path.exists(backlog_path)
+                or os.path.isfile(os.path.join(root, ".packleader", "product.toml"))
+            )
+            and isinstance(message, str)
+        ):
+            kind, line = blocks.handoff(message, owner=_owner_line)
+            if kind != "":
+                out.write(
+                    json.dumps({"decision": "block", "reason": _block_reason(kind, line)})
+                    + "\n"
+                )
+                return 0
         if not os.path.exists(backlog_path):
             return 0
         left = status.read_left(backlog_path, by_priority=True)

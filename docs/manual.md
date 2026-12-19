@@ -37,7 +37,7 @@ and prints one line for each:
 | Hook | Command | What it does |
 |------|---------|--------------|
 | SessionStart | loads the rules | A new Claude Code session starts with the Packleader rules |
-| Stop | `pl nag` | An idle session is pointed at the open backlog, or at parallel work while a job runs. A reply that ends on a question to the owner is sent back once, to decide and go on, unless the question is about an owner item such as a push or a delete (needs a Claude Code version that gives the Stop hook the reply text). Under an auto policy (policy.auto_merge_when_clean or policy.auto_push_when_clean true) a closing question about a merge or a push is not the owner's, so it is sent back too. A reply without a Done: line and a Left: line is sent back once; PACKLEADER_NO_FOOTER=1 turns that off. |
+| Stop | `pl nag` | An idle session is pointed at the open backlog, or at parallel work while a job runs. A reply that ends on a question to the owner is sent back once, to decide and go on, unless the question is about an owner item such as a push or a delete (needs a Claude Code version that gives the Stop hook the reply text). Under an auto policy (policy.auto_merge_when_clean or policy.auto_push_when_clean true) a closing question about a merge or a push is not the owner's, so it is sent back too. A reply without a Done: line and a Left: line is sent back once; PACKLEADER_NO_FOOTER=1 turns that off. A Left: line that hands a machine block to the owner (low memory, a full disk, an unreachable server: "tell me when", "let me know when", "check the connection") is sent back with the fixed sentence for the kind and the probe to start; PACKLEADER_NO_BLOCK_CHECK=1 turns that off. |
 | PreToolUse | `pl guard-sleep` | A `sleep` of 60 seconds or more in a shell command is refused |
 | PreToolUse | `pl guard-ask` | The first ask of a question in the ask-the-user dialog is refused once, to decide and go on, unless it is about an owner item such as a push or a delete; the same question asked again is shown. |
 
@@ -286,6 +286,7 @@ In Claude Code, `/pl-config` does the same (install it with `pl health --install
 | `PACKLEADER_NO_DECIDE=1` | A reply that ends on a question to the owner is not sent back, and the ask-the-user dialog is never refused. |
 | `PACKLEADER_NO_GUARD=1` | Allow long `sleep` commands |
 | `PACKLEADER_NO_PARALLEL_NAG=1` | No nudge towards parallel work while a job runs. |
+| `PACKLEADER_NO_BLOCK_CHECK=1` | A Left: line that hands a machine block to the owner is not sent back. |
 | `PYTHONIOENCODING` | `pl` reads stdin and writes its output as UTF-8, also to a file or a pipe on Windows; set this Python variable to choose another encoding |
 
 ## Tools around it
