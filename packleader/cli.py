@@ -231,7 +231,7 @@ def _build_parser() -> argparse.ArgumentParser:
     health_parser.add_argument("--home", default=None, help="home directory (default: Path.home())")
     health_parser.add_argument("--days", type=int, default=7, help="days to cover (default: 7)")
     health_parser.add_argument("--json", action="store_true", help="print JSON output")
-    health_parser.add_argument("--install-commands", action="store_true", help="write the /pl-health, /pl-fix and /pl-config slash commands to ~/.claude/commands")
+    health_parser.add_argument("--install-commands", action="store_true", help="write the /pl-health, /pl-fix, /pl-config and /pl-drive slash commands to ~/.claude/commands")
     judge_parser = sub.add_parser(
         "judge", help="build judge prompts and score replies"
     )

@@ -79,10 +79,27 @@ CONFIG_COMMAND_TEXT = (
     "If `pl` is not found, say so.\n"
 )
 
+DRIVE_COMMAND_TEXT = (
+    "---\n"
+    "description: Drive Packleader rounds step by step with pl drive, several side by side\n"
+    "argument-hint: \"BATCH_DIR [BATCH_DIR ...] [stop | resume | log]\"\n"
+    "---\n"
+    "Drive the rounds in the batch folders given in $ARGUMENTS with `pl drive`, depending on the arguments:\n"
+    "\n"
+    "- one or more batch folders: for each folder run `pl drive next BATCH_DIR --root .`. When its `command:` line is not `-`, start that command (in the background when it is long); when it is `-`, do the work its `why:` line names. Do not wait for one folder before you start the next folder's step: drive all folders side by side, and when a folder's command ends, run `pl drive next BATCH_DIR --root .` for that folder again. Go on until every folder prints `next: done` or `next: stopped`.\n"
+    "- the last argument `stop`, `resume` or `log`: for each folder before it run `pl drive WORD BATCH_DIR` with that word (for example `pl drive stop audit/01-add-discount`) and show the output.\n"
+    "Run only these commands, with the folders as typed. If $ARGUMENTS contains any shell metacharacter (; & | > < $ `), refuse and say so instead of running.\n"
+    "Never ask the owner for a go between steps and never skip, reorder or repeat a step on your own: `pl drive next` decides. After each step, report it in one line.\n"
+    "Run at most one heavy build per host at a time; start every other step that does not wait on a running one at once.\n"
+    "Stop a folder only at `next: stopped`, `next: done` or a `stop_for` item from `pl policy show`; the owner stops a round with `/pl-drive BATCH_DIR stop`.\n"
+    "If `pl` is not found, say so.\n"
+)
+
 COMMAND_FILES = (
     ("pl-health.md", HEALTH_COMMAND_TEXT),
     ("pl-fix.md", FIX_COMMAND_TEXT),
     ("pl-config.md", CONFIG_COMMAND_TEXT),
+    ("pl-drive.md", DRIVE_COMMAND_TEXT),
 )
 
 
@@ -513,7 +530,7 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
 
 
 def install_commands(home=None) -> dict:
-    """Write the /pl-health, /pl-fix and /pl-config slash commands."""
+    """Write the /pl-health, /pl-fix, /pl-config and /pl-drive slash commands."""
     try:
         base = _home_base(home)
         try:

@@ -73,9 +73,9 @@ def _dirs():
 
 class Bl115Test(unittest.TestCase):
     def test_bl115_t1_rules_v10_decide_rule(self):
-        self.assertEqual(rules.RULES_VERSION, 10)
+        self.assertEqual(rules.RULES_VERSION, 11)
         block = rules.render()
-        self.assertTrue(block.startswith("<!-- packleader:rules begin v10 -->"))
+        self.assertTrue(block.startswith("<!-- packleader:rules begin v11 -->"))
         lines = block.split("\n")
         i = lines.index(
             "- When nothing is running, take the next open task from the backlog instead of waiting."

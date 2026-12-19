@@ -9,9 +9,9 @@ import tempfile
 from pathlib import Path
 from . import fsreplace
 
-RULES_VERSION = 10
+RULES_VERSION = 11
 
-BEGIN = "<!-- packleader:rules begin v10 -->"
+BEGIN = "<!-- packleader:rules begin v11 -->"
 END = "<!-- packleader:rules end -->"
 
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
@@ -58,6 +58,11 @@ def render(pl_notes=DEFAULT_PL_NOTES, rh_notes=DEFAULT_RH_NOTES) -> str:
         "  When you must ask, first finish all work that does not depend on the answer, then put the question last.",
         "- Finish an implemented round with one background `pl round <batch_dir> -m \"<message>\"` (gate, verify and",
         "  commit in one call); run `pl gate`, `pl verify` or `pl commit` alone only to redo a single step.",
+        "- Drive every card with `pl drive next <batch_dir>`: run the command it prints (or do the work its `why:` line",
+        "  names), then run it again, until it says `done` or `stopped`. Never skip, reorder or repeat a step yourself and",
+        "  never wait for a go between steps; the owner stops a card with `pl drive stop <batch_dir>`.",
+        "  Drive cards that do not depend on each other side by side, never one after another: start each long step in",
+        "  the background and step the next card while it runs.",
         "- Before you open or merge an MR, run `pl policy show` and follow its `action:` line: with auto-merge on, a clean",
         "  round is merged without asking the owner and you report afterwards; every `stop_for` item still needs the",
         "  owner. With auto-merge off, ask the owner first.",

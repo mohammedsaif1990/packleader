@@ -49,7 +49,7 @@ class Bl147cTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(
                 out.getvalue().splitlines(),
-                ["pl-health.md: created", "pl-fix.md: created", "pl-config.md: created"],
+                ["pl-health.md: created", "pl-fix.md: created", "pl-config.md: created", "pl-drive.md: created"],
             )
 
     def test_t3_text_ascii_and_command_files(self):
@@ -58,7 +58,7 @@ class Bl147cTest(unittest.TestCase):
             self.assertTrue(line.endswith("\n"))
         self.assertEqual(
             [name for name, _text in health.COMMAND_FILES],
-            ["pl-health.md", "pl-fix.md", "pl-config.md"],
+            ["pl-health.md", "pl-fix.md", "pl-config.md", "pl-drive.md"],
         )
 
     def test_t4_config_commands_parse(self):

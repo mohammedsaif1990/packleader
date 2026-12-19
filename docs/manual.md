@@ -136,7 +136,7 @@ shows the real output of each of these commands.
 
 `pl round` runs gate, verify and commit in one call. It prints the path of the batch `state.json`, where the verify result of the round is kept. When `pl round` stops at the gates while another gate job still runs, it names that job (`pl wait <id>` waits for it, `pl job stop <id>` stops it) before the stop line. Add --push to push the branch after the commit.
 
-`pl drive next BATCH` reads the batch `state.json` and prints three lines: `next:` (the step), `command:` (the exact command to run, or `-` when the step is work for the session, for example a fix or a review) and `why:`. It changes nothing. `pl drive stop BATCH` writes the marker file `drive.stop` in the batch folder; while it exists `next` says `stopped`. `pl drive resume BATCH` removes it.
+`pl drive next BATCH` reads the batch `state.json` and prints three lines: `next:` (the step), `command:` (the exact command to run, or `-` when the step is work for the session, for example a fix or a review) and `why:`. It changes nothing. `pl drive stop BATCH` writes the marker file `drive.stop` in the batch folder; while it exists `next` says `stopped`. `pl drive resume BATCH` removes it. The rules block (v11) tells a session to drive every card this way, cards that do not depend on each other side by side, and the `/pl-drive` slash command does it in Claude Code.
 
 `pl drive judge BATCH --score N` records a judge score in `drive.log` and prints the decision: `pass` at the minimum (`--min`, else policy.min_judge_score, else 8), otherwise `again`; after four tries without a pass, the first try that scores above every earlier one is `accept`. There is no cap on tries. `pl drive review BATCH --real N --edge M` records a review (N findings to fix, M edge or rare ones) and prints `fix`, `done` (edge findings go to the backlog) or `stall` (the real count did not fall in three rounds; tell the owner). `pl drive log BATCH` prints the log.
 
@@ -235,7 +235,7 @@ requests, so it cannot enforce it.
 | `pl rules show`, `install`, `check` | The rules block in `CLAUDE.md` |
 | `pl nag`, `pl guard-sleep`, `pl guard-ask` | Claude Code hooks |
 | `pl tokens`, `pl health` | Token use per day and project; a health check |
-| `pl health --install-commands` | Write the `/pl-health`, `/pl-fix` and `/pl-config` slash commands to `~/.claude/commands`; in Claude Code, `/pl-config` shows the settings, `/pl-config judge.max_items` reads one and `/pl-config judge.max_items 3` changes it |
+| `pl health --install-commands` | Write the `/pl-health`, `/pl-fix`, `/pl-config` and `/pl-drive` slash commands to `~/.claude/commands`; in Claude Code, `/pl-config` shows the settings, `/pl-config judge.max_items` reads one and `/pl-config judge.max_items 3` changes it; `/pl-drive audit/01-add-discount` runs `pl drive next` and each step it names until the round is done or stopped, `/pl-drive audit/01-add-discount audit/02-fix-login` drives both side by side, and `/pl-drive audit/01-add-discount stop` stops it |
 | `pl agent list`, `show`, `canary` | Agent templates, and a live test of one agent |
 | `pl upgrade check`, `install` | Upgrade only when no job runs |
 

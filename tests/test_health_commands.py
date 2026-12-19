@@ -69,7 +69,7 @@ class SessionStartHookTest(unittest.TestCase):
             with temp_dir(prefix="pl-test-b1c-home-") as home:
                 root = os.path.join(tmp, "app")
                 os.makedirs(root)
-                bad = rules.render(*rules.notes_paths()).replace("v10", "v1")
+                bad = rules.render(*rules.notes_paths()).replace("v11", "v1")
                 _write(Path(root) / "CLAUDE.md", bad + "\n")
                 _write(Path(home) / ".claude" / "settings.json", _session_hook())
                 missing = os.path.join(tmp, "missing")
@@ -128,12 +128,12 @@ class InstallCommandsTest(unittest.TestCase):
     def test_bl89b_t3_install_commands(self):
         with temp_dir(prefix="pl-test-b3a-") as home:
             result = health.install_commands(home)
-            self.assertEqual(result, {"pl-health.md": "skipped", "pl-fix.md": "skipped", "pl-config.md": "skipped"})
+            self.assertEqual(result, {"pl-health.md": "skipped", "pl-fix.md": "skipped", "pl-config.md": "skipped", "pl-drive.md": "skipped"})
             self.assertFalse((Path(home) / ".claude").exists())
         with temp_dir(prefix="pl-test-b3b-") as home:
             (Path(home) / ".claude").mkdir(parents=True, exist_ok=True)
             result = health.install_commands(home)
-            self.assertEqual(result, {"pl-health.md": "created", "pl-fix.md": "created", "pl-config.md": "created"})
+            self.assertEqual(result, {"pl-health.md": "created", "pl-fix.md": "created", "pl-config.md": "created", "pl-drive.md": "created"})
             health_path = Path(home) / ".claude" / "commands" / "pl-health.md"
             fix_path = Path(home) / ".claude" / "commands" / "pl-fix.md"
             health_text = health_path.read_text(encoding="utf-8")
@@ -145,10 +145,10 @@ class InstallCommandsTest(unittest.TestCase):
             self.assertIn("pl health", fix_text)
             self.assertIn("approve", fix_text)
             result = health.install_commands(home)
-            self.assertEqual(result, {"pl-health.md": "unchanged", "pl-fix.md": "unchanged", "pl-config.md": "unchanged"})
+            self.assertEqual(result, {"pl-health.md": "unchanged", "pl-fix.md": "unchanged", "pl-config.md": "unchanged", "pl-drive.md": "unchanged"})
             _write(health_path, "old")
             result = health.install_commands(home)
-            self.assertEqual(result, {"pl-health.md": "updated", "pl-fix.md": "unchanged", "pl-config.md": "unchanged"})
+            self.assertEqual(result, {"pl-health.md": "updated", "pl-fix.md": "unchanged", "pl-config.md": "unchanged", "pl-drive.md": "unchanged"})
             self.assertEqual(health_path.read_text(encoding="utf-8"), health.HEALTH_COMMAND_TEXT)
 
 
@@ -162,7 +162,7 @@ class CliInstallCommandsTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(
                 out.getvalue().splitlines(),
-                ["pl-health.md: created", "pl-fix.md: created", "pl-config.md: created"],
+                ["pl-health.md: created", "pl-fix.md: created", "pl-config.md: created", "pl-drive.md: created"],
             )
             found = set()
             for path in Path(home).rglob("*"):
@@ -170,7 +170,7 @@ class CliInstallCommandsTest(unittest.TestCase):
                     found.add(str(path.relative_to(Path(home))).replace(os.sep, "/"))
             self.assertEqual(
                 found,
-                {".claude/commands/pl-health.md", ".claude/commands/pl-fix.md", ".claude/commands/pl-config.md"},
+                {".claude/commands/pl-health.md", ".claude/commands/pl-fix.md", ".claude/commands/pl-config.md", ".claude/commands/pl-drive.md"},
             )
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
