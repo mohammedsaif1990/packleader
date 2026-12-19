@@ -135,6 +135,8 @@ shows the real output of each of these commands.
 
 `pl round` runs gate, verify and commit in one call. It prints the path of the batch `state.json`, where the verify result of the round is kept. When `pl round` stops at the gates while another gate job still runs, it names that job (`pl wait <id>` waits for it, `pl job stop <id>` stops it) before the stop line. Add --push to push the branch after the commit.
 
+`pl drive next BATCH` reads the batch `state.json` and prints three lines: `next:` (the step), `command:` (the exact command to run, or `-` when the step is work for the session, for example a fix or a review) and `why:`. It changes nothing. `pl drive stop BATCH` writes the marker file `drive.stop` in the batch folder; while it exists `next` says `stopped`. `pl drive resume BATCH` removes it.
+
 ### The brief
 
 `pl plan new` writes `brief_<member>_r1.md` as a skeleton with `TBD` marks. Before the judge model
@@ -225,6 +227,7 @@ requests, so it cannot enforce it.
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
 | `pl left` | Every batch still open: a planned batch with no round, a round not committed. Add a line `Closed: <why>` to a plan.md to close a batch that will get no round. Exit 1 while any remain. |
 | `pl rebase` | Record a round's new base after you rebase its worktree. |
+| `pl drive next`, `stop`, `resume` | Name the next step of a round from its `state.json` (put, implement, wait, fix, round, review, triage, done); `stop` writes a marker that makes it say `stopped` until `resume` |
 | `pl job start`, `state`, `stop`, `list`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs |
 | `pl policy show`, `verdict` | The merge policy |
 | `pl rules show`, `install`, `check` | The rules block in `CLAUDE.md` |

@@ -390,6 +390,19 @@ def _build_parser() -> argparse.ArgumentParser:
     role_parser.add_argument("member", help="member id")
     role_parser.add_argument("round", type=int, help="round number")
     role_parser.add_argument("--root", default=".", help="project root")
+    drive_parser = sub.add_parser("drive", help="say the next pipeline step of a round; stop or resume it")
+    drive_sub = drive_parser.add_subparsers(dest="drive_command")
+    drive_sub.required = True
+    drive_next = drive_sub.add_parser("next", help="say the next pipeline step of a round")
+    drive_next.add_argument("batch_dir", help=_BATCH_DIR_HELP)
+    drive_next.add_argument("--root", default=".", help="project root")
+    drive_next.add_argument("--member", default=None, help="member id")
+    drive_next.add_argument("--round", type=int, default=None, help="round number")
+    drive_next.add_argument("--json", action="store_true", help="print JSON output")
+    drive_stop = drive_sub.add_parser("stop", help="stop a round until resumed")
+    drive_stop.add_argument("batch_dir", help=_BATCH_DIR_HELP)
+    drive_resume = drive_sub.add_parser("resume", help="resume a stopped round")
+    drive_resume.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -1159,6 +1172,13 @@ def main(argv=None) -> int:
         )
         _round_tip(args.batch_dir)
         return rc
+    if args.command == "drive":
+        from . import drive as _drive
+        if args.drive_command == "next":
+            return _drive.run_next(args.batch_dir, args.member, args.round, args.root, args.json)
+        if args.drive_command == "stop":
+            return _drive.run_stop(args.batch_dir)
+        return _drive.run_resume(args.batch_dir)
     if args.command == "rebase":
         from . import rebase as _rebase
         rc = _rebase.run(args.root, args.batch_dir, member=args.member, round_n=args.round)
