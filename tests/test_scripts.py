@@ -100,7 +100,6 @@ class CiWorkflowTest(unittest.TestCase):
         )
         for needle in (
             "windows-latest",
-            "macos-latest",
             "ubuntu-latest",
             '"3.12"',
             '"3.13"',
@@ -113,6 +112,26 @@ class CiWorkflowTest(unittest.TestCase):
             "--history",
         ):
             self.assertIn(needle, text)
+
+
+class CiMacosOffGateTest(unittest.TestCase):
+    def test_macos_runs_outside_the_gate(self):
+        workflows = ROOT / ".github" / "workflows"
+        ci = (workflows / "ci.yml").read_text(encoding="utf-8")
+        release = (workflows / "release.yml").read_text(encoding="utf-8")
+        macos = (workflows / "ci-macos.yml").read_text(encoding="utf-8")
+        self.assertNotIn("macos", ci)
+        self.assertNotIn("macos", release)
+        for needle in (
+            "runs-on: macos-latest",
+            '"3.12"',
+            '"3.13"',
+            "python -m unittest discover -s tests -v",
+            "python scripts/stdlib_check.py",
+            "pl --version",
+        ):
+            self.assertIn(needle, macos)
+        self.assertNotIn("secrets.", macos)
 
 
 class Bl15HookCmdlineTest(unittest.TestCase):
@@ -188,7 +207,7 @@ class Bl17CiStructureTest(unittest.TestCase):
         test_part, privacy_part = text.split("\n  privacy:\n", 1)
         for needle in (
             "runs-on: ${{ matrix.os }}",
-            "os: [ubuntu-latest, windows-latest, macos-latest]",
+            "os: [ubuntu-latest, windows-latest]",
             'python: ["3.12", "3.13"]',
         ):
             self.assertIn(needle, test_part)
