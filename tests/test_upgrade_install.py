@@ -210,7 +210,7 @@ class UpgradeInstallTest(unittest.TestCase):
         self.assertEqual(run.call_args_list[0][0][0], install_argv)
         self.assertEqual(
             run.call_args_list[1][0][0],
-            ["fake-uv", "tool", "install", "--no-cache",
+            ["fake-uv", "tool", "install", "--no-cache", "--force",
              "radarhound==9.9.9"],
         )
         self.assertEqual(sleep.call_count, 1)
@@ -362,7 +362,7 @@ class UpgradeInstallTest(unittest.TestCase):
         self.assertIn('>> "C:\\tmp\\up.log" echo exit=%PLRC%', text)
         self.assertNotIn("echo exit=%PLRC%>>", text)
         self.assertIn(
-            '"C:\\tools\\uv.exe" "tool" "install" "--no-cache" '
+            '"C:\\tools\\uv.exe" "tool" "install" "--no-cache" "--force" '
             '"packleader==9.9.9"',
             text,
         )
@@ -510,7 +510,7 @@ class UpgradeInstallTest(unittest.TestCase):
                 ]
             self.assertEqual(rows3, [
                 "tool install --refresh packleader==9.9.9",
-                "tool install --no-cache packleader==9.9.9",
+                "tool install --no-cache --force packleader==9.9.9",
             ])
             with open(log3, encoding="utf-8") as handle:
                 log3_lines = [

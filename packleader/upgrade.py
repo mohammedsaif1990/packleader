@@ -192,7 +192,7 @@ def in_index(pkg: str, version: str) -> bool:
 
 
 POLL_S = 30
-RETRY_WAIT_S = 30  # seconds to wait before the one --no-cache retry of a failed install
+RETRY_WAIT_S = 30  # seconds to wait before the one --no-cache --force retry of a failed install
 
 
 def installed(tool: str) -> str:
@@ -251,7 +251,7 @@ def _uv_run(argv: list[str]):
 
 
 def install(uv: str, pkg: str, version: str) -> tuple[int, list[str]]:
-    """Run the foreground uv install with the pyvenv repair and one --no-cache retry; print nothing."""
+    """Run the foreground uv install with the pyvenv repair and one --no-cache --force retry; print nothing."""
     install_argv = [uv, "tool", "install", "--refresh", "%s==%s" % (pkg, version)]
     result = _uv_run(install_argv)
     combined = (result.stdout or "") + (result.stderr or "")
@@ -260,7 +260,7 @@ def install(uv: str, pkg: str, version: str) -> tuple[int, list[str]]:
         result = _uv_run(install_argv)
     if result.returncode != 0:
         time.sleep(RETRY_WAIT_S)
-        result = _uv_run([uv, "tool", "install", "--no-cache", "%s==%s" % (pkg, version)])
+        result = _uv_run([uv, "tool", "install", "--no-cache", "--force", "%s==%s" % (pkg, version)])
     text = (result.stdout or "") + "\n" + (result.stderr or "")
     tail = [line for line in text.splitlines() if line.strip()][-20:]
     return (result.returncode, tail)
@@ -275,12 +275,20 @@ def _quote_cmd_arg(value: str) -> str:
     return '"%s"' % text
 
 
+def recover_command(pkg: str, version: str) -> str:
+    """The command that rebuilds a broken tool env by hand."""
+    return "uv tool install --force %s==%s" % (pkg, version)
+
+
 def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str, retry_wait: int = RETRY_WAIT_S) -> str:
     """Build the Windows hand-off .cmd text (CRLF) that installs after exit."""
+    for _bad in ("&", "|", "<", ">", "^", "(", ")"):
+        if _bad in pkg or _bad in version:
+            raise UpgradeError("unsupported character in upgrade version")
     install_argv = [
         uv, "tool", "install", "--refresh", "%s==%s" % (pkg, version)]
     repair_argv = [uv, "tool", "uninstall", pkg]
-    retry_argv = [uv, "tool", "install", "--no-cache", "%s==%s" % (pkg, version)]
+    retry_argv = [uv, "tool", "install", "--no-cache", "--force", "%s==%s" % (pkg, version)]
     install_cmd = " ".join(_quote_cmd_arg(arg) for arg in install_argv)
     repair_cmd = " ".join(_quote_cmd_arg(arg) for arg in repair_argv)
     retry_cmd = " ".join(_quote_cmd_arg(arg) for arg in retry_argv)
@@ -317,13 +325,14 @@ def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str, retry_w
     lines.append(
         ">> " + log_q + " echo retry: install failed, waiting "
         + ("%d" % int(retry_wait))
-        + " s, then once more with --no-cache")
+        + " s, then once more with --no-cache --force")
     lines.append(
         '"%SystemRoot%\\System32\\PING.EXE" -n '
         + ("%d" % (int(retry_wait) + 1)) + " 127.0.0.1 >nul")
     lines.append("call " + retry_cmd + " >> " + log_q + " 2>&1")
     lines.append("set PLRC=%errorlevel%")
     lines.append(":plinstalled")
+    lines.append("if %PLRC% NEQ 0 >> " + log_q + " echo recover: " + recover_command(pkg, version))
     lines.append(">> " + log_q + " echo exit=%PLRC%")
     lines.append(":plend")
     return "\r\n".join(lines) + "\r\n"
@@ -365,6 +374,21 @@ def last_handoff() -> tuple[str, int | None] | None:
     if code is None:
         return (path, None)
     return (path, code)
+
+
+def handoff_recover(path: str) -> str | None:
+    """The recover command logged in a hand-off log, or None."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return None
+    found = None
+    for line in lines:
+        text = line.strip()
+        if text.startswith("recover: "):
+            found = text[len("recover: "):].strip()
+    return found
 
 
 def start_handoff(script_text: str, script_path: str):

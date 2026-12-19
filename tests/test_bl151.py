@@ -45,7 +45,7 @@ class Bl151Test(unittest.TestCase):
         self.assertEqual(run.call_count, 2)
         self.assertEqual(
             run.call_args_list[1][0][0],
-            ["fake-uv", "tool", "install", "--no-cache",
+            ["fake-uv", "tool", "install", "--no-cache", "--force",
              "radarhound==9.9.9"],
         )
         self.assertEqual(sleep.call_count, 1)
@@ -98,7 +98,7 @@ class Bl151Test(unittest.TestCase):
                 ]
             self.assertEqual(rows, [
                 "tool install --refresh packleader==9.9.9",
-                "tool install --no-cache packleader==9.9.9",
+                "tool install --no-cache --force packleader==9.9.9",
             ])
             with open(log, encoding="utf-8") as handle:
                 log_lines = handle.read().splitlines()

@@ -1423,6 +1423,11 @@ def main(argv=None) -> int:
                 _last = _upgrade.last_handoff()
                 if _last is not None and _last[1] is not None and _last[1] != 0:
                     print("last install: failed (exit %d), log %s" % (_last[1], _last[0]))
+                    _recover = _upgrade.handoff_recover(_last[0])
+                    if _recover is None:
+                        print("recover: uv tool install --force packleader")
+                    else:
+                        print("recover: %s" % _recover)
             _busy = _upgrade.busy({os.getpid(), os.getppid()})
             if _busy:
                 print("busy:")
@@ -1573,6 +1578,11 @@ def main(argv=None) -> int:
                 return 0
             print(
                 "packleader: error: install failed (exit %d)" % _rc,
+                file=sys.stderr,
+            )
+            print(
+                "packleader: recover: "
+                + _upgrade.recover_command(_pypi, _target),
                 file=sys.stderr,
             )
             return 5
