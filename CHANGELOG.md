@@ -3,6 +3,18 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.24 (2026-12-19)
+
+- `/pl-drive` slash command and rules v11: the session runs the step `pl drive next` names and drives every open card at once
+- `pl drive next` takes several batch folders and names the next step of every open member; background steps are marked so they start together
+- `pl drive judge --from FILE` and `pl drive review --from FILE` read the judge's or the review's result from its output; the review is recorded on the round
+- `pl waitfor --probe memory:MB|disk:MB:PATH|network:HOST:PORT` waits until there is enough free memory or disk, or a host answers
+- `pl health --trend` shows per day: sessions, last replies without the footer, last replies that ask for a go, and long sleeps
+- `pl nag` sends back a reply whose Left: line hands a machine block (memory, disk, network) to the owner, and names the fixed sentence and the probe to start instead
+- `pl drive blocked BATCH --kind memory|disk|network` marks a card blocked by the machine; `pl drive next` then names a background wait until the probe passes and resumes by itself
+- `pl upgrade` waits until no `pl` runs anywhere
+- macOS tests run outside the release gate
+
 ## 0.0.23 (2026-12-19)
 
 - `pl drive next`, `stop`, `resume`, `judge`, `review` and `log`: code picks a card's next step and decides when the judge and review loops end
