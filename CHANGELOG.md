@@ -3,9 +3,22 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
-## Unreleased
+## 0.0.23 (2026-12-19)
 
-- `pl judge gate` and `pl judge cites` take `--cite-root DIR`, as `pl judge run` does
+- `pl drive next`, `stop`, `resume`, `judge`, `review` and `log`: code picks a card's next step and decides when the judge and review loops end
+- The judge loop has no cap: after 3 tries with no pass, the first try that beats every earlier score is accepted; a stall is noted, not stopped
+- `pl policy` has no review-round cap unless you set one, and no stop for a low judge score after 3 tries
+- `pl nag` reads the policy, blocks replies that ask for a go the policy already gives, and asks for the Done/Ongoing/Left footer
+- `policy.auto_push_when_clean` setting
+- `pl config show`, `get` and `set`, and the `/pl-config` command
+- `pl commit` and `pl round` take `--push`; a `[commit]` trailer is added from product.toml
+- `pl judge gate` and `pl judge cites` take `--cite-root DIR`, as `pl judge run` does; without `--root` they read cites from the git top-level
+- The judge gate flags an untracked cite file, a Do list that changes only tests, and names the line of an open question
+- `pl judge run` removes checkouts no run used for a day, fetches a missing ref, and works from a linked worktree
+- `pl verify` handles CRLF base files, test-only rounds, a member's busy exit code, and Node packages in the red run
+- `pl implement` fails a DONE run whose Python does not compile, and stops a run whose model turns keep failing
+- `pl put` explains an edited brief and a run from inside a worktree
+- `pl worktree add` fetches the base's remote first on a remote host; ssh connections are retried
 
 ## 0.0.22 (2026-12-17)
 

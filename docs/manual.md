@@ -153,7 +153,7 @@ is called, a program (`pl judge gate`) checks the form of the brief and refuses 
   "Red on base: none" is accepted for a test that passes on the base on purpose (a test-only round).
 - every file the `## Do` list names in backticks is a test file (a path with a `tests`, `test`, `__tests__` or `spec` folder, a name that starts with `test_`, or one that ends `_test`, `.test` or `.spec` before its extension) and the brief does not say "test-only round" or "tests only"; an implementation brief must name the production file it changes.
 - a `file:line` cite does not resolve in the repository (`pl judge cites` runs this check alone).
-With --member M, `pl judge gate` and `pl judge cites` read the cites in the repository of member M (its judge_path, else its path) first. `--cite-root DIR` (repeatable) adds a checkout of another member to the cites both read, as in `pl judge run` (not in 0.0.22; it comes with the next release).
+With --member M, `pl judge gate` and `pl judge cites` read the cites in the repository of member M (its judge_path, else its path) first. `--cite-root DIR` (repeatable) adds a checkout of another member to the cites both read, as in `pl judge run`.
 Without --root, `pl judge gate` and `pl judge cites` read the cites from the git top-level folder of the current directory (so running them from a subfolder such as .spark works), or from the current directory when it is not in a git repository.
 A cite to a file that exists on disk but is not tracked by git is a problem (`pl judge run` reads the committed files at --ref, so it would reject it); the folders given with --cite-root are read on disk and are not checked this way, and a folder that is not a git repository is not checked either.
 When a cite fails, `pl judge gate` prints the folders it read the cites from (`cites read from: ...`) and, when the brief lies in a git tree that is none of those folders (a worktree, for example), a note naming that tree and the `--root` to run it with.
@@ -222,7 +222,7 @@ requests, so it cannot enforce it.
 | `pl config show`, `pl config get` | List every setting with its value and default, or print one value (`--json` for scripts). Read-only |
 | `pl config set` | Change one setting in `product.toml` (`pl config set judge.max_items 3`), or remove it so the default applies (`--unset`). Other lines and comments stay; a comment at the end of the changed line is dropped. A list takes comma-separated items. A setting that fails the checks of `pl config check` is refused and the file stays as it was |
 | `pl plan new`, `pl plan split-check` | Create an audit folder; check that child plans cover a parent plan |
-| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone. `pl judge run` takes `--cite-root DIR` to resolve cites in DIR, a checkout of another member (repeatable); `gate` and `cites` take it too (not in 0.0.22; it comes with the next release) |
+| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone. `pl judge run` takes `--cite-root DIR` to resolve cites in DIR, a checkout of another member (repeatable); `gate` and `cites` take it too |
 | `pl worktree add`, `list`, `remove` | Manage task worktrees |
 | `pl put`, `pl implement` | Open a round with a judged brief; run the implementer |
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
