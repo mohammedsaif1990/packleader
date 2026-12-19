@@ -137,6 +137,8 @@ shows the real output of each of these commands.
 
 `pl drive next BATCH` reads the batch `state.json` and prints three lines: `next:` (the step), `command:` (the exact command to run, or `-` when the step is work for the session, for example a fix or a review) and `why:`. It changes nothing. `pl drive stop BATCH` writes the marker file `drive.stop` in the batch folder; while it exists `next` says `stopped`. `pl drive resume BATCH` removes it.
 
+`pl drive judge BATCH --score N` records a judge score in `drive.log` and prints the decision: `pass` at the minimum (`--min`, else policy.min_judge_score, else 8), otherwise `again`; after four tries without a pass, the first try that scores above every earlier one is `accept`. There is no cap on tries. `pl drive review BATCH --real N --edge M` records a review (N findings to fix, M edge or rare ones) and prints `fix`, `done` (edge findings go to the backlog) or `stall` (the real count did not fall in three rounds; tell the owner). `pl drive log BATCH` prints the log.
+
 ### The brief
 
 `pl plan new` writes `brief_<member>_r1.md` as a skeleton with `TBD` marks. Before the judge model
@@ -227,7 +229,7 @@ requests, so it cannot enforce it.
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
 | `pl left` | Every batch still open: a planned batch with no round, a round not committed. Add a line `Closed: <why>` to a plan.md to close a batch that will get no round. Exit 1 while any remain. |
 | `pl rebase` | Record a round's new base after you rebase its worktree. |
-| `pl drive next`, `stop`, `resume` | Name the next step of a round from its `state.json` (put, implement, wait, fix, round, review, triage, done); `stop` writes a marker that makes it say `stopped` until `resume` |
+| `pl drive next`, `stop`, `resume`, `judge`, `review`, `log` | Name the next step of a round from its `state.json` (put, implement, wait, fix, round, review, triage, done); `stop` writes a marker that makes it say `stopped` until `resume`; judge, review and log decide and record the two loops |
 | `pl job start`, `state`, `stop`, `list`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs |
 | `pl policy show`, `verdict` | The merge policy |
 | `pl rules show`, `install`, `check` | The rules block in `CLAUDE.md` |

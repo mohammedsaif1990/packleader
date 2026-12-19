@@ -403,6 +403,17 @@ def _build_parser() -> argparse.ArgumentParser:
     drive_stop.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     drive_resume = drive_sub.add_parser("resume", help="resume a stopped round")
     drive_resume.add_argument("batch_dir", help=_BATCH_DIR_HELP)
+    drive_judge = drive_sub.add_parser("judge", help="record a judge score and print the decision")
+    drive_judge.add_argument("batch_dir", help=_BATCH_DIR_HELP)
+    drive_judge.add_argument("--score", type=int, required=True, help="judge score 1 to 10")
+    drive_judge.add_argument("--min", type=int, default=None, help="minimum score that passes")
+    drive_judge.add_argument("--root", default=".", help="project root")
+    drive_review = drive_sub.add_parser("review", help="record a review and print the decision")
+    drive_review.add_argument("batch_dir", help=_BATCH_DIR_HELP)
+    drive_review.add_argument("--real", type=int, required=True, help="real findings still to fix")
+    drive_review.add_argument("--edge", type=int, default=0, help="edge or rare findings")
+    drive_log = drive_sub.add_parser("log", help="print the drive log of a batch")
+    drive_log.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     agent_parser = sub.add_parser("agent", help="inspect agent templates")
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
     agent_sub.required = True
@@ -1178,6 +1189,12 @@ def main(argv=None) -> int:
             return _drive.run_next(args.batch_dir, args.member, args.round, args.root, args.json)
         if args.drive_command == "stop":
             return _drive.run_stop(args.batch_dir)
+        if args.drive_command == "judge":
+            return _drive.run_judge(args.batch_dir, args.score, args.min, args.root)
+        if args.drive_command == "review":
+            return _drive.run_review(args.batch_dir, args.real, args.edge)
+        if args.drive_command == "log":
+            return _drive.run_log(args.batch_dir)
         return _drive.run_resume(args.batch_dir)
     if args.command == "rebase":
         from . import rebase as _rebase
