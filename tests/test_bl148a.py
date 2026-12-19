@@ -316,7 +316,7 @@ class T6JsonAndErrorsTest(unittest.TestCase):
             self.assertEqual(out, "")
             self.assertIn("bad state file", err)
 
-    def test_t6_two_members_need_member(self):
+    def test_t6_two_members_name_both(self):
         with temp_dir() as tmp:
             batch = os.path.join(tmp, "b1")
             os.mkdir(batch)
@@ -333,9 +333,12 @@ class T6JsonAndErrorsTest(unittest.TestCase):
                 )
             state.save(batch, data)
             code, out, err = _run(["drive", "next", batch])
-            self.assertEqual(code, 2)
-            self.assertEqual(out, "")
-            self.assertIn("--member is required", err)
+            self.assertEqual(code, 0)
+            self.assertEqual(err, "")
+            lines = _lines(out)
+            for member in ("app", "web"):
+                idx = lines.index("member: %s" % member)
+                self.assertEqual(lines[idx + 1], "next: implement")
 
 
 if __name__ == "__main__":

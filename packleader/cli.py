@@ -395,7 +395,7 @@ def _build_parser() -> argparse.ArgumentParser:
     drive_sub = drive_parser.add_subparsers(dest="drive_command")
     drive_sub.required = True
     drive_next = drive_sub.add_parser("next", help="say the next pipeline step of a round")
-    drive_next.add_argument("batch_dir", help=_BATCH_DIR_HELP)
+    drive_next.add_argument("batch_dir", nargs="+", help=_BATCH_DIR_HELP + "; give several to see the next step of each")
     drive_next.add_argument("--root", default=".", help="project root")
     drive_next.add_argument("--member", default=None, help="member id")
     drive_next.add_argument("--round", type=int, default=None, help="round number")
@@ -1187,7 +1187,7 @@ def main(argv=None) -> int:
     if args.command == "drive":
         from . import drive as _drive
         if args.drive_command == "next":
-            return _drive.run_next(args.batch_dir, args.member, args.round, args.root, args.json)
+            return _drive.run_next_many(args.batch_dir, args.member, args.round, args.root, args.json)
         if args.drive_command == "stop":
             return _drive.run_stop(args.batch_dir)
         if args.drive_command == "judge":

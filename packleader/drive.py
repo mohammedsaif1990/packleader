@@ -9,10 +9,23 @@ from pathlib import Path
 from .pipeline import rounds, state
 from . import config, policy
 
+BACKGROUND_ACTIONS = ("implement", "wait", "round")
+
 STOP_FILE = "drive.stop"
 LOG_FILE = "drive.log"
 JUDGE_MIN_TRIES = 3
 STALL_ROUNDS = 3
+
+
+def mode_of(result):
+    action = result.get("action")
+    if action in BACKGROUND_ACTIONS and result.get("command") is not None:
+        return "background"
+    if action in ("done", "stopped"):
+        return "none"
+    if action == "error":
+        return "error"
+    return "session"
 
 
 def next_step(batch, member, n, rnd, stopped, root):
@@ -90,6 +103,16 @@ def next_step(batch, member, n, rnd, stopped, root):
     }
 
 
+def _put_result(batch_dir, suffix):
+    return {
+        "action": "put",
+        "command": "pl put %s BRIEF --worktree SLUG%s" % (batch_dir, suffix),
+        "why": "no round yet; judge the brief, then place it",
+        "member": None,
+        "round": None,
+    }
+
+
 def run_next(batch_dir, member, round_n, root, as_json):
     try:
         data = state.load(batch_dir)
@@ -101,13 +124,7 @@ def run_next(batch_dir, member, round_n, root, as_json):
         members = {}
     suffix = "" if root == "." else " --root " + root
     if not members:
-        result = {
-            "action": "put",
-            "command": "pl put %s BRIEF --worktree SLUG%s" % (batch_dir, suffix),
-            "why": "no round yet; judge the brief, then place it",
-            "member": None,
-            "round": None,
-        }
+        result = _put_result(batch_dir, suffix)
     else:
         try:
             member, n, rnd = rounds.resolve(data, batch_dir, member, round_n)
@@ -126,6 +143,105 @@ def run_next(batch_dir, member, round_n, root, as_json):
         print("next: %s" % result["action"])
         print("command: %s" % command)
         print("why: %s" % result["why"])
+    return 0
+
+
+def run_next_many(batch_dirs, member, round_n, root, as_json):
+    if len(batch_dirs) == 1:
+        single = batch_dirs[0]
+        try:
+            data = state.load(single)
+        except (state.StateError, OSError):
+            return run_next(single, member, round_n, root, as_json)
+        members = data.get("members", {})
+        if not isinstance(members, dict):
+            members = {}
+        if member is not None or len(members) <= 1:
+            return run_next(single, member, round_n, root, as_json)
+    if len(batch_dirs) > 1 and (member is not None or round_n is not None):
+        print(
+            "packleader: error: --member and --round need one batch folder",
+            file=sys.stderr,
+        )
+        return 2
+    suffix = "" if root == "." else " --root " + root
+    results = []
+    for batch_dir in batch_dirs:
+        try:
+            data = state.load(batch_dir)
+        except (state.StateError, OSError) as exc:
+            results.append(
+                {
+                    "action": "error",
+                    "batch": batch_dir,
+                    "command": None,
+                    "member": None,
+                    "mode": "error",
+                    "round": None,
+                    "why": str(exc),
+                }
+            )
+            continue
+        members = data.get("members", {})
+        if not isinstance(members, dict):
+            members = {}
+        if not members:
+            result = _put_result(batch_dir, suffix)
+            result["batch"] = batch_dir
+            result["mode"] = mode_of(result)
+            results.append(result)
+            continue
+        stopped = os.path.exists(os.path.join(batch_dir, STOP_FILE))
+        for name in sorted(members):
+            rnd = state.last_round(data, name)
+            if rnd is None:
+                results.append(
+                    {
+                        "action": "error",
+                        "batch": batch_dir,
+                        "command": None,
+                        "member": name,
+                        "mode": "error",
+                        "round": None,
+                        "why": "no rounds for member %s in %s" % (name, batch_dir),
+                    }
+                )
+                continue
+            base = next_step(batch_dir, name, rnd.get("n"), rnd, stopped, root)
+            result = dict(base)
+            result["batch"] = batch_dir
+            result["member"] = name
+            result["round"] = rnd.get("n")
+            result["mode"] = mode_of(result)
+            results.append(result)
+    background = sum(1 for item in results if item.get("mode") == "background")
+    session = sum(1 for item in results if item.get("mode") == "session")
+    if as_json:
+        steps = [
+            {
+                "action": item["action"],
+                "batch": item["batch"],
+                "command": item["command"],
+                "member": item["member"],
+                "mode": item["mode"],
+                "round": item["round"],
+                "why": item["why"],
+            }
+            for item in results
+        ]
+        print(json.dumps({"steps": steps, "background": background, "session": session}, indent=2))
+    else:
+        for item in results:
+            print("batch: %s" % item["batch"])
+            print("member: %s" % (item["member"] if item["member"] is not None else "-"))
+            print("next: %s" % item["action"])
+            print("command: %s" % (item["command"] if item["command"] is not None else "-"))
+            print("why: %s" % item["why"])
+            print("mode: %s" % item["mode"])
+            print("")
+        print("start now: %d in the background, %d in this session" % (background, session))
+    if any(item.get("action") == "error" for item in results):
+        return 2
     return 0
 
 

@@ -140,6 +140,8 @@ shows the real output of each of these commands.
 
 `pl drive judge BATCH --score N` records a judge score in `drive.log` and prints the decision: `pass` at the minimum (`--min`, else policy.min_judge_score, else 8), otherwise `again`; after four tries without a pass, the first try that scores above every earlier one is `accept`. There is no cap on tries. `pl drive review BATCH --real N --edge M` records a review (N findings to fix, M edge or rare ones) and prints `fix`, `done` (edge findings go to the backlog) or `stall` (the real count did not fall in three rounds; tell the owner). `pl drive log BATCH` prints the log.
 
+`pl drive next` takes several batch folders, for example `pl drive next audit/01-add-discount audit/02-fix-login`, and a batch with several members names the step of each member. It then prints one block per member (`batch:`, `member:`, `next:`, `command:`, `why:` and `mode:`, which is `background` for implement, wait and round, `session` for work the session does, `none` for done or stopped) and a last line `start now: N in the background, M in this session`. Start every step it names side by side; `--member` and `--round` need one batch folder.
+
 ### The brief
 
 `pl plan new` writes `brief_<member>_r1.md` as a skeleton with `TBD` marks. Before the judge model
