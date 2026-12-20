@@ -164,6 +164,7 @@ A cite to a file that exists on disk but is not tracked by git is a problem (`pl
 When a cite fails, `pl judge gate` prints the folders it read the cites from (`cites read from: ...`) and, when the brief lies in a git tree that is none of those folders (a worktree, for example), a note naming that tree and the `--root` to run it with.
 When a product has more than one member and a cite of a file is not found, `pl judge run` adds a note that a file of another member's repository cannot be checked there.
 A cite with no file name, such as :17, belongs to the last file named before it; a number glued to another word (host:port, a time, a file type the check does not know) is not a cite. When such a cite lies past the end of that file, the problem names the line of the document and says the cite had no file name.
+Text inside fenced code (between a line that starts with three backticks or three tildes and the next line that starts with the same three) is not read for cites, so an example there is neither checked nor names the file of a later cite with no file name.
 
 ### The judge output
 

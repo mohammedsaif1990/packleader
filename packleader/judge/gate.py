@@ -127,22 +127,12 @@ def _bullets(lines):
 
 def _prose_lines(lines):
     """Return (line number, text) for the lines outside fenced code, with inline code spans removed."""
+    fenced = _cites.fenced_lines(lines)
     out = []
-    i = 0
-    while i < len(lines):
-        stripped = lines[i].lstrip()
-        if stripped.startswith("```") or stripped.startswith("~~~"):
-            marker = stripped[:3]
-            k = None
-            for j in range(i + 1, len(lines)):
-                if lines[j].lstrip().startswith(marker):
-                    k = j
-                    break
-            if k is not None:
-                i = k + 1
-                continue
-        out.append((i + 1, re.sub(r"\x60[^\x60\n]*\x60", "", lines[i])))
-        i += 1
+    for i, line in enumerate(lines):
+        if i in fenced:
+            continue
+        out.append((i + 1, re.sub(r"\x60[^\x60\n]*\x60", "", line)))
     return out
 
 

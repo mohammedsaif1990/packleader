@@ -170,8 +170,35 @@ def doc_tree(doc_path, roots, problems) -> str | None:
     return top
 
 
+def fenced_lines(lines):
+    """Return the set of 0-based indexes of the lines inside closed fenced code, the two fence lines included."""
+    inside = set()
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].lstrip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            marker = stripped[:3]
+            k = None
+            for j in range(i + 1, len(lines)):
+                if lines[j].lstrip().startswith(marker):
+                    k = j
+                    break
+            if k is not None:
+                for n in range(i, k + 1):
+                    inside.add(n)
+                i = k + 1
+                continue
+        i += 1
+    return inside
+
+
 def scan(doc, roots, disk_roots=()):
     """Check every file:line cite; return (problems, report)."""
+    parts = doc.split("\n")
+    fenced = fenced_lines(parts)
+    for idx in fenced:
+        parts[idx] = ""
+    doc = "\n".join(parts)
     matches = list(CITE_RE.finditer(doc))
     disk = {os.path.abspath(d) for d in disk_roots}
     tracked_cache = {}
