@@ -73,6 +73,7 @@ TBD
 TBD
 
 ## Do
+At most {max_items} Do items ([judge] max_items in product.toml); a plan that needs more is split.
 1. TBD
 
 ## Tests
@@ -163,7 +164,9 @@ def new(root, slug, member=None, today=None) -> int:
         .replace("{date}", day_text)
     )
     brief_text = (
-        BRIEF.replace("{slug}", slug).replace("{member}", member_id)
+        BRIEF.replace("{slug}", slug)
+        .replace("{member}", member_id)
+        .replace("{max_items}", str(config.judge_max_items(loaded.data)))
     )
     brief_name = "brief_%s_r1.md" % member_id
     files = (
