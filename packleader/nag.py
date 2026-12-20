@@ -37,6 +37,24 @@ _OWNER_RE = re.compile(
 )
 
 
+def _notice_text(content):
+    if isinstance(content, str):
+        return content
+    elif isinstance(content, list):
+        parts = []
+        for block in content:
+            if (
+                isinstance(block, dict)
+                and block.get("type") == "text"
+            ):
+                block_text = block.get("text")
+                if isinstance(block_text, str):
+                    parts.append(block_text)
+        return "".join(parts)
+    else:
+        return None
+
+
 def _pending_tasks(transcript_path, now=None) -> int:
     try:
         if now is None:
@@ -56,7 +74,35 @@ def _pending_tasks(transcript_path, now=None) -> int:
                     record = json.loads(line)
                 except ValueError:
                     continue
-                if not isinstance(record, dict) or record.get("type") != "user":
+                if not isinstance(record, dict):
+                    continue
+                record_type = record.get("type")
+                if record_type == "attachment":
+                    attachment = record.get("attachment")
+                    if not isinstance(attachment, dict):
+                        continue
+                    if attachment.get("type") != "queued_command":
+                        continue
+                    text = _notice_text(attachment.get("prompt"))
+                    if text is None:
+                        continue
+                    for match in re.finditer(
+                        r"<task-id>([A-Za-z0-9_-]{1,100})</task-id>", text
+                    ):
+                        finished.add(match.group(1))
+                    continue
+                if record_type == "queue-operation":
+                    if record.get("operation") != "enqueue":
+                        continue
+                    content = record.get("content")
+                    if not isinstance(content, str):
+                        continue
+                    for match in re.finditer(
+                        r"<task-id>([A-Za-z0-9_-]{1,100})</task-id>", content
+                    ):
+                        finished.add(match.group(1))
+                    continue
+                if record_type != "user":
                     continue
                 if "toolUseResult" in record:
                     tool_result = record["toolUseResult"]
@@ -94,21 +140,8 @@ def _pending_tasks(transcript_path, now=None) -> int:
                     message = record.get("message")
                     if not isinstance(message, dict):
                         continue
-                    content = message.get("content")
-                    if isinstance(content, str):
-                        text = content
-                    elif isinstance(content, list):
-                        parts = []
-                        for block in content:
-                            if (
-                                isinstance(block, dict)
-                                and block.get("type") == "text"
-                            ):
-                                block_text = block.get("text")
-                                if isinstance(block_text, str):
-                                    parts.append(block_text)
-                        text = "".join(parts)
-                    else:
+                    text = _notice_text(message.get("content"))
+                    if text is None:
                         continue
                     for match in re.finditer(
                         r"<task-id>([A-Za-z0-9_-]{1,100})</task-id>", text
