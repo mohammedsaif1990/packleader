@@ -1395,13 +1395,39 @@ def main(argv=None) -> int:
             except OSError as exc:
                 print("packleader: error: %s" % exc, file=sys.stderr)
                 return 1
+            found = _rules.found_version(path)
+            hook = _rules.session_hook_present()
+            current = _rules.RULES_VERSION
+            if hook:
+                hook_line = "hook: the SessionStart hook (pl rules show) delivers the rules to every session"
+            else:
+                hook_line = "hook: no SessionStart hook runs pl rules show; sessions get the rules only from CLAUDE.md"
             if word == "ok":
-                print("ok: %s" % path)
+                print("ok: %s (v%s)" % (path, current))
+                print(hook_line)
                 return 0
+            if word == "outdated":
+                if found == current:
+                    print(
+                        "outdated: %s (v%s, current v%s, other text; run pl rules install)" % (path, found, current),
+                        file=sys.stderr,
+                    )
+                else:
+                    print(
+                        "outdated: %s (v%s, current v%s; run pl rules install)" % (path, found, current),
+                        file=sys.stderr,
+                    )
+                print(hook_line)
+                return 1
+            if not args.user and not (Path(args.root) / ".packleader").is_dir():
+                print("not a product folder: %s has no .packleader, so no CLAUDE.md is needed here" % args.root)
+                print(hook_line)
+                return 0 if hook else 1
             print(
                 "%s: %s (run pl rules install)" % (word, path),
                 file=sys.stderr,
             )
+            print(hook_line)
             return 1
     if args.command == "upgrade":
         if args.upgrade_command == "check":

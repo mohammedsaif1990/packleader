@@ -163,6 +163,7 @@ class RulesCliTest(unittest.TestCase):
                     code = cli.main(["rules", "check", "--root", tmp])
                 self.assertEqual(code, 0)
                 self.assertIn("ok:", out.getvalue())
+                (Path(tmp) / ".packleader").mkdir()
                 (Path(tmp) / "CLAUDE.md").write_text("", encoding="utf-8")
                 out, err = io.StringIO(), io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

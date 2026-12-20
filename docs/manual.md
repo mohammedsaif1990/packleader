@@ -101,6 +101,8 @@ After a fix of line endings only, run `pl verify` again; `pl commit` accepts a g
 `pl rules install` adds the working rules to `CLAUDE.md`. `pl health` is read-only and tells you
 what is missing: the rules block, the hooks, or a conflict with your own `CLAUDE.md` text. With nag.model = "gemini" it also checks that GEMINI_API_KEY is set. A line that says the opposite ("never poll with sleep") is not reported. It prints config findings under Config: and session findings under Sessions:, and lists the long sleep calls it counts. The footer check reads the last finished reply of each interactive session: the last text before the next prompt or notice, not a progress line written before a tool call. claude -p runs and subagent transcripts are not counted. `pl health --trend` adds one line per day of the window: sessions, last replies without the footer, last replies that ask you for a go on something that is not yours to decide, and long sleep calls.
 
+`pl rules check` prints the version it found and the current one (`outdated: CLAUDE.md (v8, current v11; run pl rules install)`), and one `hook:` line that says whether the SessionStart hook delivers the rules. In a folder with no `.packleader` it prints `not a product folder` instead of the install hint, and exits 0 when the hook delivers the rules.
+
 ## Run one task
 
 You do not type these commands yourself. You ask Claude Code for a change, and the rules block

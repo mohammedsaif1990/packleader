@@ -34,7 +34,7 @@ def notes_paths(pl_notes=None, rh_notes=None, environ=None) -> tuple[str, str]:
     return (resolved_pl, resolved_rh)
 
 
-_BEGIN_RE = re.compile(r"^<!-- packleader:rules begin v\d+ -->(?=\r?$)", re.MULTILINE)
+_BEGIN_RE = re.compile(r"^<!-- packleader:rules begin v(\d+) -->(?=\r?$)", re.MULTILINE)
 _END_RE = re.compile(r"^<!-- packleader:rules end -->(?=\r?$)", re.MULTILINE)
 
 
@@ -156,6 +156,30 @@ def check(path, block) -> str:
     if found == block.replace("\r\n", "\n"):
         return "ok"
     return "outdated"
+
+
+def found_version(path):
+    """Return the version number of the first rules block in path, or None."""
+    p = Path(path)
+    try:
+        with open(p, "r", encoding="utf-8", newline="") as handle:
+            text = handle.read()
+    except (OSError, UnicodeError):
+        return None
+    match = _BEGIN_RE.search(text)
+    if match is None:
+        return None
+    return int(match.group(1))
+
+
+def session_hook_present(home=None):
+    """Return True when settings.json registers the SessionStart hook that runs pl rules show."""
+    try:
+        from . import health as _health
+        base = Path.home() if home is None else Path(home)
+        return _health._hook_present(base / ".claude" / "settings.json", "SessionStart", {HOOK_COMMAND})
+    except Exception:
+        return False
 
 
 HOOK_COMMAND = "pl rules show"
