@@ -12,6 +12,25 @@ import tempfile
 TOOL_PATHSPEC = ("--", ".", ":(exclude).radarhound")
 
 
+def add_pathspec(worktree):
+    """Return the pathspec for git add -A: TOOL_PATHSPEC, or ("--", ".") when git ignores .radarhound (git add refuses to name an ignored path, even to exclude it)."""
+    extra = {}
+    if os.name == "nt":
+        extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(worktree), "check-ignore", "-q", "--", ".radarhound"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            **extra,
+        )
+    except OSError:
+        return TOOL_PATHSPEC
+    if proc.returncode == 0:
+        return ("--", ".")
+    return TOOL_PATHSPEC
+
+
 def tree_fingerprint(worktree) -> str | None:
     """Return the git tree id of the worktree's full working state.
 
@@ -43,7 +62,7 @@ def tree_fingerprint(worktree) -> str | None:
                 [
                     "git", "-C", str(worktree),
                     "-c", "core.autocrlf=false", "add", "-A",
-                    *TOOL_PATHSPEC,
+                    *add_pathspec(worktree),
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

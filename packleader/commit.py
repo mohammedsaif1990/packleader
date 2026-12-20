@@ -127,6 +127,7 @@ def run(root, batch_dir, message, member=None, round_n=None, push=False) -> int:
 
     # a remote worktree is not changed by the tool-folder exclusion
     tool_spec = () if remote else fingerprint.TOOL_PATHSPEC
+    add_spec = () if remote else fingerprint.add_pathspec(worktree)
     base_sha = rnd.get("base_sha")
     if not isinstance(base_sha, str) or not base_sha:
         _error("round %s of %s has no base commit" % (n, member))
@@ -242,7 +243,7 @@ def run(root, batch_dir, message, member=None, round_n=None, push=False) -> int:
             return 1
     try:
         add_out, add_err = git(
-            "add", "-A", *tool_spec
+            "add", "-A", *add_spec
         )
         if add_out is None:
             print("FAIL add: %s" % add_err)
