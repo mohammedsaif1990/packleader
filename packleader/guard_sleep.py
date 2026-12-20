@@ -28,11 +28,92 @@ _SLEEP_RE = re.compile(
 _UNIT_MULT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 
 
+def _strip_text_bodies(command: str) -> str:
+    """Return command with the bodies of heredocs and PowerShell here-strings removed."""
+    opener_re = re.compile(
+        r"(?<!<)<<(?!<)(?P<dash>-?)[ \t]*(?P<q>['\"]?)"
+        r"(?P<word>[A-Za-z_][A-Za-z0-9_]*)(?P=q)"
+    )
+    shells = {"bash", "sh", "zsh", "dash", "ksh"}
+    lines = command.split("\n")
+    kept = []
+    i = 0
+    total = len(lines)
+    while i < total:
+        line = lines[i]
+        kept.append(line)
+        openers = list(opener_re.finditer(line))
+        if openers:
+            j = i + 1
+            for opener in openers:
+                word = opener.group("word")
+                dash = opener.group("dash")
+                prefix = line[: opener.start()]
+                cut = -1
+                for k, ch in enumerate(prefix):
+                    if ch == ";" or ch == "&" or ch == "|" or ch == "(" or ch == "{" or ch == "`":
+                        cut = k
+                suffix = prefix[cut + 1 :] if cut >= 0 else prefix
+                suffix = suffix.lstrip()
+                m = re.match(r"[^\s;&|(){}``]+", suffix)
+                first = m.group(0) if m else ""
+                last = re.split(r"[/\\]", first)[-1]
+                low = last.lower()
+                if low.endswith(".exe"):
+                    low = low[:-4]
+                keep_body = low in shells
+                end = None
+                k = j
+                while k < total:
+                    cand = lines[k]
+                    if cand.endswith("\r"):
+                        cand = cand[:-1]
+                    if dash == "-":
+                        cand = cand.lstrip("\t")
+                    if cand == word:
+                        end = k
+                        break
+                    k += 1
+                if end is None:
+                    if keep_body:
+                        kept.extend(lines[j:])
+                    j = total
+                else:
+                    if keep_body:
+                        kept.extend(lines[j:end])
+                    kept.append(lines[end])
+                    j = end + 1
+            i = j
+            continue
+        stripped = line.rstrip()
+        if stripped.endswith("@'") or stripped.endswith('@"'):
+            if stripped.endswith("@'"):
+                term = "'@"
+            else:
+                term = '"@'
+            j = i + 1
+            end = None
+            k = j
+            while k < total:
+                if lines[k].startswith(term):
+                    end = k
+                    break
+                k += 1
+            if end is None:
+                i = total
+            else:
+                kept.append(lines[end])
+                i = end + 1
+            continue
+        i += 1
+    return "\n".join(kept)
+
+
 def longest_sleep(command) -> float | None:
     """Return the longest sleep in seconds found in `command`, or None."""
     try:
         best = None
-        for match in _SLEEP_RE.finditer(command):
+        for match in _SLEEP_RE.finditer(_strip_text_bodies(command)):
             try:
                 n = float(match.group("n"))
             except (TypeError, ValueError):
