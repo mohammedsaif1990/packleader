@@ -78,7 +78,8 @@ def implement_refusal(steps, n, member):
     if outcome == "FAILED":
         return (
             "round %s of %s: the implement step FAILED; "
-            "run pl implement again to retry it" % (n, member)
+            "run pl implement again to retry it, or pl implement "
+            "--accept to keep work you have checked" % (n, member)
         )
     if outcome == "RUNNING":
         job = current.get("job")

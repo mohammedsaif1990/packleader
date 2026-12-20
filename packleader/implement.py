@@ -117,6 +117,35 @@ def _left_lines(workdir, host, batch, member, n):
     return lines
 
 
+def _changed_paths(workdir, host):
+    """Return the paths a try changed (tracked changes against HEAD and
+    new files), leaving out .packleader/ and .radarhound/, or None when
+    git cannot list them.
+    """
+    out = _git_out(workdir, host, "diff", "--numstat", "--no-renames", "HEAD")
+    new_out = _git_out(
+        workdir, host, "ls-files", "--others", "--exclude-standard"
+    )
+    if out is None or new_out is None:
+        return None
+    seen = set()
+    for line in out.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) != 3:
+            continue
+        seen.add(parts[2])
+    for line in new_out.splitlines():
+        if not line.strip():
+            continue
+        seen.add(line)
+    return sorted(
+        path
+        for path in seen
+        if not path.startswith(".packleader/")
+        and not path.startswith(".radarhound/")
+    )
+
+
 def _report_text(workdir, host, report_rel):
     """Return the implementer report text, or `None` when there is none."""
     if host is not None:
@@ -356,6 +385,150 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
     return 0
 
 
+def accept(root, batch_dir, member=None, round_n=None) -> int:
+    """Mark a FAILED implement step DONE once its report and changed
+    files are there; return the exit code.
+    """
+    batch = str(batch_dir)
+    try:
+        data = state.load(batch)
+    except (state.StateError, OSError) as exc:
+        _error(exc)
+        return 2
+    try:
+        member, n, rnd = rounds.resolve(data, batch, member, round_n)
+    except rounds.RoundError as exc:
+        _error(exc)
+        return 2
+    steps = rnd.get("steps")
+    if not isinstance(steps, dict):
+        steps = {}
+    if "put" not in steps:
+        _error("round %s of %s has no put; run pl put first" % (n, member))
+        return 2
+    if "implement" not in steps:
+        _error(
+            "round %s of %s has no implement; run pl implement first"
+            % (n, member)
+        )
+        return 2
+    current = steps["implement"]
+    if not isinstance(current, dict):
+        current = {}
+    ended = _ended_try(root, current)
+    if ended is not None:
+        current = dict(current, outcome="FAILED", detail=ended)
+    outcome = current.get("outcome")
+    if outcome == "RUNNING":
+        _error(
+            "round %s of %s: the implement step is still RUNNING (job %s); "
+            "wait for it to end" % (n, member, current.get("job"))
+        )
+        return 2
+    if outcome != "FAILED":
+        _error(
+            "round %s of %s: the implement step is %s, not FAILED; "
+            "nothing to accept" % (n, member, outcome)
+        )
+        return 2
+    host_name = rnd.get("host")
+    if host_name:
+        host, host_code = _round_host(root, member, n, host_name)
+        if host_code != 0:
+            return 2
+    else:
+        host = None
+    workdir = rnd.get("worktree") or root
+    report_rel = ".packleader/run/report_%s_r%s.md" % (member, n)
+    if _report_text(workdir, host, report_rel) is None:
+        _error(
+            "round %s of %s: no implementer report at %s in %s; "
+            "run pl implement again to retry it"
+            % (n, member, report_rel, workdir)
+        )
+        return 2
+    changed = _changed_paths(workdir, host)
+    if changed is None:
+        _error("could not list the files changed in %s" % workdir)
+        return 2
+    if not changed:
+        _error(
+            "round %s of %s: %s has no changed files besides the report; "
+            "nothing to accept" % (n, member, workdir)
+        )
+        return 2
+    if host is None:
+        base = rnd.get("base_sha")
+        if not isinstance(base, str) or not base:
+            base = "HEAD"
+        problems = _compile_problems(workdir, base)
+        if problems is None:
+            _error(
+                "compile check: could not list the changed files in %s"
+                % workdir
+            )
+            return 2
+        if problems:
+            _error(
+                "round %s of %s: %d changed Python file(s) do not compile; "
+                "fix them first" % (n, member, len(problems))
+            )
+            for line in problems:
+                print(line, file=sys.stderr)
+            return 2
+    stored = steps["implement"]
+    if isinstance(stored, dict):
+        fields = {
+            key: value for key, value in stored.items() if key != "at"
+        }
+    else:
+        fields = {}
+    detail_text = current.get("detail") or "no detail"
+    fields.update(
+        outcome="DONE",
+        accepted=True,
+        detail="accepted after FAILED: %s" % detail_text,
+    )
+    try:
+        state.set_step(data, member, n, "implement", **fields)
+        state.save(batch, data)
+        state.write_tracker(batch, data)
+    except (state.StateError, OSError) as exc:
+        _error(exc)
+        return 2
+    print(
+        "accepted round %s of %s: the implement step is DONE "
+        "(it was FAILED: %s)" % (n, member, detail_text)
+    )
+    print("kept %d changed files in %s" % (len(changed), workdir))
+    print("next: pl round %s -m \"<message>\"" % batch)
+    return 0
+
+
+def _round_host(root, member, n, host_name):
+    """Return (host entry, 0) for a remote round, or (None, 2) after
+    printing why.
+    """
+    from . import worktree
+
+    found_host, host_code = worktree.host_of(root, member)
+    if host_code != 0:
+        return (None, 2)
+    if found_host is None:
+        _error(
+            "round %s of %s was put for host %s, but the member is local"
+            % (n, member, host_name)
+        )
+        return (None, 2)
+    if found_host.name != host_name:
+        _error(
+            "round %s of %s was put for host %s, but the member is on %s"
+            % (n, member, host_name, found_host.name)
+        )
+        return (None, 2)
+    return (found_host, 0)
+
+
 def role_run(root, batch_dir, member, round_n) -> int:
     """Run the implementer role on round `round_n`; return the exit code."""
     loaded = config.load(root)
@@ -395,22 +568,8 @@ def role_run(root, batch_dir, member, round_n) -> int:
     host_name = rnd.get("host")
     host_kw: dict = {}
     if host_name:
-        from . import worktree
-
-        found_host, host_code = worktree.host_of(root, member)
+        found_host, host_code = _round_host(root, member, n, host_name)
         if host_code != 0:
-            return 2
-        if found_host is None:
-            _error(
-                "round %s of %s was put for host %s, but the member is local"
-                % (n, member, host_name)
-            )
-            return 2
-        if found_host.name != host_name:
-            _error(
-                "round %s of %s was put for host %s, but the member is on %s"
-                % (n, member, host_name, found_host.name)
-            )
             return 2
         host_kw["host"] = found_host
     workdir = rnd.get("worktree") or root
@@ -475,6 +634,10 @@ def role_run(root, batch_dir, member, round_n) -> int:
             "the implementer wrote its report %s before the job ended: "
             "the work may be complete; read the report and check the "
             "files below before you run the round again" % report_rel
+        )
+        print(
+            "if the work is complete, keep it with: pl implement %s "
+            "--member %s --round %s --accept" % (batch, member, n)
         )
     if res.outcome != "DONE":
         for line in _left_lines(workdir, host_kw.get("host"), batch, member, n):

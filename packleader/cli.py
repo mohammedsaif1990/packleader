@@ -337,6 +337,11 @@ def _build_parser() -> argparse.ArgumentParser:
     implement_parser.add_argument("--root", default=".", help="project root")
     implement_parser.add_argument("--member", default=None, help="member id")
     implement_parser.add_argument("--round", type=int, default=None, help="round number")
+    implement_parser.add_argument(
+        "--accept", action="store_true",
+        help="keep the work of a FAILED try: mark the implement step DONE "
+        "once you have checked the report and the files",
+    )
     gate_parser = sub.add_parser("gate", help="run a member's gates on an implemented round")
     gate_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     gate_parser.add_argument("names", nargs="+", help="gate names to run")
@@ -1160,6 +1165,11 @@ def main(argv=None) -> int:
         )
     if args.command == "implement":
         from . import implement as _implement
+        if args.accept:
+            return _implement.accept(
+                args.root, args.batch_dir, member=args.member,
+                round_n=args.round,
+            )
         return _implement.start(
             args.root, args.batch_dir, member=args.member,
             round_n=args.round,
