@@ -262,6 +262,7 @@ def run(root, batch_dir, message, member=None, round_n=None, push=False) -> int:
                 up_err = remote_git.upload(host, tmp_path, remote_path)
                 if up_err is not None:
                     print("FAIL upload message: %s" % up_err)
+                    print("NOTE nothing was committed; run pl commit again when the host answers")
                     print("commit: fail")
                     return 1
                 commit_out, commit_err = git(

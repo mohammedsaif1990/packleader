@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import shlex
 import subprocess
+import sys
+import time
 
 from .jobs import JobError
 
@@ -259,6 +261,9 @@ def write_ignore(host, wt):
     return _split(out, "write .gitignore")
 
 
+UPLOAD_RETRY_WAIT_S = 5
+
+
 def _scp(argv):
     """Run scp; return ``(returncode, stderr stripped)``."""
     try:
@@ -296,7 +301,17 @@ def upload(host, local_file, remote_path):
     ]
     code, err_text = _scp(argv)
     if code != 0:
-        return err_text or ("scp exited %d" % code)
+        first = err_text or ("scp exited %d" % code)
+        print(
+            "NOTE scp to %s failed (%s); trying once more in %s s"
+            % (host.ssh, first, UPLOAD_RETRY_WAIT_S),
+            file=sys.stderr,
+        )
+        time.sleep(UPLOAD_RETRY_WAIT_S)
+        code, err_text = _scp(argv)
+        if code != 0:
+            return err_text or ("scp exited %d" % code)
+        return None
     return None
 
 

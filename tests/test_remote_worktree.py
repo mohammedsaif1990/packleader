@@ -405,7 +405,7 @@ class T8ScpFailureTest(unittest.TestCase):
             )
             with mock.patch("packleader.remote_git._remote", fake), mock.patch(
                 "packleader.remote_git._scp", return_value=(1, "denied")
-            ):
+            ), mock.patch("packleader.remote_git.UPLOAD_RETRY_WAIT_S", 0):
                 (code, _out, err) = _cap_call(put.run, root, batch_dir, brief, "fix1", "app")
             self.assertEqual(code, 2)
             self.assertIn("denied", err)
