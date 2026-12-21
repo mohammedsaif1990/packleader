@@ -289,6 +289,24 @@ def _block_reason(kind, line) -> str:
     return "\n".join(lines)
 
 
+def _log_model(home, root, p, detail, sent_back) -> None:
+    """Log one nag model decision (BL-163); never raises."""
+    try:
+        nag_model.log_decision(
+            home,
+            {
+                "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "root": os.path.normcase(os.path.abspath(root)),
+                "p": p,
+                "reason": detail.get("reason", "unknown"),
+                "ms": detail.get("ms"),
+                "sent_back": sent_back,
+            },
+        )
+    except Exception:
+        pass
+
+
 def _run_block(stream, home=None, out=None) -> int:
     """Run the Stop hook; print nothing or one block line, always return 0.
 
@@ -323,17 +341,23 @@ def _run_block(stream, home=None, out=None) -> int:
             merge_ok, push_ok = _auto_flags(root)
             message = data.get("last_assistant_message")
             p = None
-            if nag_model.enabled(root):
-                p = nag_model.ask(message, root, merge_ok, push_ok)
+            detail: dict = {}
+            model_on = nag_model.enabled(root)
+            if model_on:
+                p = nag_model.ask(message, root, merge_ok, push_ok, detail=detail)
             if p is not None:
                 if p >= nag_model.THRESHOLD:
+                    _log_model(home, root, p, detail, True)
                     out.write(
                         json.dumps({"decision": "block", "reason": _model_reason(p)})
                         + "\n"
                     )
                     return 0
+                _log_model(home, root, p, detail, False)
             else:
                 question = _open_question(message, merge_ok, push_ok)
+                if model_on:
+                    _log_model(home, root, p, detail, question != "")
                 if question != "":
                     out.write(
                         json.dumps({"decision": "block", "reason": _decide_reason(question)})

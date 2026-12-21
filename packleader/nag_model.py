@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
+import urllib.error
 import urllib.request
+from pathlib import Path
 
 from . import config, policy
 
@@ -15,6 +18,7 @@ MODEL = "gemini-decision-2"
 THRESHOLD = 0.5
 TIMEOUT_S = 3
 TAIL_CHARS = 2000
+LOG_MAX_BYTES = 1_000_000
 KEY_ENV = "GEMINI_API_KEY"
 MODEL_ENV = "PACKLEADER_NAG_MODEL"
 QUESTION_NAME = "self_ask"
@@ -102,16 +106,45 @@ def question_for(root, merge_ok=False, push_ok=False) -> str:
     return text
 
 
-def ask(text, root, merge_ok=False, push_ok=False) -> float | None:
+def log_decision(home, row) -> None:
+    """Append one decision row to <home>/.packleader/nag/decisions.jsonl (BL-163)."""
+    try:
+        base = Path(home) if home is not None else Path.home()
+        target = base / ".packleader" / "nag" / "decisions.jsonl"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            size = target.stat().st_size
+        except OSError:
+            size = None
+        if size is not None and size > LOG_MAX_BYTES:
+            try:
+                os.replace(target, target.with_name("decisions.jsonl.1"))
+            except OSError:
+                pass
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+    except Exception:
+        return None
+
+
+def ask(text, root, merge_ok=False, push_ok=False, detail=None) -> float | None:
     """Probability that the reply asks the owner something the agent can decide, or None when the model cannot answer (no key, no scrub file, timeout, error)."""
+    def _fill(reason, ms):
+        if detail is not None:
+            detail["reason"] = reason
+            detail["ms"] = ms
+
     try:
         if not isinstance(text, str) or text.strip() == "":
+            _fill("no_text", None)
             return None
         key = os.environ.get(KEY_ENV, "").strip()
         if key == "":
+            _fill("no_key", None)
             return None
         loaded = config.load(root)
         if loaded.errors:
+            _fill("config", None)
             return None
         data = loaded.data
         if isinstance(data, dict) and isinstance(data.get("nag"), dict):
@@ -127,8 +160,10 @@ def ask(text, root, merge_ok=False, push_ok=False) -> float | None:
                 path = os.path.join(root, scrub_file)
             words = read_words(path)
             if words is None:
+                _fill("scrub_file", None)
                 return None
         else:
+            _fill("scrub_file", None)
             return None
         body = {
             "model": MODEL,
@@ -146,13 +181,44 @@ def ask(text, root, merge_ok=False, push_ok=False) -> float | None:
             headers={"x-goog-api-key": key, "Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
-            answer = json.loads(response.read().decode("utf-8"))
-        value = answer["answers"][QUESTION_NAME]["noul"]
+        start = time.monotonic()
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+                raw = response.read()
+            ms = int((time.monotonic() - start) * 1000)
+        except Exception as exc:
+            ms = int((time.monotonic() - start) * 1000)
+            if isinstance(exc, TimeoutError):
+                _fill("timeout", ms)
+                return None
+            if isinstance(exc, urllib.error.URLError) and isinstance(
+                getattr(exc, "reason", None), TimeoutError
+            ):
+                _fill("timeout", ms)
+                return None
+            _fill("error", ms)
+            return None
+        try:
+            answer = json.loads(raw.decode("utf-8"))
+        except Exception:
+            _fill("bad_answer", ms)
+            return None
+        try:
+            value = answer["answers"][QUESTION_NAME]["noul"]
+        except (KeyError, TypeError, IndexError):
+            _fill("bad_answer", ms)
+            return None
         if isinstance(value, bool) or not isinstance(value, (int, float)):
+            _fill("bad_answer", ms)
             return None
         if not 0 <= value <= 1:
+            _fill("bad_answer", ms)
             return None
+        _fill("answer", ms)
         return float(value)
     except Exception:
+        try:
+            _fill("error", None)
+        except Exception:
+            pass
         return None

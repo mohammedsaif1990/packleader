@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -613,6 +614,80 @@ def install_commands(home=None) -> dict:
         return {name: "skipped" for name, _text in COMMAND_FILES}
 
 
+def _nag_model_summary(root, home, days, today):
+    """Summarise nag model decisions for `root` over the trend window (BL-163)."""
+    try:
+        from . import nag_model as _nag_model
+
+        base = _home_base(home) / ".packleader" / "nag"
+        rows = []
+        for name in ("decisions.jsonl.1", "decisions.jsonl"):
+            try:
+                text = (base / name).read_text(encoding="utf-8")
+            except Exception:
+                continue
+            for line in text.splitlines():
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                at = row.get("at")
+                try:
+                    at_date = datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").date()
+                except (TypeError, ValueError):
+                    continue
+                rows.append((row, at_date))
+        today_date = _today_date(today)
+        since = today_date - timedelta(days=days - 1)
+        wanted = os.path.normcase(os.path.abspath(str(root)))
+        kept = [
+            row
+            for row, at_date in rows
+            if row.get("root") == wanted and since <= at_date <= today_date
+        ]
+        if not kept:
+            if _nag_model.enabled(root):
+                return {
+                    "calls": 0,
+                    "answered": 0,
+                    "sent_back": 0,
+                    "fallbacks": {},
+                    "p50_ms": None,
+                    "p95_ms": None,
+                }
+            return None
+        fallbacks: dict = {}
+        for row in kept:
+            reason = row.get("reason")
+            if reason != "answer":
+                fallbacks[reason] = fallbacks.get(reason, 0) + 1
+        mss = sorted(
+            row.get("ms")
+            for row in kept
+            if isinstance(row.get("ms"), int)
+            and not isinstance(row.get("ms"), bool)
+        )
+        if mss:
+            n = len(mss)
+            p50 = mss[math.ceil(0.5 * n) - 1]
+            p95 = mss[math.ceil(0.95 * n) - 1]
+        else:
+            p50 = None
+            p95 = None
+        return {
+            "calls": len(kept),
+            "answered": sum(1 for row in kept if row.get("reason") == "answer"),
+            "sent_back": sum(1 for row in kept if row.get("sent_back") is True),
+            "fallbacks": fallbacks,
+            "p50_ms": p50,
+            "p95_ms": p95,
+        }
+    except Exception:
+        return None
+
+
 def collect(root, home=None, transcripts=None, days=7, today=None, trend=False) -> dict:
     """Collect read-only health findings for `root`."""
     findings: list = []
@@ -642,6 +717,7 @@ def collect(root, home=None, transcripts=None, days=7, today=None, trend=False) 
             }
             for d in counts
         ]
+        result["nag_model"] = _nag_model_summary(root, home, days, today)
         return result
     _check_sessions(root, home, transcripts, days, today, findings, ok)
     return {"root": root_str, "findings": findings, "ok": ok}
@@ -661,6 +737,41 @@ def _append_trend(data, lines: list) -> None:
                 entry.get("no_footer"),
                 entry.get("asks_go"),
                 entry.get("sleeps"),
+            )
+        )
+    nag_model = data.get("nag_model")
+    if isinstance(nag_model, dict):
+        count = len(trend)
+        calls = nag_model.get("calls", 0)
+        if not calls:
+            lines.append(
+                "Nag model (last %d days): no decisions logged" % count
+            )
+            return
+        fallbacks = nag_model.get("fallbacks") or {}
+        if fallbacks:
+            fail_text = ", ".join(
+                "%s %s" % (reason, fallbacks[reason])
+                for reason in sorted(fallbacks)
+            )
+        else:
+            fail_text = "none"
+        if nag_model.get("p50_ms") is None:
+            latency = "n/a"
+        else:
+            latency = "p50 %d ms, p95 %d ms" % (
+                nag_model.get("p50_ms"),
+                nag_model.get("p95_ms"),
+            )
+        lines.append(
+            "Nag model (last %d days): %d calls, %d answered by gemini-decision-2, %d sent back; fallbacks: %s; latency %s"
+            % (
+                count,
+                calls,
+                nag_model.get("answered", 0),
+                nag_model.get("sent_back", 0),
+                fail_text,
+                latency,
             )
         )
 
