@@ -3,6 +3,18 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.26 (2026-12-21)
+
+- `pl implement --accept` keeps the work of a FAILED try once you have checked it: it needs the report and a changed file, and on a local round the changed Python files must compile; the FAILED output and the round refusal name it
+- `pl commit` and the tree check work when the project's git ignore rules list `.radarhound`
+- `pl plan new` writes the Do item limit (`[judge] max_items`, default 5) into the brief skeleton; the manual documents `max_items`
+- `pl upgrade install` retries with `--force`, which rebuilds a half-removed tool env, and prints the recover command when it still fails
+- `pl nag` sees task notices that arrive mid-turn, so it no longer says a finished task is still running
+- `pl guard-sleep` does not count a `sleep` inside a heredoc or a PowerShell here-string, unless the heredoc feeds a shell
+- A remote round's commit retries the scp copy of the message once
+- `pl judge run` does not read cites inside fenced code
+- `pl rules check` prints the found and current rules versions, whether the SessionStart hook delivers the rules, and "not a product folder" outside a product
+
 ## 0.0.25 (2026-12-19)
 
 - `pl nag` can ask Google's gemini-decision-2 whether a reply asks the owner something the agent could decide; opt in with `[nag] model = "gemini"` in product.toml or `PACKLEADER_NAG_MODEL=gemini`, with a key in `GEMINI_API_KEY`. E-mails and `nag.scrub_file` words are blanked out before the call; without a key, on a timeout or any error the built-in check decides. Off by default
