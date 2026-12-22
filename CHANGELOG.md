@@ -3,6 +3,11 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.27 (2026-12-22)
+
+- `pl nag` logs every yes/no model decision to `~/.packleader/nag/decisions.jsonl` (time, project, p, reason, latency, sent back or not); the file rotates at 1 MB
+- `pl health --trend` adds a Nag model line per project: calls, answers, send-backs, fallbacks and p50/p95 latency
+
 ## 0.0.26 (2026-12-21)
 
 - `pl implement --accept` keeps the work of a FAILED try once you have checked it: it needs the report and a changed file, and on a local round the changed Python files must compile; the FAILED output and the round refusal name it
