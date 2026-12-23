@@ -15,7 +15,7 @@ from packleader.jobs import JobError
 _POSIX_NAMES = ("Linux", "Darwin", "FreeBSD", "OpenBSD", "NetBSD")
 
 
-def run_sh(alias, text, host_dir=None) -> str:
+def run_sh(alias, text, host_dir=None, limit_s=None) -> str:
     """Run *text* with ``sh -s`` on the host, return its stdout."""
     if host_dir is None:
         d_line = 'd="$(pwd)/.packleader/jobs"\n'
@@ -31,7 +31,7 @@ def run_sh(alias, text, host_dir=None) -> str:
         alias,
         "sh -s",
     ]
-    return remote_win._run(alias, argv, input=data).rstrip()
+    return remote_win._run(alias, argv, input=data, limit_s=limit_s).rstrip()
 
 
 def start(alias, job_id, argv, cwd, host_dir=None) -> int:
@@ -116,6 +116,25 @@ def state(alias, job_id, pid, host_dir=None):
     if alive_s == "1":
         return JobState("RUNNING", None, "")
     return JobState("DIED", None, "no process")
+
+
+def states(alias, pairs, host_dir=None, limit_s=None) -> dict:
+    """Read the state of each (job id, pid) of *pairs* with one call; return {job id: JobState}."""
+    script = "\n".join(
+        [
+            "for p in %s; do if kill -0 $p 2>/dev/null; then echo \"LIVE $p\"; fi; done"
+            % " ".join("%d" % pid for _, pid in pairs),
+            'for f in "$d"/*.done; do',
+            'if [ -f "$f" ]; then',
+            'f="${f%.done}"; rc=""',
+            'if [ -f "$f.rc" ]; then read -r rc < "$f.rc"; fi',
+            'echo "DONE ${f##*/} ${rc:--}"',
+            "fi",
+            "done",
+            "echo END",
+        ]
+    )
+    return remote_win.read_states(alias, run_sh(alias, script, host_dir=host_dir, limit_s=limit_s), pairs)
 
 
 def stop(alias, job_id, pid, host_dir=None) -> bool:

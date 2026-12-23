@@ -68,8 +68,11 @@ def scp_argv() -> list:
     return _program_argv("PACKLEADER_SCP", "scp")
 
 
-def _run(alias: str, argv: list, input=None) -> str:
-    """Run *argv*, apply banner/error rules, return filtered stdout text."""
+def _run(alias: str, argv: list, input=None, limit_s=None) -> str:
+    """Run *argv*, apply banner/error rules, return filtered stdout text.
+
+    With *limit_s* the command gets that many seconds and one try.
+    """
     for attempt in range(len(_CONNECT_RETRY_WAITS) + 1):
         if input is not None:
             try:
@@ -77,7 +80,10 @@ def _run(alias: str, argv: list, input=None) -> str:
                     argv,
                     capture_output=True,
                     input=input.encode("utf-8"),
+                    timeout=limit_s,
                 )
+            except subprocess.TimeoutExpired:
+                raise JobError("ssh %s: no answer in time" % alias)
             except OSError as exc:
                 raise JobError("ssh %s: %s" % (alias, exc))
             stdout = completed.stdout.decode("utf-8", errors="replace")
@@ -91,7 +97,10 @@ def _run(alias: str, argv: list, input=None) -> str:
                     encoding="utf-8",
                     errors="replace",
                     input=input,
+                    timeout=limit_s,
                 )
+            except subprocess.TimeoutExpired:
+                raise JobError("ssh %s: no answer in time" % alias)
             except OSError as exc:
                 raise JobError("ssh %s: %s" % (alias, exc))
             stdout = completed.stdout
@@ -106,7 +115,7 @@ def _run(alias: str, argv: list, input=None) -> str:
                 message = stripped
                 break
         joined = "\n".join(err_lines)
-        if completed.returncode == 255 and (_CONNECT_FAIL_RE.search(message) or _REFUSED_RE.search(joined)):
+        if limit_s is None and completed.returncode == 255 and (_CONNECT_FAIL_RE.search(message) or _REFUSED_RE.search(joined)):
             if attempt < len(_CONNECT_RETRY_WAITS):
                 time.sleep(_CONNECT_RETRY_WAITS[attempt])
                 continue
@@ -137,7 +146,7 @@ def ensure_dir(alias: str) -> None:
     _run(alias, argv)
 
 
-def run_ps(alias: str, text: str, host_dir=None) -> str:
+def run_ps(alias: str, text: str, host_dir=None, limit_s=None) -> str:
     """Run PowerShell *text* on the host inline, return its stdout."""
     if host_dir is None:
         d_line = "$d = Join-Path (Get-Location).Path '.packleader\\jobs'\n"
@@ -163,7 +172,7 @@ def run_ps(alias: str, text: str, host_dir=None) -> str:
         alias,
         cmd,
     ]
-    return _run(alias, ssh).rstrip()
+    return _run(alias, ssh, limit_s=limit_s).rstrip()
 
 
 def fetch(alias: str, name: str, local_path, host_dir=None, keep_time=False) -> None:
@@ -269,6 +278,48 @@ def state(alias, job_id, pid, host_dir=None):
     if alive_s == "1":
         return JobState("RUNNING", None, "")
     return JobState("DIED", None, "no process")
+
+
+def read_states(alias, text, pairs) -> dict:
+    """Return {job id: JobState} for each (job id, pid) of *pairs* from a host's answer.
+
+    The answer has a line `LIVE <pid>` per process, a line `DONE <job id> <rc>` per finished job and a last line `END`.
+    """
+    from packleader.jobs import JobState
+
+    lines = [line.split(None, 2) for line in text.splitlines() if line.strip()]
+    if not lines or lines[-1] != ["END"]:
+        raise JobError("ssh %s: bad state reply" % alias)
+    live = {parts[1] for parts in lines if parts[0] == "LIVE"}
+    done = {parts[1]: parts[2] for parts in lines if parts[0] == "DONE" and len(parts) == 3}
+    found = {}
+    for job_id, pid in pairs:
+        if job_id in done:
+            try:
+                found[job_id] = JobState("DONE", int(done[job_id]), "")
+            except ValueError:
+                found[job_id] = JobState("DIED", None, "bad rc file")
+        elif str(pid) in live:
+            found[job_id] = JobState("RUNNING", None, "")
+        else:
+            found[job_id] = JobState("DIED", None, "no process")
+    return found
+
+
+def states(alias, pairs, host_dir=None, limit_s=None) -> dict:
+    """Read the state of each (job id, pid) of *pairs* with one call; return {job id: JobState}."""
+    script = "\n".join(
+        [
+            'Get-Process | ForEach-Object { [Console]::WriteLine("LIVE " + $_.Id) }',
+            "if (Test-Path -LiteralPath $d) { foreach ($f in [IO.Directory]::GetFiles($d, '*.done')) {",
+            "$rc = '-'; $rcPath = [IO.Path]::ChangeExtension($f, '.rc')",
+            "if (Test-Path -LiteralPath $rcPath) { $t = ([IO.File]::ReadAllText($rcPath)).Trim(); if ($t -ne '') { $rc = $t } }",
+            '[Console]::WriteLine("DONE " + [IO.Path]::GetFileNameWithoutExtension($f) + " " + $rc)',
+            "} }",
+            '[Console]::WriteLine("END")',
+        ]
+    )
+    return read_states(alias, run_ps(alias, script, host_dir=host_dir, limit_s=limit_s), pairs)
 
 
 def stop(alias, job_id, pid, host_dir=None) -> bool:

@@ -50,6 +50,8 @@ EXIT_CODES = {"DONE": 0, "FAILED": 1, "DIED": 2, "SILENT": 3, "APPROVAL": 4, "ST
 
 HOST_LOST_S = 900
 
+HOST_ASK_S = 15
+
 TAIL_LINES = 40
 
 _TAG_RE = re.compile(r"[A-Za-z0-9_.-]{1,40}\Z")
@@ -516,6 +518,21 @@ def pid_alive(pid: int) -> bool:
         return True
 
 
+def _kept_end(jobs_dir: Path, job_id: str) -> JobState | None:
+    """Return the end of a host job as this machine once read it, or None."""
+    rc = _read_int_file(jobs_dir / (job_id + ".hostrc"))[1]
+    return None if rc is None else JobState("DONE", rc, "")
+
+
+def _keep_end(jobs_dir: Path, job_id: str, current: JobState) -> None:
+    """Keep the exit code of a host job that is DONE, so the host is not asked again."""
+    if current.name == "DONE":
+        try:
+            (jobs_dir / (job_id + ".hostrc")).write_text("%d\n" % current.rc, encoding="utf-8")
+        except OSError:
+            pass
+
+
 def state(root, job_id: str) -> JobState:
     jobs_dir = _jobs_dir(root)
     if not (jobs_dir / (job_id + ".json")).exists():
@@ -526,7 +543,11 @@ def state(root, job_id: str) -> JobState:
         present, pid = _read_int_file(jobs_dir / (job_id + ".pid"))
         if not present or pid is None:
             return JobState("DIED", None, "no pid")
-        return runner.state(data.get("host"), job_id, pid, host_dir=data.get("host_dir"))
+        current = _kept_end(jobs_dir, job_id)
+        if current is None:
+            current = runner.state(data.get("host"), job_id, pid, host_dir=data.get("host_dir"))
+            _keep_end(jobs_dir, job_id, current)
+        return current
     if (jobs_dir / (job_id + ".done")).exists():
         present, value = _read_int_file(jobs_dir / (job_id + ".rc"))
         if present and value is not None:
@@ -556,31 +577,67 @@ def state(root, job_id: str) -> JobState:
     return JobState("DIED", None, "no process")
 
 
-def listing(root) -> list:
+def states(root, ids):
+    """Yield (host, {job id: JobState}): first what is known here (host None), then one pair per host.
+
+    Each host gets HOST_ASK_S seconds. The jobs it gave no state for are UNKNOWN, with the reason as detail.
+    """
     jobs_dir = _jobs_dir(root)
-    ids = sorted(
-        p.stem for p in jobs_dir.glob("*.json") if p.is_file()
-    )
-    out = []
+    known, asks = {}, {}
     for job_id in ids:
-        try:
-            current = state(root, job_id)
-            name = current.name
-            rc = current.rc
-        except JobError:
-            name = "UNKNOWN"
-            rc = None
         data = _read_json(jobs_dir, job_id)
-        try:
-            started = float(data.get("started", 0.0))
-        except (TypeError, ValueError):
-            started = 0.0
-        cwd = data.get("cwd")
-        if not isinstance(cwd, str):
-            cwd = ""
-        out.append((job_id, name, rc, started, cwd))
-    out.sort(key=lambda item: item[0])
-    return out
+        host = data.get("host")
+        present, pid = _read_int_file(jobs_dir / (job_id + ".pid"))
+        if host is None or pid is None or _kept_end(jobs_dir, job_id) is not None:
+            try:
+                known[job_id] = state(root, job_id)
+            except JobError as exc:
+                known[job_id] = JobState("UNKNOWN", None, str(exc))
+        else:
+            place = (_host_runner(data), data.get("host_dir"))
+            asks.setdefault(host, {}).setdefault(place, []).append((job_id, pid))
+    yield None, known
+    for host, places in asks.items():
+        yield host, _ask_host(jobs_dir, host, places)
+
+
+def _ask_host(jobs_dir: Path, host, places) -> dict:
+    """Return {job id: JobState} for the jobs of one host, with one call per jobs folder there."""
+    end = time.monotonic() + HOST_ASK_S
+    found, problem = {}, ""
+    for (runner, host_dir), pairs in places.items():
+        answer = {}
+        if not problem:
+            try:
+                answer = runner.states(host, pairs, host_dir=host_dir, limit_s=max(end - time.monotonic(), 1))
+            except JobError as exc:
+                problem = str(exc)
+        for job_id, _pid in pairs:
+            found[job_id] = answer.get(job_id) or JobState("UNKNOWN", None, problem)
+            _keep_end(jobs_dir, job_id, found[job_id])
+    return found
+
+
+def listing(root):
+    """Yield (host, rows, problem) for each pair of `states`; a row is (id, name, rc, started, cwd)."""
+    jobs_dir = _jobs_dir(root)
+    ids = sorted(p.stem for p in jobs_dir.glob("*.json") if p.is_file())
+    for host, found in states(root, ids):
+        rows, problem = [], ""
+        for job_id in sorted(found):
+            current = found[job_id]
+            if current.name == "UNKNOWN":
+                problem = current.detail
+            data = _read_json(jobs_dir, job_id)
+            try:
+                started = float(data.get("started", 0.0))
+            except (TypeError, ValueError):
+                started = 0.0
+            cwd = data.get("cwd")
+            if not isinstance(cwd, str):
+                cwd = ""
+            rows.append((job_id, current.name, current.rc, started, cwd))
+        yield host, rows, problem
 
 
 def _write_stop_marker(jobs_dir: Path, job_id: str) -> None:

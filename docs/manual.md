@@ -203,6 +203,8 @@ pl status                                        # running, done and stalled job
 The rule for the session is: start it in the background, start the next independent task, and
 let the notice wake you. A job that produces no output for a long time is marked as stalled.
 
+pl job list and pl status ask each host once, for about 15 seconds. pl job list prints the jobs of this machine first; when a host gives no answer, its jobs are UNKNOWN (also shown with --running) and one line on stderr names the host and the reason.
+
 When the host of a remote job gives no answer for 15 minutes, pl wait and pl watch end with a LOST line and exit code 6. The job may still run there: run the same pl wait again.
 
 ## Policy

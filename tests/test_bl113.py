@@ -22,7 +22,8 @@ class JobListTest(unittest.TestCase):
         with temp_dir(prefix="pl-test-bl113a-t1-") as tmp:
             _mk_done(tmp, "j20261201-100000-build", rc=3)
             _mk_running(tmp, "j20261201-110000-test")
-            items = jobs.listing(tmp)
+            ((host, items, problem),) = jobs.listing(tmp)
+            self.assertEqual((host, problem), (None, ""))
             self.assertEqual(len(items), 2)
             self.assertEqual(items[0][:3], ("j20261201-100000-build", "DONE", 3))
             self.assertEqual(items[1][:2], ("j20261201-110000-test", "RUNNING"))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import time
 from pathlib import Path
@@ -130,16 +131,11 @@ def collect(root, peek=False, backlog=None) -> dict:
         names = []
     done_all: list = []
     ongoing: list = []
+    states: dict = {}
+    for _host, found in jobs.states(root, names):
+        states.update(found)
     for job_id in names:
-        try:
-            current = jobs.state(root, job_id)
-            name = current.name
-            rc = current.rc
-            detail = current.detail
-        except jobs.JobError as exc:
-            name = "UNKNOWN"
-            rc = None
-            detail = str(exc)
+        name, rc, detail = dataclasses.astuple(states[job_id])
         data = jobs._read_json(jobs_dir, job_id)
         argv = data.get("argv", [])
         if not isinstance(argv, list):
