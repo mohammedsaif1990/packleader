@@ -276,6 +276,7 @@ In Claude Code, `/pl-config` does the same (install it with `pl health --install
 | `test_cmd`, `test_globs` | The command and the file patterns for the red run in `pl verify` |
 | `busy_rc` | An exit code (1-255) that your `test_cmd` returns when it could not run, for example while another build holds the machine. `pl verify` then reports the red run as not run and fails the round, instead of reading that code as red. Without it verify can only judge by the output, and says "red-on-base not shown" |
 | `known_failures`, `gate_retry` | Tests that are known to fail on the base, and a retry count for flaky gates |
+| `gates_serial` | `true`: `pl round` runs the member's gates one after the other, in the order they stand in `gates`, and stops at the first one that fails; `pl gate` takes one name at a time and refuses while another gate of the round runs. For gates that share a build folder or a checkout. Default `false`: all start at once |
 | `[roles.judge]`, `[roles.inventory]`, `[roles.implementer]` | Which agent takes each role: `agent`, `model`, `effort`, `fallback` |
 | `[hosts.<name>]` | A remote machine: `ssh` (an alias from your ssh config), `os`, `shell`, `work_root`, `live_paths`, `busy`, `busy_wait` (minutes `pl gate` waits for a busy process to end; 0 or unset refuses at once) |
 | `[agents.<name>]` | Your own agent template: `rw`, `ro`, `model`, `effort`, `env`, `fallback_patterns`, `timeout_s`, `host` |

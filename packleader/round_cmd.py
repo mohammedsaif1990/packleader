@@ -160,7 +160,8 @@ def _run(root, batch_dir, message, member, round_n, poll_s,
     gates_cfg = cfg_entry.get("gates")
     if not isinstance(gates_cfg, dict):
         gates_cfg = {}
-    declared = sorted(gates_cfg)
+    serial = cfg_entry.get("gates_serial") is True
+    declared = list(gates_cfg) if serial else sorted(gates_cfg)
     if not declared:
         print("round: gates none")
     else:
@@ -174,12 +175,12 @@ def _run(root, batch_dir, message, member, round_n, poll_s,
                 % (name, taken[name])
             )
         rest = [name for name in declared if name not in taken]
-        if not rest:
-            rc = 0
-        else:
+        rc = 0
+        if rest:
             for name in sorted(taken):
                 _wait_state(root, taken[name], poll_s)
-            rc = gate.start(root, batch, rest, member=member, round_n=n)
+            if not serial:
+                rc = gate.start(root, batch, rest, member=member, round_n=n)
         if rc != 0:
             _print_still_running(root, batch, member, n)
             print("round: stopped at gates (rc %d)" % rc)
@@ -192,7 +193,20 @@ def _run(root, batch_dir, message, member, round_n, poll_s,
         if isinstance(retry_cfg, bool) or not isinstance(retry_cfg, int):
             retry_cfg = 0
         failures = 0
+        not_run = []
         for name in declared:
+            if serial and name in rest:
+                if failures:
+                    not_run.append(name)
+                    continue
+                rc = gate.start(root, batch, [name], member=member, round_n=n)
+                if rc != 0:
+                    waiting = [item for item in declared if item in rest]
+                    print("round: gates not run: %s" % ", ".join(waiting[waiting.index(name):]))
+                    _print_still_running(root, batch, member, n)
+                    print("round: stopped at gates (rc %d)" % rc)
+                    return rc
+                jobs_map = _gates_jobs_map(batch, member, n)
             job_id = jobs_map.get(name)
             if not isinstance(job_id, str) or not job_id:
                 print("round: gate %s DIED rc -" % name)
@@ -277,6 +291,8 @@ def _run(root, batch_dir, message, member, round_n, poll_s,
             print("round: gate %s %s rc %s" % (name, kind, rc_text))
             _print_report(last_found, last_text)
             failures += 1
+        if not_run:
+            print("round: gates not run: %s" % ", ".join(not_run))
         if failures:
             _print_still_running(root, batch, member, n)
             print("round: stopped at gates (rc 1)")

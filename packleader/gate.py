@@ -228,6 +228,36 @@ def take_up(root, batch_dir, names, member, round_n) -> dict:
     }
 
 
+def _serial_refusal(root, member, steps, names):
+    """Return why these gates of a `gates_serial` member cannot start now."""
+    if len(names) > 1:
+        return (
+            "member %s has gates_serial: name one gate at a time, "
+            "or run them all in turn with pl round" % member
+        )
+    step = steps.get("gates")
+    kept = step.get("jobs") if isinstance(step, dict) else None
+    if not isinstance(kept, dict):
+        return None
+    for name, job_id in sorted(kept.items()):
+        if not isinstance(job_id, str) or not job_id:
+            continue
+        try:
+            running = jobs.state(root, job_id).name == "RUNNING"
+        except (jobs.JobError, OSError) as exc:
+            if not jobs.on_host(root, job_id):
+                continue
+            return "cannot tell whether gate %s still runs: job %s: %s" % (
+                name, job_id, exc
+            )
+        if running:
+            return (
+                "member %s has gates_serial and gate %s still runs; "
+                "wait with: pl wait %s" % (member, name, job_id)
+            )
+    return None
+
+
 def start(root, batch_dir, names, member=None, round_n=None) -> int:
     """Start a member's gates detached on an implemented round; exit code."""
     loaded = config.load(root)
@@ -259,6 +289,11 @@ def start(root, batch_dir, names, member=None, round_n=None) -> int:
         entry = members_cfg.get(member)
         if isinstance(entry, dict):
             cfg_entry = entry
+    if cfg_entry.get("gates_serial") is True:
+        refusal = _serial_refusal(root, member, steps, names)
+        if refusal is not None:
+            _error(refusal)
+            return 2
     host_name = rnd.get("host")
     if host_name:
         from . import remote_git as _remote_git

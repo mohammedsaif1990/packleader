@@ -29,7 +29,7 @@ _HOST_FIELDS = ("ssh", "os", "work_root", "shell", "live_paths", "busy", "busy_w
 _MEMBER_FIELDS = (
     "role", "base", "path", "remote", "forge", "host", "gates",
     "test_cmd", "busy_rc", "test_globs", "known_failures", "gate_retry",
-    "gate_cwd", "judge_path",
+    "gate_cwd", "gates_serial", "judge_path",
 )
 
 
@@ -492,6 +492,13 @@ def validate(data) -> tuple[list[str], list[str]]:
                     errors.append(
                         "%s.gate_retry: expected int 0-3" % dotted
                     )
+            if "gates_serial" in table and not isinstance(
+                table["gates_serial"], bool
+            ):
+                errors.append(
+                    "%s.gates_serial: expected bool, got %s"
+                    % (dotted, _type_name(table["gates_serial"]))
+                )
     from .agents.shipped import SHIPPED
 
     agents_data: dict = {}
