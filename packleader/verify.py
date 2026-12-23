@@ -16,6 +16,7 @@ from pathlib import Path
 from . import config, fingerprint
 from . import remote_git
 from . import verify_remote
+from . import verify_tests
 from .judge import gate as _judge_gate
 from .pipeline import rounds, state
 
@@ -740,6 +741,20 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
             ).read_bytes().decode("utf-8", errors="replace")
         except OSError:
             report_text = None
+
+    def _text_at(sha, path):
+        """Return the text of `path` at commit `sha`, or now when `sha` is None."""
+        if host_name:
+            raw = verify_remote.read_rel(host, worktree, sha or tree, path)
+        elif sha:
+            raw = _git_bytes(worktree, "show", "%s:%s" % (sha, path))[0]
+        else:
+            try:
+                raw = wt_path.joinpath(*path.split("/")).read_bytes()
+            except OSError:
+                raw = None
+        return None if raw is None else raw.decode("utf-8", errors="replace")
+
     fails = []
     if report_text is None or not report_text.strip():
         fails.append("report %s is missing or empty" % report_rel)
@@ -834,6 +849,16 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                 flags.append("%s: %s" % (path, keyword))
     if scope == "flag":
         flags.extend(_scope_flags(brief_text, changed, hunks))
+        flags.extend(verify_tests.lost_flags(
+            brief_text,
+            {
+                path: (entry["removed"], entry["added_lines"])
+                for path, entry in changed.items()
+                if not entry["binary"] and _matches_globs(path, test_globs)
+            },
+            lambda path: _text_at(base_sha, path),
+            lambda path: _text_at(None, path),
+        ))
     has_bullets = _BRIEF_BULLET_RE.search(brief_text) is not None
     if host_name:
         new_tests = sorted(
