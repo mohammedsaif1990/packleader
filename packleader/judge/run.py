@@ -641,6 +641,7 @@ def judge(
         timeout_s = None
     def _started(job_id):
         print("judge try %d of at least %d: job %s started" % (n, MAX_TRIES, job_id), flush=True)
+        print("to cancel it: pl job stop %s" % job_id, flush=True)
     try:
         result = template.run_and_wait(
             root,

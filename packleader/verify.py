@@ -84,19 +84,19 @@ def _test_classes(paths):
 
 
 def _expand_test_cmd(test_cmd, paths):
-    """Expand `{tests}`/`{test_classes}`; None when no class name."""
+    """Expand `{tests}`, `{test_classes}` and `{test_classes:FLAG}`; None when no class name."""
     classes = _test_classes(paths)
-    if "{test_classes}" in test_cmd and not classes:
+    if "{test_classes" in test_cmd and not classes:
         return None
     quoted_paths = " ".join(_quote_test_arg(path) for path in paths)
-    quoted_classes = " ".join(classes)
 
     def repl(match):
         if match.group(0) == "{tests}":
             return quoted_paths
-        return quoted_classes
+        flag = match.group(1)
+        return " ".join("%s %s" % (flag, name) if flag else name for name in classes)
 
-    return re.sub(r"\{tests\}|\{test_classes\}", repl, test_cmd)
+    return config.TEST_CMD_RE.sub(repl, test_cmd)
 
 
 def _link_deps(wt_path, red_path):

@@ -16,6 +16,9 @@ JUDGE_EDIT_LINES_DEFAULT = 0
 _PRODUCT_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
+# {tests}, {test_classes} or, with a flag before each class, {test_classes:FLAG}
+TEST_CMD_RE = re.compile(r"\{tests\}|\{test_classes(?::([^{}\s]+))?\}")
+
 _OS_VALUES = ("windows", "linux", "macos")
 _SHELL_VALUES = ("powershell", "posix")
 _FORGE_VALUES = ("gitlab", "github", "none")
@@ -446,7 +449,7 @@ def validate(data) -> tuple[list[str], list[str]]:
                         "%s.test_cmd: expected str, got %s"
                         % (dotted, _type_name(test_cmd))
                     )
-                elif "{tests}" not in test_cmd and "{test_classes}" not in test_cmd:
+                elif not TEST_CMD_RE.search(test_cmd):
                     errors.append(
                         "%s.test_cmd: must contain {tests} or {test_classes}" % dotted
                     )

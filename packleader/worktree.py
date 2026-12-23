@@ -54,6 +54,38 @@ def _git(repo, *args):
     return ((proc.stdout or "").strip(), "")
 
 
+def _submodule_values(tree, field, *where):
+    """Return {submodule name: value} for one field of the submodules in a git config file."""
+    text, _err = _git(tree, "config", "-z", *where, "--get-regexp", r"^submodule\..*\.%s$" % field)
+    pairs = [item.partition("\n") for item in (text or "").split("\0") if item]
+    return {key[len("submodule."):-len(field) - 1]: value for key, _sep, value in pairs}
+
+
+def _near_submodules(tree, modules):
+    """Fill the submodules of tree from the copies that the main checkout holds in modules.
+
+    The caller still runs the plain update, which does what is left. Prints one line for each submodule.
+    """
+    paths = _submodule_values(tree, "path", "--file", ".gitmodules")
+    if not paths:
+        return
+    _git(tree, "submodule", "init")
+    urls = _submodule_values(tree, "url")
+    for name, path in paths.items():
+        if name not in urls:
+            continue
+        held = modules / name
+        done = None
+        if (held / "objects").is_dir():
+            done, _err = _git(tree, "submodule", "update", "--reference", str(held), "--", path)
+        if done is None:
+            print("submodule %s: no copy to take it from, git fetches it from %s" % (path, urls[name]), flush=True)
+        elif (tree / path / ".git").exists():
+            print("submodule %s: taken from %s" % (path, held), flush=True)
+            if (tree / path / ".gitmodules").is_file():
+                _near_submodules(tree / path, held / "modules")
+
+
 def _norm_path(path):
     """Normalize for worktree comparison (same shape as judge/run.py)."""
     text = str(Path(path).resolve()).replace("\\", "/")
@@ -466,6 +498,9 @@ def add(root, slug, member=None, base=None) -> int:
         _error(add_err)
         return 1
     if (wt_path / ".gitmodules").is_file():
+        common, _err = _git(repo_dir, "rev-parse", "--git-common-dir")
+        if common is not None:
+            _near_submodules(wt_path, Path(repo_dir) / common / "modules")
         done, sub_err = _git(wt_path, "submodule", "update", "--init", "--recursive")
         if done is None:
             print("packleader: warning: submodule init failed: %s; run git submodule update --init --recursive in %s" % (sub_err, wt_path), file=sys.stderr)
