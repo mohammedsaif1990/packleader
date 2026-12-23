@@ -35,6 +35,9 @@ _TEST_NAME_RE = re.compile(r"(?<![\w/\]])test_[A-Za-z0-9_]+(?![\w.])")
 _SCOPE_CITE_RE = re.compile(r"(?:([\w./-]+\.\w+)\s*)?:(\d+)(?:-(\d+))?")
 _PATTERN_RE = re.compile(r"`([^`\s:]*\*[^`\s:]*)`")
 _DOC_ENDS = (".md", ".rst", ".txt")
+_NO_TEST_RE = re.compile(
+    r"\s*(?:[-*]\s+)?No test\s*:?\s*Do\b((?:\s|,|and\b|Do\b|\d+\w?\b)+)"
+)
 _HUNK_RE = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+")
 CR_HINT = (
     "added lines end with CR: write these files again with LF line ends "
@@ -373,6 +376,41 @@ def _scope_named(text, path):
     return any(re.search(rule, path) for rule in _scope_patterns(text))
 
 
+def _evidence_files(brief_text, new_tests):
+    """Return the files of `new_tests` that the red evidence must name.
+
+    A file is left out when the test bullets do not name it and every Do step
+    that names it has a "No test: Do N" line. When that leaves no file, all count.
+    """
+    lines = brief_text.splitlines()
+    done = _judge_gate._section(lines, _judge_gate.DO_HEAD)
+    if done is None:
+        return new_tests
+    steps = {}
+    num = None
+    for line in lines[done[0] + 1:done[1]]:
+        hit = _judge_gate.STEP_RE.match(line)
+        if hit:
+            num = hit.group(1)
+        if num is not None and not _NO_TEST_RE.match(line):
+            steps.setdefault(num, []).append(line)
+    waived = set()
+    for line in lines:
+        hit = _NO_TEST_RE.match(line)
+        if hit:
+            waived.update(re.findall(r"\b\d+\b", hit.group(1)))
+    bullets = "\n".join(text for _, text in _judge_gate._bullets(lines))
+    needed = []
+    for path in new_tests:
+        named = {
+            num for num, body in steps.items()
+            if _scope_named("\n".join(body), path)
+        }
+        if not named or named - waived or _scope_named(bullets, path):
+            needed.append(path)
+    return needed or new_tests
+
+
 def _scope_patterns(text):
     """Return a regex for every file pattern that `text` holds as a code span.
 
@@ -602,6 +640,15 @@ def cr_precheck(loaded, rnd):
 
 def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=None) -> int:
     """Check the round diff for report/test and line-ending rules."""
+    return _check(root, batch_dir, member, round_n, no_red, red_evidence, False)
+
+
+def precheck(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=None) -> int:
+    """Run the checks of `run` that need no test run; speak and record only on a fail."""
+    return _check(root, batch_dir, member, round_n, no_red, red_evidence, True)
+
+
+def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int:
     loaded = config.load(root)
     if loaded.errors:
         for msg in loaded.errors:
@@ -919,7 +966,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
             text = ev_data.decode("utf-8", errors="replace")
             seen = set()
             missing = []
-            for path in new_tests:
+            for path in _evidence_files(brief_text, new_tests):
                 name = _test_name(path)
                 if not name or name in seen:
                     continue
@@ -959,7 +1006,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
             red_fail = "no test class name in the changed test files"
             fails.append(red_fail)
             red_on_base = {"rc": None, "ok": False}
-        else:
+        elif not early:
             if host_name:
                 timeout_s = _RED_TIMEOUT_S
                 try:
@@ -1011,6 +1058,8 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                             fails.append(red_fail)
                     finally:
                         _clear_redbase(worktree, red_path)
+    if early and not fails:
+        return 0
     total_added = sum(entry["added"] for entry in changed.values())
     total_removed = sum(entry["removed"] for entry in changed.values())
     outcome = "fail" if fails else "ok"

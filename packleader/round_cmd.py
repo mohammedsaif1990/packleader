@@ -177,6 +177,16 @@ def _run(root, batch_dir, message, member, round_n, poll_s,
         rest = [name for name in declared if name not in taken]
         rc = 0
         if rest:
+            rc = verify.precheck(
+                root, batch, member=member, round_n=n, no_red=no_red,
+                red_evidence=red_evidence,
+            )
+            if rc != 0:
+                if rc == 1:
+                    print("round: verify result in %s" % os.path.join(batch, "state.json"))
+                _print_still_running(root, batch, member, n)
+                print("round: stopped at verify before the gates (rc %d)" % rc)
+                return rc
             for name in sorted(taken):
                 _wait_state(root, taken[name], poll_s)
             if not serial:
