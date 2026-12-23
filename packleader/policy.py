@@ -132,6 +132,11 @@ def show(root=".") -> int:
                 % (policy["min_judge_score"], policy["max_review_fix_rounds"])
             )
         lines.append(
+            "declined: a Critical or Major finding that you declined still counts, until "
+            "a new review lists it under `suppressed` and no longer under `findings`; in a "
+            "high-risk domain it stays unresolved, so ask the owner"
+        )
+        lines.append(
             "action: when the round is clean, open the MR and merge it without "
             "asking the owner, then report; stop and ask the owner for any "
             "stop_for item; a merged card goes to %s"

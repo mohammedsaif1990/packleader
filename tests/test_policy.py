@@ -63,6 +63,12 @@ DEFAULT_STOPS = [
     "a test failure not proven pre-existing on the base",
 ]
 
+DECLINED = (
+    "declined: a Critical or Major finding that you declined still counts, until "
+    "a new review lists it under `suppressed` and no longer under `findings`; in a "
+    "high-risk domain it stays unresolved, so ask the owner\n"
+)
+
 DEFAULT_SHOW = (
     "auto_merge_when_clean: off\n"
     "min_judge_score: 8\n"
@@ -178,6 +184,7 @@ class ShowOnWithExtrasTest(unittest.TestCase):
             + "clean: judge score at least 9, diff verified, gates and tests green "
             "(failures proven pre-existing on the base), review with no Critical "
             "or Major finding and at most 1 review-driven fix rounds\n"
+            + DECLINED
             + "action: when the round is clean, open the MR and merge it without "
             "asking the owner, then report; stop and ask the owner for any "
             "stop_for item; a merged card goes to IN REVIEW\n"

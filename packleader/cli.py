@@ -203,7 +203,7 @@ def _build_parser() -> argparse.ArgumentParser:
     policy_verdict.add_argument("--diff-verified", action="store_true", default=False)
     policy_verdict.add_argument("--gates-green", action="store_true", default=False)
     policy_verdict.add_argument("--preexisting-ok", action="store_true", default=False)
-    policy_verdict.add_argument("--review-major", type=int, required=True)
+    policy_verdict.add_argument("--review-major", type=int, required=True, help="Critical and Major findings in the `findings` list of the last review")
     policy_verdict.add_argument("--review-fix-rounds", type=int, required=True)
     policy_verdict.add_argument("--stop", action="append", default=[])
     from . import nag_scan as _nag_scan
