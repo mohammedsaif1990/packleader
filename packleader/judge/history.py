@@ -10,16 +10,28 @@ SCORED = ("ok", "fail", "accepted")
 _NAME_HEX = 8
 
 
+def _home(folder) -> str:
+    # worktree imports plan, and plan imports this module
+    from .. import worktree
+    return worktree.main_folder(folder)
+
+
 def state_name(root, document) -> str:
     """Return the name of the state folder of `document`.
 
     A document directly in `root` keeps its file stem. Any other document gets
     its stem, a dash and eight hex digits of its path, so two documents with
-    one file name in two folders do not share their tries.
+    one file name in two folders do not share their tries. The copies of a
+    document in the linked worktrees of one checkout share one name.
     """
     stem = Path(str(document)).stem
-    doc = os.path.normcase(os.path.abspath(str(document)))
-    base = os.path.normcase(os.path.abspath(str(root)))
+    folder, name = os.path.split(os.path.abspath(str(document)))
+    paths = (folder, os.path.abspath(str(root)))
+    homes = (_home(paths[0]), _home(paths[1]))
+    if homes != paths:
+        homes = (os.path.realpath(homes[0]), os.path.realpath(homes[1]))
+    doc = os.path.normcase(os.path.join(homes[0], name))
+    base = os.path.normcase(homes[1])
     try:
         rel = os.path.relpath(doc, base)
     except ValueError:
@@ -31,22 +43,19 @@ def state_name(root, document) -> str:
     return "%s-%s" % (stem, digest[:_NAME_HEX])
 
 
+def store(root) -> Path:
+    """Return the folder that keeps the tries of every document of `root`."""
+    return Path(_home(root)) / ".packleader" / "judge"
+
+
 def state_dir(root, document) -> Path:
     """Return the state folder of `document`."""
-    return Path(root) / ".packleader" / "judge" / state_name(root, document)
+    return store(root) / state_name(root, document)
 
 
 def history_file(root, document) -> Path:
-    """Return the history file to read for `document`.
-
-    It is `history.json` in `state_dir`. When that file does not exist, it is
-    the file under the bare stem, where an earlier pl kept every document.
-    """
-    path = state_dir(root, document) / "history.json"
-    if path.exists():
-        return path
-    stem = Path(str(document)).stem
-    return Path(root) / ".packleader" / "judge" / stem / "history.json"
+    """Return the history file to read for `document`."""
+    return state_dir(root, document) / "history.json"
 
 
 def doc_copy(history_path, doc_sha1) -> Path:

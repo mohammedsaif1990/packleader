@@ -211,6 +211,23 @@ def _main_checkout(repo_dir):
     return None
 
 
+def main_folder(folder) -> str:
+    """Return the folder of the main checkout that `folder` stands for.
+
+    A folder in a linked worktree gives the same folder in the main checkout.
+    Any other folder is returned as an absolute path.
+    """
+    folder = Path(os.path.abspath(str(folder)))
+    for top in (folder, *folder.parents):
+        # only a linked worktree or a submodule has a .git file
+        if (top / ".git").exists():
+            main = _main_checkout(folder) if (top / ".git").is_file() else None
+            if main is not None:
+                return str(main / folder.relative_to(top))
+            break
+    return str(folder)
+
+
 def locate(root, slug, member=None):
     """Find the worktree `<wt_root>/<slug>` for `member`.
 

@@ -20,8 +20,8 @@ def _set_edit_lines(repo, limit):
         handle.write("\n[judge]\nedit_lines = %d\n" % limit)
 
 
-def _write_copy(repo, sha, old_bytes):
-    hist = Path(repo) / ".packleader" / "judge" / "brief_app_r1" / "history.json"
+def _write_copy(repo, brief, sha, old_bytes):
+    hist = _history.history_file(repo, brief)
     _history.doc_copy(hist, sha).write_bytes(old_bytes)
 
 
@@ -103,7 +103,7 @@ class PutEditLinesTest(unittest.TestCase):
         with temp_dir(prefix="pl-test-bl121-put-") as tmp:
             repo, batch_dir, brief, sha, wt = _put_setup(tmp)
             _set_edit_lines(repo, 2)
-            _write_copy(repo, sha, Path(brief).read_bytes())
+            _write_copy(repo, brief, sha, Path(brief).read_bytes())
             Path(brief).write_text(
                 "# brief\n\nDo it now.\n", encoding="utf-8"
             )
@@ -131,7 +131,7 @@ class PutEditLinesTest(unittest.TestCase):
         with temp_dir(prefix="pl-test-bl121-put-") as tmp:
             repo, batch_dir, brief, sha, _wt = _put_setup(tmp)
             _set_edit_lines(repo, 1)
-            _write_copy(repo, sha, Path(brief).read_bytes())
+            _write_copy(repo, brief, sha, Path(brief).read_bytes())
             Path(brief).write_text(
                 "# brief v2\n\nDo it now.\n", encoding="utf-8"
             )
@@ -149,7 +149,7 @@ class PutEditLinesTest(unittest.TestCase):
         with temp_dir(prefix="pl-test-bl121-put-") as tmp:
             repo, batch_dir, brief, sha, _wt = _put_setup(tmp)
             _set_edit_lines(repo, 0)
-            _write_copy(repo, sha, Path(brief).read_bytes())
+            _write_copy(repo, brief, sha, Path(brief).read_bytes())
             Path(brief).write_text(
                 "# brief\n\nDo it now.\n", encoding="utf-8"
             )

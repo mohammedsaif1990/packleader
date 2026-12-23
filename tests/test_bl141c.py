@@ -102,13 +102,14 @@ class WorktreeWithOwnProductTomlTest(unittest.TestCase):
                 self.assertEqual(
                     len(
                         list(
-                            (Path(wt) / ".packleader" / "judge").glob(
+                            (Path(tmp) / ".packleader" / "judge").glob(
                                 "doc*/history.json"
                             )
                         )
                     ),
                     1,
                 )
+                self.assertFalse((Path(wt) / ".packleader" / "judge").exists())
 
 
 @needs_git

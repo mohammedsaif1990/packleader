@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import shutil
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -286,8 +285,6 @@ class Bl109Test(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("did not pass (fail)", err)
             _seed(repo, brief, [{"result": "ok", "doc_sha1": sha}])
-            (Path(repo) / ".packleader" / "judge" / "brief_app_r1"
-             / "history.json").unlink()
             code, out, err = _run_cli(
                 ["put", batch_dir, brief, "--worktree", "feat-a",
                  "--root", repo]
@@ -308,18 +305,6 @@ class Bl109Test(unittest.TestCase):
                 tmp,
                 child,
                 [{"try": 1, "result": "ok", "parent_sha256": "0" * 64}],
-            )
-            code, out, err = _run_split(parent, [child], tmp)
-            self.assertEqual(code, 1)
-            self.assertIn("STALE: c1.md", out)
-            shutil.rmtree(history.state_dir(tmp, child))
-            old = Path(tmp) / ".packleader" / "judge" / "c1" / "history.json"
-            old.parent.mkdir(parents=True, exist_ok=True)
-            old.write_text(
-                json.dumps(
-                    [{"try": 1, "result": "ok", "parent_sha256": "0" * 64}]
-                ) + "\n",
-                encoding="utf-8",
             )
             code, out, err = _run_split(parent, [child], tmp)
             self.assertEqual(code, 1)

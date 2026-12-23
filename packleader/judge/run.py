@@ -462,7 +462,7 @@ def judge(
             % ", ".join(cite_roots),
             flush=True,
         )
-    judge_dir = Path(os.path.abspath(str(root))) / ".packleader" / "judge"
+    judge_dir = _history.store(root)
     co_dir = checkouts(root)
     wt_dir = co_dir / "wt" / ("%s-%s" % (member_id, short))
     try:
@@ -526,8 +526,8 @@ def judge(
         return 1
     print("GATE: ok")
     stem = Path(document).stem
-    state_dir = judge_dir / _history.state_name(root, document)
-    history_path = state_dir / "history.json"
+    history_path = _history.history_file(root, document)
+    state_dir = history_path.parent
     if not history_path.exists():
         history = []
     else:

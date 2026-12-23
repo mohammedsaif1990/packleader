@@ -13,6 +13,7 @@ from packleader import put
 from packleader import remote_git
 from packleader import worktree
 from packleader.jobs import JobError
+from packleader.judge import history as _history
 from packleader.pipeline import state
 from tests.support import temp_dir
 
@@ -79,7 +80,7 @@ def _put_files(root, batch_name="01-x"):
     _write(brief, "# brief\n\nDo it.\n")
     with open(brief, "rb") as handle:
         sha = hashlib.sha1(handle.read()).hexdigest()
-    hist_dir = os.path.join(root, ".packleader", "judge", "brief_app_r1")
+    hist_dir = str(_history.state_dir(root, brief))
     os.makedirs(hist_dir, exist_ok=True)
     _write(hist_dir + os.sep + "history.json", json.dumps([{"result": "ok", "doc_sha1": sha}]) + "\n")
     return batch_dir, brief, sha
@@ -357,7 +358,7 @@ class T7LocalUnchangedTest(unittest.TestCase):
             _write(brief, "# brief\n\nDo it.\n")
             with open(brief, "rb") as handle:
                 sha = hashlib.sha1(handle.read()).hexdigest()
-            hist_dir = os.path.join(repo, ".packleader", "judge", "brief_app_r1")
+            hist_dir = str(_history.state_dir(repo, brief))
             os.makedirs(hist_dir, exist_ok=True)
             _write(
                 os.path.join(hist_dir, "history.json"),

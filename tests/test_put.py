@@ -11,6 +11,7 @@ from unittest import mock
 
 from packleader import cli
 from packleader.agents.template import RunResult
+from packleader.judge import history as _history
 from tests.support import temp_dir
 from tests.test_judge_run import PASS_RAW, _write_repo
 from tests.test_worktree import _repo
@@ -34,9 +35,9 @@ def _put_setup(tmp):
     brief = batch_dir / "brief_app_r1.md"
     brief.write_text("# brief\n\nDo it.\n", encoding="utf-8")
     sha = hashlib.sha1(brief.read_bytes()).hexdigest()
-    hist_dir = Path(repo) / ".packleader" / "judge" / "brief_app_r1"
-    hist_dir.mkdir(parents=True, exist_ok=True)
-    (hist_dir / "history.json").write_text(
+    hist = _history.history_file(repo, brief)
+    hist.parent.mkdir(parents=True, exist_ok=True)
+    hist.write_text(
         json.dumps([{"result": "ok", "doc_sha1": sha}]) + "\n",
         encoding="utf-8",
     )
@@ -86,8 +87,7 @@ class PutTest(unittest.TestCase):
     def test_b5a3_t2_no_history(self):
         with temp_dir(prefix="pl-test-put-") as tmp:
             repo, batch_dir, brief, _sha, _wt = _put_setup(tmp)
-            (Path(repo) / ".packleader" / "judge" / "brief_app_r1"
-             / "history.json").unlink()
+            _history.history_file(repo, brief).unlink()
             code, _, err = _run_cli(
                 ["put", batch_dir, brief, "--worktree", "feat-a",
                  "--root", repo]
@@ -98,8 +98,7 @@ class PutTest(unittest.TestCase):
     def test_b5a3_t2_failed_last_try(self):
         with temp_dir(prefix="pl-test-put-") as tmp:
             repo, batch_dir, brief, sha, _wt = _put_setup(tmp)
-            (Path(repo) / ".packleader" / "judge" / "brief_app_r1"
-             / "history.json").write_text(
+            _history.history_file(repo, brief).write_text(
                 json.dumps([{"result": "fail", "doc_sha1": sha}]) + "\n",
                 encoding="utf-8",
             )
@@ -113,8 +112,7 @@ class PutTest(unittest.TestCase):
     def test_b5a3_t2_old_history(self):
         with temp_dir(prefix="pl-test-put-") as tmp:
             repo, batch_dir, brief, _sha, _wt = _put_setup(tmp)
-            (Path(repo) / ".packleader" / "judge" / "brief_app_r1"
-             / "history.json").write_text(
+            _history.history_file(repo, brief).write_text(
                 json.dumps([{"result": "ok"}]) + "\n",
                 encoding="utf-8",
             )
