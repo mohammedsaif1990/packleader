@@ -20,6 +20,10 @@ SKIP_DIRS = frozenset(
     {".git", ".venv", "venv", "node_modules", "__pycache__"}
 )
 
+# How the problem of a cite ends whose file no folder has: with a bare name, and with a path.
+MISSING_NAME = " not found: cite it with its directory"
+MISSING_PATH = " not found: no file with this path in the folders read"
+
 
 def _ls_files(root):
     """List tracked paths with git, or None when git cannot do it."""
@@ -97,7 +101,7 @@ def member_hint(problems, members) -> str:
     if len(members) < 2:
         return ""
     for problem in problems:
-        if problem.endswith(" not found: cite it with its directory"):
+        if problem.endswith((MISSING_NAME, MISSING_PATH)):
             return "note: a cite of a file in another member's repository (members: %s) cannot be checked here; name its repository with pl judge run --cite-root <dir>, write the file name without a line number, or check it with pl judge cites --member <id>" % ", ".join(members)
     return ""
 
@@ -132,7 +136,8 @@ def doc_tree(doc_path, roots, problems) -> str | None:
     found = False
     for problem in problems:
         if isinstance(problem, str) and (
-            " not found: cite it with its directory" in problem
+            MISSING_NAME in problem
+            or MISSING_PATH in problem
             or " beyond end of file (" in problem
             or " is ambiguous: found as " in problem
         ):
@@ -192,6 +197,39 @@ def fenced_lines(lines):
     return inside
 
 
+def repository(root):
+    """The git folder that all worktrees of root's repository share, or None outside git."""
+    extra = {}
+    if os.name == "nt":
+        extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        proc = subprocess.run(
+            ["git", "-C", root, "rev-parse", "--git-common-dir"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            universal_newlines=True,
+            encoding="utf-8",
+            errors="replace",
+            **extra
+        )
+    except (OSError, ValueError):
+        return None
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    return os.path.normcase(os.path.realpath(os.path.join(root, proc.stdout.strip())))
+
+
+def _read_order(roots, disk):
+    """The roots with those of *disk* first that are worktrees of the same repository as another root."""
+    given = [root for root in roots if os.path.abspath(root) in disk]
+    if not given:
+        return list(roots)
+    own = {repository(root) for root in roots if root not in given}
+    first = [root for root in given if repository(root) in own - {None}]
+    return first + [root for root in roots if root not in first]
+
+
 def scan(doc, roots, disk_roots=()):
     """Check every file:line cite; return (problems, report)."""
     parts = doc.split("\n")
@@ -204,7 +242,8 @@ def scan(doc, roots, disk_roots=()):
     tracked_cache = {}
     by_base = {}
     if matches:
-        _, by_base = _index(list(roots))
+        roots = _read_order(roots, disk)
+        _, by_base = _index(roots)
     problems = []
     report = []
     current = None
@@ -271,9 +310,7 @@ def scan(doc, roots, disk_roots=()):
                     "%s is ambiguous: found as %s; cite it with its directory" % (name, shown)
                 )
             else:
-                problems.append(
-                    "%s not found: cite it with its directory" % name
-                )
+                problems.append(name + (MISSING_PATH if "/" in name else MISSING_NAME))
             continue
         pairs = [(first, last)]
         tail = match.group(4) or ""

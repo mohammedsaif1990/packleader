@@ -1131,6 +1131,8 @@ def main(argv=None) -> int:
                 print(_cites_report)
             for _cites_problem in _cites_problems:
                 print("!! %s" % _cites_problem)
+            if _cites_problems:
+                print("cites read from: %s" % ", ".join(os.path.realpath(r) for r in _cites_roots))
             return 1 if _cites_problems else 0
         if args.judge_command == "run":
             from .judge import run as _judge_run
