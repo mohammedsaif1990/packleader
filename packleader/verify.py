@@ -62,12 +62,16 @@ def _quote_test_arg(path):
     return shlex.quote(path)
 
 
+def _test_name(path):
+    return path.rsplit("/", 1)[-1].split(".", 1)[0]
+
+
 def _test_classes(paths):
     """Quoted `*Class*` filters for repo-relative test `paths`."""
     seen = set()
     result = []
     for path in paths:
-        name = path.rsplit("/", 1)[-1].split(".", 1)[0]
+        name = _test_name(path)
         if not name or name in seen:
             continue
         seen.add(name)
@@ -210,6 +214,83 @@ def _missing_package(out):
     if match is not None:
         return match.group(1)
     return None
+
+
+_ECHO_PREFIXES = ("+ ", "> ", "$ ")
+_RESULT_RE = re.compile(
+    r"^\s*(?:FAIL\b|not ok\b)"
+    r"|\b[1-9]\d* (?:tests? )?(?:failed|FAILED|failures?)\b"
+    r"|\b\w+Error\b|\bERR_[A-Z_]+",
+    re.MULTILINE,
+)
+
+
+def _names_test(text, name):
+    return re.search(
+        r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])",
+        text,
+    ) is not None
+
+
+def _red_shown(text, new_tests):
+    lines = [
+        line for line in text.splitlines()
+        if not line.lstrip().startswith(_ECHO_PREFIXES)
+    ]
+    rest = "\n".join(lines)
+    if _RESULT_RE.search(rest) is not None:
+        return True
+    for path in new_tests:
+        name = _test_name(path)
+        if not name:
+            continue
+        if _names_test(rest, name):
+            return True
+    return False
+
+
+def _red_result(rc, out, timed_out, timeout_s, busy_rc, new_tests):
+    text = (out or b"").decode("utf-8", errors="replace")
+    tail = ["  | %s" % line for line in text.splitlines()[-20:]]
+    if timed_out:
+        return (
+            "red-on-base timed out after %s s" % timeout_s,
+            {"rc": None, "ok": False},
+            tail,
+        )
+    if rc == 0:
+        return (
+            "new tests pass on base (red-on-base rc 0)",
+            {"rc": 0, "ok": False},
+            tail,
+        )
+    pkg = _missing_package(out)
+    if pkg is not None:
+        return (
+            "red-on-base could not run: package '%s' is not "
+            "installed where the base tests ran; run the new "
+            "tests on the base where it is installed and pass "
+            "--red-evidence FILE" % pkg,
+            {"rc": rc, "ok": False},
+            tail,
+        )
+    if busy_rc is not None and rc == busy_rc:
+        return (
+            "red-on-base not run: test_cmd exited %d, the member's busy_rc; "
+            "run pl verify again when the host is free" % rc,
+            {"rc": rc, "ok": False, "busy": True},
+            tail,
+        )
+    if not _red_shown(text, new_tests):
+        return (
+            "red-on-base not shown: test_cmd exited %s, but its output shows "
+            "no failed test and names no new test file; if it could not run, "
+            "run pl verify again; if the new tests do fail on the base, pass "
+            "that output with --red-evidence FILE" % (rc,),
+            {"rc": rc, "ok": False, "not_shown": True},
+            tail,
+        )
+    return (None, {"rc": rc, "ok": True}, [])
 
 
 def _error(msg):
@@ -805,15 +886,11 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
             seen = set()
             missing = []
             for path in new_tests:
-                name = path.rsplit("/", 1)[-1].split(".", 1)[0]
+                name = _test_name(path)
                 if not name or name in seen:
                     continue
                 seen.add(name)
-                if re.search(
-                    r"(?<![A-Za-z0-9_])" + re.escape(name)
-                    + r"(?![A-Za-z0-9_])",
-                    text,
-                ) is None:
+                if not _names_test(text, name):
                     missing.append(name)
             if missing:
                 red_fail = "red evidence %s does not name %s" % (
@@ -861,57 +938,11 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                     fails.append(red_fail)
                     red_on_base = {"rc": None, "ok": False}
                 else:
-                    pkg = _missing_package(out) if rc not in (None, 0) else None
-                    if timed_out:
-                        red_fail = (
-                            "red-on-base timed out after %s s" % timeout_s
-                        )
+                    red_fail, red_on_base, red_tail = _red_result(
+                        rc, out, timed_out, timeout_s, busy_rc, new_tests
+                    )
+                    if red_fail:
                         fails.append(red_fail)
-                        red_on_base = {"rc": None, "ok": False}
-                        if out:
-                            lines = out.decode(
-                                "utf-8", errors="replace"
-                            ).splitlines()[-20:]
-                            red_tail = ["  | %s" % line for line in lines]
-                    elif rc != 0 and pkg is not None:
-                        red_fail = (
-                            "red-on-base could not run: package '%s' is not "
-                            "installed where the base tests ran; run the new "
-                            "tests on the base where it is installed and pass "
-                            "--red-evidence FILE" % pkg
-                        )
-                        fails.append(red_fail)
-                        red_on_base = {"rc": rc, "ok": False}
-                        text = (out or b"").decode(
-                            "utf-8", errors="replace"
-                        )
-                        tail = text.splitlines()[-20:]
-                        red_tail = ["  | %s" % line for line in tail]
-                    elif busy_rc is not None and rc == busy_rc:
-                        red_fail = "red-on-base not run: test_cmd exited %d, the member's busy_rc; run pl verify again when the host is free" % rc
-                        fails.append(red_fail)
-                        red_on_base = {"rc": rc, "ok": False, "busy": True}
-                        text = (out or b"").decode(
-                            "utf-8", errors="replace"
-                        )
-                        tail = text.splitlines()[-20:]
-                        red_tail = ["  | %s" % line for line in tail]
-                    elif rc != 0:
-                        red_on_base = {
-                            "rc": rc, "ok": True,
-                        }
-                    else:
-                        red_fail = (
-                            "new tests pass on base "
-                            "(red-on-base rc 0)"
-                        )
-                        fails.append(red_fail)
-                        red_on_base = {"rc": 0, "ok": False}
-                        text = (out or b"").decode(
-                            "utf-8", errors="replace"
-                        )
-                        tail = text.splitlines()[-20:]
-                        red_tail = ["  | %s" % line for line in tail]
             else:
                 norm_wt = os.path.normpath(worktree)
                 red_path = os.path.join(
@@ -939,57 +970,11 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                             )
                         timeout_s = _RED_TIMEOUT_S
                         rc, out, timed_out = _run_red(cmd, red_path, timeout_s)
-                        pkg = _missing_package(out) if rc not in (None, 0) else None
-                        if timed_out:
-                            red_fail = (
-                                "red-on-base timed out after %s s" % timeout_s
-                            )
+                        red_fail, red_on_base, red_tail = _red_result(
+                            rc, out, timed_out, timeout_s, busy_rc, new_tests
+                        )
+                        if red_fail:
                             fails.append(red_fail)
-                            red_on_base = {"rc": None, "ok": False}
-                            if out:
-                                lines = out.decode(
-                                    "utf-8", errors="replace"
-                                ).splitlines()[-20:]
-                                red_tail = ["  | %s" % line for line in lines]
-                        elif rc != 0 and pkg is not None:
-                            red_fail = (
-                                "red-on-base could not run: package '%s' is not "
-                                "installed where the base tests ran; run the new "
-                                "tests on the base where it is installed and pass "
-                                "--red-evidence FILE" % pkg
-                            )
-                            fails.append(red_fail)
-                            red_on_base = {"rc": rc, "ok": False}
-                            text = (out or b"").decode(
-                                "utf-8", errors="replace"
-                            )
-                            tail = text.splitlines()[-20:]
-                            red_tail = ["  | %s" % line for line in tail]
-                        elif busy_rc is not None and rc == busy_rc:
-                            red_fail = "red-on-base not run: test_cmd exited %d, the member's busy_rc; run pl verify again when the host is free" % rc
-                            fails.append(red_fail)
-                            red_on_base = {"rc": rc, "ok": False, "busy": True}
-                            text = (out or b"").decode(
-                                "utf-8", errors="replace"
-                            )
-                            tail = text.splitlines()[-20:]
-                            red_tail = ["  | %s" % line for line in tail]
-                        elif rc != 0:
-                            red_on_base = {
-                                "rc": rc, "ok": True,
-                            }
-                        else:
-                            red_fail = (
-                                "new tests pass on base "
-                                "(red-on-base rc 0)"
-                            )
-                            fails.append(red_fail)
-                            red_on_base = {"rc": 0, "ok": False}
-                            text = (out or b"").decode(
-                                "utf-8", errors="replace"
-                            )
-                            tail = text.splitlines()[-20:]
-                            red_tail = ["  | %s" % line for line in tail]
                     finally:
                         _clear_redbase(worktree, red_path)
     total_added = sum(entry["added"] for entry in changed.values())
@@ -1021,6 +1006,8 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
         print("red-on-base: ok (rc %s)" % red_on_base["rc"])
     elif red_on_base.get("busy"):
         print("red-on-base: not run (rc %s, busy_rc)" % red_on_base["rc"])
+    elif red_on_base.get("not_shown"):
+        print("red-on-base: not shown (rc %s)" % red_on_base["rc"])
     else:
         print("red-on-base: FAIL %s" % red_fail)
     print("verify: %s" % outcome)

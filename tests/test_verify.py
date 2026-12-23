@@ -61,7 +61,7 @@ base = "main"
 
 
 _ALWAYS_FAIL_TEST_CMD = (
-    '"%s" -c "import sys; sys.exit(1)" {tests}' % sys.executable
+    '"%s" -c "import sys; sys.exit(\'1 failed\')" {tests}' % sys.executable
 )
 
 
@@ -385,7 +385,7 @@ def _write_script(path, check):
         "sys.path.insert(0, os.getcwd())\n"
         "from a import f\n"
         "print(\"f() =\", repr(f()))\n"
-        + "sys.exit(0 if " + check + " else 1)\n",
+        + "sys.exit(0 if " + check + " else \"1 failed\")\n",
         encoding="utf-8", newline="\n",
     )
 
@@ -682,7 +682,7 @@ class RedOnBaseTest(unittest.TestCase):
             argv_file = Path(tmp) / "argv.txt"
             test_cmd = (
                 '"%s" -c "import sys; open(\'%s\', \'w\').write('
-                "sys.argv[1]); sys.exit(1)\" {tests}"
+                "sys.argv[1]); sys.exit('1 failed')\" {tests}"
                 % (sys.executable, argv_file.as_posix())
             )
             _write_config(ctx["root"], test_cmd=test_cmd)
@@ -739,7 +739,7 @@ class RedOnBaseTest(unittest.TestCase):
                 ctx["repo"] / "tests" / "PinTest.py", "f() == 2"
             )
             with mock.patch.object(
-                verify_mod, "_run_red", return_value=(1, b"", False)
+                verify_mod, "_run_red", return_value=(1, b"1 failed", False)
             ) as run_red:
                 code, out, err = _verify(ctx)
             self.assertEqual(code, 0)

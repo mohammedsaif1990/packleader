@@ -41,7 +41,7 @@ def run_verify(tmp, with_deps):
     test_file.write_text(
         "import os\n"
         "import sys\n"
-        "sys.exit(1 if os.path.isfile(os.path.join(\"node_modules\", \"pkg\", \"index.js\")) else 0)\n",
+        "sys.exit(\"1 failed\" if os.path.isfile(os.path.join(\"node_modules\", \"pkg\", \"index.js\")) else 0)\n",
         encoding="utf-8",
         newline="\n",
     )

@@ -90,7 +90,7 @@ class BusyRcLocalTest(unittest.TestCase):
             self.assertEqual(code, 0, out + err)
             self.assertIn("red-on-base: ok (rc 1)", out)
 
-    def test_bl139b_t4_unset_busy_rc_is_still_red(self):
+    def test_bl139b_t4_unset_busy_rc_is_not_shown(self):
         with temp_dir(prefix="pl-test-bl139b-t4-") as tmp:
             ctx = _open_round(
                 tmp, brief_text=_BRIEF, report_text=_REPORT,
@@ -101,8 +101,8 @@ class BusyRcLocalTest(unittest.TestCase):
             )
             _add_test_file(ctx["repo"])
             code, out, err = _verify(ctx)
-            self.assertEqual(code, 0, out + err)
-            self.assertIn("red-on-base: ok (rc 3)", out)
+            self.assertEqual(code, 1, out + err)
+            self.assertIn("red-on-base: not shown (rc 3)", out)
 
 
 class BusyRcRemoteTest(unittest.TestCase):

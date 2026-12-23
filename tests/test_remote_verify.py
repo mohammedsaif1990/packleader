@@ -175,7 +175,7 @@ def _patched_remote(pairs):
 
 
 @contextlib.contextmanager
-def _patched_jobs(start_return="j1", state_reply=None, output_text="",
+def _patched_jobs(start_return="j1", state_reply=None, output_text="1 failed\n",
                   start_exc=None):
     if state_reply is None:
         state_reply = JobState("DONE", 1, "")
@@ -299,7 +299,7 @@ class T4RedOnBaseTest(unittest.TestCase):
                 ),
             )
             with _patched_remote(pairs) as fake, _patched_jobs(
-                output_text="f() = 2\n"
+                output_text="f() = 2\n1 failed\n"
             ) as jobs:
                 started = jobs[0]
                 code, out, err = _cap_run(root, batch)
