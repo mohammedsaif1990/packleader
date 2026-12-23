@@ -140,3 +140,26 @@ def stored_tree(worktree):
         return _git(worktree, env, "write-tree")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def snapshot(worktree):
+    """Return (commit id, "") of a commit that holds the worktree as it is on disk, or (None, message).
+
+    No branch points to the commit, and the worktree and its index stay as they
+    are. The same files on the same HEAD give the same id.
+    """
+    top, err = _git(worktree, None, "rev-parse", "--show-toplevel")
+    if top is None:
+        return (None, err)
+    when, err = _git(top, None, "show", "-s", "--format=%ct", "HEAD")
+    if when is None:
+        return (None, err)
+    tree, err = stored_tree(top)
+    if tree is None:
+        return (None, err)
+    env = dict(os.environ)
+    for who in ("AUTHOR", "COMMITTER"):
+        env["GIT_%s_NAME" % who] = "packleader"
+        env["GIT_%s_EMAIL" % who] = "packleader@localhost"
+        env["GIT_%s_DATE" % who] = "@%s +0000" % when
+    return _git(top, env, "commit-tree", tree, "-p", "HEAD", "-m", "worktree as on disk")

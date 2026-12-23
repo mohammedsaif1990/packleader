@@ -268,6 +268,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     judge_gate.add_argument("--member", default=None, help="member id: its repository is the first root")
     judge_gate.add_argument("--cite-root", action="append", default=None, dest="cite_roots", help="another directory whose files the cites may name, read as it is on disk (repeatable)")
+    judge_gate_at = judge_gate.add_mutually_exclusive_group()
+    judge_gate_at.add_argument("--ref", default=None, help="check against the member's repository at this ref, as pl judge run does")
+    judge_gate_at.add_argument("--worktree", default=None, metavar="DIR", help="check against DIR, a worktree of the member's repository, as it is on disk")
     judge_cites = judge_sub.add_parser(
         "cites", help="resolve file:line cites"
     )
@@ -287,9 +290,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     judge_run.add_argument("--root", default=".", help="project root")
     judge_run.add_argument("--member", default=None, help="member id")
-    judge_run.add_argument(
+    judge_run_at = judge_run.add_mutually_exclusive_group()
+    judge_run_at.add_argument(
         "--ref", default="HEAD", help="ref to judge at"
     )
+    judge_run_at.add_argument("--worktree", default=None, metavar="DIR", help="judge against DIR, a worktree of the member's repository, as it is on disk")
     judge_run.add_argument(
         "--timeout", type=int, default=None, help="minutes per try"
     )
@@ -1061,6 +1066,21 @@ def main(argv=None) -> int:
         if args.judge_command == "gate":
             from .judge import gate as _judge_gate
             from .judge import cites as _judge_cites
+            if args.ref is not None or args.worktree is not None:
+                from .judge import run as _judge_run
+                if args.root and len(args.root) > 1:
+                    print("packleader: error: --ref and --worktree take one --root; name the other folders with --cite-root", file=sys.stderr)
+                    return 2
+                return _judge_run.judge(
+                    args.file,
+                    source=None,
+                    root=args.root[0] if args.root else _judge_cites.default_root(),
+                    member=args.member,
+                    ref=args.ref or "HEAD",
+                    cite_roots=args.cite_roots,
+                    worktree=args.worktree,
+                    gate_only=True,
+                )
             try:
                 _gate_text = Path(args.file).read_text(encoding="utf-8")
             except (OSError, UnicodeError) as exc:
@@ -1146,6 +1166,7 @@ def main(argv=None) -> int:
                 extra_try=args.extra_try,
                 parent=args.parent,
                 cite_roots=args.cite_roots,
+                worktree=args.worktree,
             )
     if args.command == "policy":
         if args.policy_command == "show":

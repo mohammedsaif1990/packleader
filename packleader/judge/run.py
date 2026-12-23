@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .. import config
 from .. import drive
+from .. import fingerprint
 from .. import jobs
 from .. import locks
 from .. import plan
@@ -93,6 +94,16 @@ def _git(repo, *args):
             err = "git %s exited %d" % (" ".join(args), proc.returncode)
         return (None, err)
     return ((proc.stdout or "").strip(), "")
+
+
+def _worktree_commit(worktree, repo_dir):
+    """A commit that holds worktree as it is on disk, as (sha, ""), or (None, message)."""
+    if not os.path.isdir(worktree):
+        return (None, "not a directory")
+    own = _cites.repository(worktree)
+    if own is None or own != _cites.repository(str(repo_dir)):
+        return (None, "not a worktree of the repository in %s" % os.path.abspath(str(repo_dir)))
+    return fingerprint.snapshot(worktree)
 
 
 def _doc_tree(document, repo_dir):
@@ -320,8 +331,13 @@ def judge(
     extra_try=False,
     parent=None,
     cite_roots=None,
+    worktree=None,
+    gate_only=False,
 ):
-    """Run one judged try; return the process exit code."""
+    """Run one judged try, or with gate_only just its gate; return the process exit code.
+
+    With worktree, that folder is judged as it is on disk and ref is not used.
+    """
     if parent is not None:
         try:
             raw = Path(parent).read_bytes()
@@ -435,6 +451,11 @@ def judge(
     except OSError as exc:
         _error(exc)
         return 2
+    if worktree is not None:
+        ref, snap_err = _worktree_commit(worktree, repo_dir)
+        if ref is None:
+            _error("--worktree %s: %s" % (worktree, snap_err))
+            return 2
     sha, sha_err = _git(repo_dir, "rev-parse", "--verify", ref + "^{commit}")
     if not sha:
         fetched, fetch_err = _git(repo_dir, "fetch", "--quiet")
@@ -447,9 +468,11 @@ def judge(
                 _error("ref %s is not in %s, even after git fetch there" % (ref, os.path.abspath(str(repo_dir))))
             return 2
     short = sha[:12]
+    if worktree is not None:
+        ref = "%s as on disk" % os.path.realpath(worktree)
     print(
-        "judging member %s in %s (%s) at %s (%s)"
-        % (member_id, os.path.abspath(repo_dir), repo_from, ref, short),
+        "%s member %s in %s (%s) at %s (%s)"
+        % ("checking" if gate_only else "judging", member_id, os.path.abspath(repo_dir), repo_from, ref, short),
         flush=True,
     )
     doc_top, doc_head, doc_known = _doc_tree(document, repo_dir)
@@ -520,11 +543,13 @@ def judge(
             if cite_roots:
                 line += ", " + ", ".join(os.path.realpath(r) for r in cite_roots) + " (as on disk)"
             print(line)
-            if doc_head and doc_head != sha and doc_known:
+            if doc_head and doc_head != sha and doc_known and worktree is None:
                 print("note: %s lies in the git tree %s at %s, not at %s; if it was cited there, commit it and run again with --ref %s" % (document, doc_top, doc_head[:12], short, doc_head[:12]))
         print("GATE: fail %d problems" % len(problems))
         return 1
     print("GATE: ok")
+    if gate_only:
+        return 0
     stem = Path(document).stem
     history_path = _history.history_file(root, document)
     state_dir = history_path.parent
