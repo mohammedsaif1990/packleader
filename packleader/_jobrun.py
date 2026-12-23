@@ -12,6 +12,9 @@ from pathlib import Path
 def main(argv=None) -> int:
     if argv is None:
         argv = sys.argv[1:]
+        if os.name == "nt":
+            from packleader import winjob
+            winjob.enter(os.getpid())
     jobs_dir = Path(argv[0])
     job_id = argv[1]
     with open(jobs_dir / (job_id + ".json"), encoding="utf-8") as handle:

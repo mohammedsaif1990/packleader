@@ -17,6 +17,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import winjob
+
 
 class JobError(RuntimeError):
     pass
@@ -689,13 +691,17 @@ def stop(root, job_id: str) -> bool:
         return False
     _write_stop_marker(jobs_dir, job_id)
     if os.name == "nt":
-        try:
-            subprocess.run(
-                ["taskkill", "/PID", str(pid), "/T", "/F"],
-                capture_output=True,
-            )
-        except OSError:
-            pass
+        whole = winjob.open_job(pid)
+        if whole is not None:
+            winjob.end(whole, pid)
+        else:
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    capture_output=True,
+                )
+            except OSError:
+                pass
     else:
         try:
             os.killpg(pid, signal.SIGTERM)
@@ -714,6 +720,8 @@ def stop(root, job_id: str) -> bool:
             except ChildProcessError:
                 pass
         if not pid_matches(pid, ctime):
+            if os.name != "nt":
+                _end_group(pid)
             return True
         if time.monotonic() >= deadline:
             break
@@ -776,6 +784,25 @@ def _win_proc_table() -> list:
     return rows
 
 
+def _end_group(pid) -> None:
+    """Wait up to 2 seconds for the process group *pid* to be empty, then kill what is left of it."""
+    deadline = time.time() + 2.0
+    while True:
+        try:
+            os.killpg(pid, 0)
+        except ProcessLookupError:
+            return
+        except OSError:
+            pass
+        if time.time() >= deadline:
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            return
+        time.sleep(0.1)
+
+
 def kill_leftovers(root, job_id) -> bool:
     try:
         jobs_dir = _jobs_dir(root)
@@ -798,21 +825,7 @@ def kill_leftovers(root, job_id) -> bool:
             except (ProcessLookupError, PermissionError):
                 return False
             os.killpg(pid, signal.SIGTERM)
-            deadline = time.time() + 2.0
-            while True:
-                try:
-                    os.killpg(pid, 0)
-                except ProcessLookupError:
-                    break
-                except OSError:
-                    pass
-                if time.time() >= deadline:
-                    try:
-                        os.killpg(pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    break
-                time.sleep(0.1)
+            _end_group(pid)
             return True
         table = _win_proc_table()
         kids = _descendants(table, pid, ctime or 0.0)

@@ -40,7 +40,8 @@ class GonePidNoteTest(unittest.TestCase):
     def test_bl132c_t3_file_path_writes_no_note(self):
         with temp_dir(prefix="pl-test-bl132c-") as tmp:
             path = os.path.join(tmp, "done.txt")
-            open(path, "w", encoding="utf-8", newline="\n").close()
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write("done\n")
             lines = []
             errs = []
             code = waitfor.run(path=path, out=lines.append, err=errs.append)

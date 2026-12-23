@@ -4,6 +4,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from packleader import fingerprint
 from tests.support import temp_dir
@@ -76,12 +77,13 @@ class FingerprintTreeTest(unittest.TestCase):
             self.assertIsNone(fingerprint.tree_fingerprint(repo))
 
     def test_bl59_t3_temp_index_is_removed(self):
-        with temp_dir(prefix="pl-test-fp-t3-") as tmp:
-            before = _pl_fp_names()
+        # Its own temp folder: a second test run on the machine makes the same names in the shared one.
+        with temp_dir(prefix="pl-test-fp-t3-") as tmp, temp_dir(prefix="pl-test-fp-t3-own-") as own:
             repo = _make_repo(tmp)
-            fingerprint.tree_fingerprint(repo)
-            self.assertIsNone(fingerprint.tree_fingerprint(tmp))
-            self.assertEqual(_pl_fp_names(), before)
+            with mock.patch.object(tempfile, "tempdir", own):
+                self.assertIsNotNone(fingerprint.tree_fingerprint(repo))
+                self.assertIsNone(fingerprint.tree_fingerprint(tmp))
+                self.assertEqual(_pl_fp_names(), set())
 
 
 if __name__ == "__main__":

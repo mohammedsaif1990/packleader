@@ -164,6 +164,7 @@ def _build_parser() -> argparse.ArgumentParser:
     waitfor_parser = sub.add_parser("waitfor", help="wait for a process to exit, a file to appear or a probe to pass")
     waitfor_parser.add_argument("--pid", type=int, default=None)
     waitfor_parser.add_argument("--file", default=None, dest="file_path")
+    waitfor_parser.add_argument("--nonempty", action="store_true", help="with --file: wait until the file holds something, not only until it exists")
     waitfor_parser.add_argument("--probe", default=None, help="wait until a check passes: memory:MB (free memory), disk:MB[:PATH] (free disk) or network:HOST:PORT (reachable)")
     waitfor_parser.add_argument(
         "--poll", type=float, default=5.0, help="poll interval in seconds"
@@ -899,6 +900,9 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
             return 2
+        if args.nonempty and args.file_path is None:
+            print("packleader: error: --nonempty goes with --file", file=sys.stderr)
+            return 2
         if args.pid is not None and args.pid <= 0:
             print(
                 "packleader: error: --pid must be > 0",
@@ -912,7 +916,7 @@ def main(argv=None) -> int:
             )
             return 2
         from . import waitfor as _waitfor
-        return _waitfor.run(pid=args.pid, path=args.file_path, probe=args.probe, poll_s=args.poll, timeout_min=args.timeout)
+        return _waitfor.run(pid=args.pid, path=args.file_path, probe=args.probe, poll_s=args.poll, timeout_min=args.timeout, nonempty=args.nonempty)
     if args.command == "status":
         from . import status as _status
         data = _status.collect(

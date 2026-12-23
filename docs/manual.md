@@ -207,8 +207,9 @@ folder, so you can read later why a change was made.
 pl job start --tag build ./gradlew assemble      # start in the background
 pl wait <job id>                                 # ends when the job ends
 pl job list --running                            # every job that still runs, one line each
+pl job stop <job id>                             # ends the job and every process it started (on a remote Windows host one whose parent has ended may stay); a pl job started inside it goes on
 pl waitfor --pid 1234                            # the same for any process; a PID that was already gone gets a note on stderr
-pl waitfor --file out/report.json --timeout 30   # or for a file to appear
+pl waitfor --file out/report.json --timeout 30   # or for a file to appear; add --nonempty when the file is made empty and filled later
 pl waitfor --probe memory:2048 --timeout 30      # or for a check to pass: memory:MB free, disk:MB[:PATH] free, network:HOST:PORT reachable
 pl status                                        # running, done and stalled jobs and the rounds of each batch, older ones under Older rounds
 ```
