@@ -88,3 +88,55 @@ def tree_fingerprint(worktree) -> str | None:
         return proc.stdout.decode("utf-8", errors="replace").strip()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _git(worktree, env, *args):
+    """Run git; return (output text, "") or (None, message)."""
+    extra = {}
+    if os.name == "nt":
+        extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(worktree), *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            **extra,
+        )
+    except OSError as exc:
+        return (None, str(exc))
+    if proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", errors="replace").strip()
+        return (None, err or "git %s exited %d" % (" ".join(args), proc.returncode))
+    return (proc.stdout.decode("utf-8", errors="replace").strip(), "")
+
+
+def stored_tree(worktree):
+    """Return (tree id, "") of what a commit would store now, or (None, message).
+
+    `tree_fingerprint` hashes the bytes on disk. This one lets git convert
+    line endings as the repository's own settings say (`core.autocrlf`,
+    .gitattributes). It works on a copy of the index; the copy keeps the
+    file's time, which git needs to notice a file changed right after the
+    index was written.
+    """
+    index, err = _git(worktree, None, "rev-parse", "--git-path", "index")
+    if index is None:
+        return (None, err)
+    tmp = tempfile.mkdtemp(prefix="pl-fp-")
+    env = dict(os.environ)
+    env["GIT_INDEX_FILE"] = os.path.join(tmp, "index")
+    try:
+        try:
+            shutil.copy2(os.path.join(str(worktree), index), env["GIT_INDEX_FILE"])
+        except OSError as exc:
+            return (None, str(exc))
+        added, err = _git(
+            worktree, env, "-c", "core.safecrlf=false", "add", "-A",
+            *add_pathspec(worktree)
+        )
+        if added is None:
+            return (None, err)
+        return _git(worktree, env, "write-tree")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

@@ -25,12 +25,11 @@ RED_TEST_CMD_FAIL = (
 )
 
 CR_HINT = (
-    "HINT added lines end with CR: with core.autocrlf on "
-    "(the default of Git for Windows) "
-    'run "git config core.autocrlf false" in the repository '
-    "and write the changed files again with LF line ends, "
-    'or set eol = "off" under [verify] in '
-    ".packleader/product.toml"
+    "HINT added lines end with CR: write these files again with LF line ends "
+    "(for example: sed -i 's/\\r$//' FILE); "
+    "a file that needs CRLF gets a line like \"*.bat text eol=crlf\" "
+    'in .gitattributes; eol = "off" under [verify] in '
+    ".packleader/product.toml turns this check off"
 )
 
 

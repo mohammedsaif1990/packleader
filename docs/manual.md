@@ -94,10 +94,15 @@ agent = "claude"
 `pl config check` in 0.0.21 reports `ok` when `test_cmd` or `[roles.implementer]` is missing, so
 check these two yourself. The judge role needs no entry: it defaults to the `claude` CLI.
 
-**On Windows**, git's default `core.autocrlf=true` checks files out with CRLF line endings, and
-`pl verify` then fails every changed file with "added line ends with CR". A file whose base version already has CRLF line endings (git stores it so) may keep them. `pl round` runs this check before the gates on a local round, so a line-ending problem stops it before a long gate run. A remote round runs the same check on its host, Windows included; when the check cannot run there, verify fails and names the git command to run by hand. Before you create the
-first worktree, run `git config core.autocrlf false` in the repository, or turn the check off
-with `[verify]` `eol = "off"` in `product.toml`.
+**Line endings.** `pl verify` fails a round with "added line ends with CR" when the commit would store CRLF line endings
+in a file whose base version has none. On this machine it reads the files as git would store them, so CRLF that exists only
+on disk (git's default on Windows, `core.autocrlf=true`) is no problem. When the implementer has written CRLF that git would
+store, `pl implement` (also with `--accept`) rewrites those files with LF at the end and names them; it leaves `.bat` and
+`.cmd` files alone. For a file that needs CRLF, put a line such as `*.bat text eol=crlf` into `.gitattributes`. `[verify]`
+`eol = "off"` in `product.toml` turns the check and the rewriting off. `pl round` runs this check before the gates on a local
+round, so a line-ending problem stops it before a long gate run. A remote round runs the check on its host, Windows included,
+and reads the bytes on disk there: on a Windows host run `git config core.autocrlf false` in the repository before you create
+the first worktree. When the check cannot run there, verify fails and names the git command to run by hand.
 
 After a fix of line endings only, run `pl verify` again; `pl commit` accepts a gate whose tree differs from the current one only in line endings, so the tests need not run again.
 
@@ -286,7 +291,7 @@ In Claude Code, `/pl-config` does the same (install it with `pl health --install
 | `[hosts.<name>]` | A remote machine: `ssh` (an alias from your ssh config), `os`, `shell`, `work_root`, `live_paths`, `busy`, `busy_wait` (minutes `pl gate` waits for a busy process to end; 0 or unset refuses at once) |
 | `[agents.<name>]` | Your own agent template: `rw`, `ro`, `model`, `effort`, `env`, `fallback_patterns`, `timeout_s`, `host` |
 | `[judge]` | `rules`: text files added to the judge prompt; `edit_lines`: how many lines of a judged brief `pl put` accepts as changed (default 0); `max_items`: the most items a brief's ## Do section may hold (default 5); pl plan new writes it into the brief skeleton |
-| `[verify]` | `eol`: `"lf"` (default) fails a round that adds CRLF lines, `"off"` skips that check; `flag_keywords`; `scope`: `"flag"` (default) flags a changed file that the brief does not name, a change away from the lines the brief cites, a file that loses far more lines than the brief cites and a test file that lost test functions, `"off"` skips that check |
+| `[verify]` | `eol`: `"lf"` (default) fails a round that would store CRLF lines in a file that had none, and lets `pl implement` rewrite such files with LF; `"off"` skips both; `flag_keywords`; `scope`: `"flag"` (default) flags a changed file that the brief does not name, a change away from the lines the brief cites, a file that loses far more lines than the brief cites and a test file that lost test functions, `"off"` skips that check |
 | `[policy]` | `auto_merge_when_clean`, `auto_push_when_clean`, `extra_stop_for` |
 | `[commit]` | `trailer`: text that `pl commit` and `pl round` add at the end of every commit message, such as a `Co-Authored-By:` line; a line the message already has is not added again |
 | `[nag]` | `model`: `"off"` (default, the built-in checks) or `"gemini"` (see the Stop hook); `scrub_file`: a file of words, one per line, blanked out of a reply before it is sent; when set but unreadable, nothing is sent; a GEMINI_API_KEY set after Claude Code started reaches its hooks only after a restart, and pl health warns when nag.model is gemini but the key is missing |

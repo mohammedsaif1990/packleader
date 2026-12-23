@@ -6,7 +6,7 @@ import os
 import shutil
 import sys
 
-from . import config, install_check, jobs, put, remote_git
+from . import config, install_check, jobs, put, remote_git, verify
 from .agents import fallback, template
 from .pipeline import rounds, state
 
@@ -206,6 +206,41 @@ def _compile_problems(workdir, base):
         except ValueError as exc:
             problems.append("%s:0: %s" % (name, exc))
     return problems
+
+
+# Windows runs these wrong without CRLF, so they are never rewritten.
+_KEEP_CRLF = (".bat", ".cmd")
+
+
+def _to_lf(loaded, rnd):
+    """Rewrite with LF the files `pl round` would stop at for their CRLF.
+
+    Those are the changed text files that git would store with CRLF while
+    the base commit has none; `[verify] eol = "off"` and a round on a host
+    give none. Print one line that names the files.
+    """
+    done = []
+    for path in verify.cr_precheck(loaded, rnd):
+        if path.lower().endswith(_KEEP_CRLF):
+            continue
+        full = os.path.join(rnd["worktree"], *path.split("/"))
+        try:
+            with open(full, "rb") as handle:
+                content = handle.read()
+            fixed = content.replace(b"\r\n", b"\n")
+            if fixed == content:
+                continue
+            with open(full, "wb") as handle:
+                handle.write(fixed)
+        except OSError as exc:
+            print("line endings: could not rewrite %s: %s" % (path, exc))
+            continue
+        done.append(path)
+    if done:
+        names = ", ".join(done[:LEFT_MAX])
+        if len(done) > LEFT_MAX:
+            names += " and %d more" % (len(done) - LEFT_MAX)
+        print("line endings: CRLF rewritten with LF in %s" % names)
 
 
 def _ended_try(root, earlier):
@@ -476,6 +511,7 @@ def accept(root, batch_dir, member=None, round_n=None) -> int:
             for line in problems:
                 print(line, file=sys.stderr)
             return 2
+        _to_lf(config.load(root), rnd)
     stored = steps["implement"]
     if isinstance(stored, dict):
         fields = {
@@ -606,6 +642,7 @@ def role_run(root, batch_dir, member, round_n) -> int:
                 res.detail + "; report written", res.attempts,
             )
     if res.outcome == "DONE" and "host" not in host_kw:
+        _to_lf(loaded, rnd)
         base = rnd.get("base_sha")
         if not isinstance(base, str) or not base:
             base = "HEAD"

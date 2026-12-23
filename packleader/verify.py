@@ -36,12 +36,11 @@ _BRIEF_BULLET_RE = re.compile(r"^- T\d+", re.MULTILINE)
 _SCOPE_CITE_RE = re.compile(r"(?:([\w./-]+\.\w+)\s*)?:(\d+)(?:-(\d+))?")
 _HUNK_RE = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+")
 CR_HINT = (
-    "added lines end with CR: with core.autocrlf on "
-    "(the default of Git for Windows) "
-    'run "git config core.autocrlf false" in the repository '
-    "and write the changed files again with LF line ends, "
-    'or set eol = "off" under [verify] in '
-    ".packleader/product.toml"
+    "added lines end with CR: write these files again with LF line ends "
+    "(for example: sed -i 's/\\r$//' FILE); "
+    "a file that needs CRLF gets a line like \"*.bat text eol=crlf\" "
+    'in .gitattributes; eol = "off" under [verify] in '
+    ".packleader/product.toml turns this check off"
 )
 _SCOPE_SLACK = 3
 _SCOPE_REMOVED_FLOOR = 10
@@ -432,8 +431,8 @@ def _scope_flags(brief_text, changed, hunks):
     return flags
 
 
-def _parse_changed(numstat_out, unified_out, listed_out, wt_path):
-    """Split the three local git outputs into `(changed, hunks)`."""
+def _parse_changed(numstat_out, unified_out):
+    """Split the two git outputs into `(changed, hunks)`."""
     changed = {}
     for raw in numstat_out.split(b"\n"):
         if not raw:
@@ -484,7 +483,7 @@ def _parse_changed(numstat_out, unified_out, listed_out, wt_path):
         elif raw.startswith(b"@@") and current is not None:
             in_hunk = True
             hunk = _HUNK_RE.match(raw)
-            if hunk is not None:
+            if hunk is not None and pending_old != "/dev/null":
                 hunks.setdefault(current, []).append(
                     (int(hunk.group(1)), int(hunk.group(2) or 1))
                 )
@@ -494,29 +493,32 @@ def _parse_changed(numstat_out, unified_out, listed_out, wt_path):
             entry = changed.get(current)
             if entry is not None and not entry["binary"]:
                 entry["added_lines"].append(raw[1:])
-    for name_raw in listed_out.split(b"\0"):
-        if not name_raw:
-            continue
-        path = _decode_path(name_raw)
-        if not path or path in changed:
-            continue
-        try:
-            content = wt_path.joinpath(*path.split("/")).read_bytes()
-        except OSError:
-            continue
-        if b"\x00" in content[:8000]:
-            changed[path] = {
-                "binary": True, "added": 0, "removed": 0, "added_lines": [],
-            }
-            continue
-        lines = content.split(b"\n")
-        if lines and lines[-1] == b"":
-            lines.pop()
-        changed[path] = {
-            "binary": False, "added": len(lines), "removed": 0,
-            "added_lines": lines,
-        }
     return (changed, hunks)
+
+
+def _local_diff(worktree, base_sha):
+    """Diff the base commit against what a commit would store now.
+
+    Return `(numstat, unified, "")` in bytes, or `(None, None, message)`.
+    """
+    stored, err = fingerprint.stored_tree(worktree)
+    if stored is None:
+        return (None, None, err)
+    diff_args = [
+        "-c", "core.quotepath=false",
+        "diff", "--no-color", "--no-ext-diff", "--no-renames",
+    ]
+    numstat, err = _git_bytes(
+        worktree, *(diff_args + ["--numstat", base_sha, stored])
+    )
+    if numstat is None:
+        return (None, None, err)
+    unified, err = _git_bytes(
+        worktree, *(diff_args + ["--unified=0", base_sha, stored])
+    )
+    if unified is None:
+        return (None, None, err)
+    return (numstat, unified, "")
 
 
 def _cr_fail_paths(changed, worktree, base_sha):
@@ -558,31 +560,10 @@ def cr_precheck(loaded, rnd):
         eol = "lf"
     if eol != "lf":
         return []
-    diff_args = [
-        "-c", "core.autocrlf=false",
-        "-c", "core.quotepath=false",
-        "diff", "--no-color", "--no-ext-diff", "--no-renames",
-    ]
-    numstat_out, _numstat_err = _git_bytes(
-        worktree, *(diff_args + ["--numstat", base_sha])
-    )
+    numstat_out, unified_out, _err = _local_diff(worktree, base_sha)
     if numstat_out is None:
         return []
-    unified_out, _unified_err = _git_bytes(
-        worktree, *(diff_args + ["--unified=0", base_sha])
-    )
-    if unified_out is None:
-        return []
-    listed_out, _listed_err = _git_bytes(
-        worktree, "ls-files", "-z", "--others", "--exclude-standard",
-        *fingerprint.TOOL_PATHSPEC
-    )
-    if listed_out is None:
-        return []
-    wt_path = Path(worktree)
-    changed, _hunks = _parse_changed(
-        numstat_out, unified_out, listed_out, wt_path
-    )
+    changed, _hunks = _parse_changed(numstat_out, unified_out)
     return _cr_fail_paths(changed, worktree, base_sha)
 
 
@@ -677,11 +658,6 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
     flag_keywords = [
         item for item in flag_keywords if isinstance(item, str) and item
     ]
-    diff_args = [
-        "-c", "core.autocrlf=false",
-        "-c", "core.quotepath=false",
-        "diff", "--no-color", "--no-ext-diff", "--no-renames",
-    ]
     if host_name:
         tree, numstat_out, unified_out, remote_err = verify_remote.collect(
             host, worktree, base_sha
@@ -689,32 +665,14 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
         if remote_err is not None:
             _error(remote_err)
             return 2
-        listed_out = b""
     else:
         tree = fingerprint.tree_fingerprint(worktree)
-        numstat_out, numstat_err = _git_bytes(
-            worktree, *(diff_args + ["--numstat", base_sha])
-        )
+        numstat_out, unified_out, local_err = _local_diff(worktree, base_sha)
         if numstat_out is None:
-            _error(numstat_err)
-            return 2
-        unified_out, unified_err = _git_bytes(
-            worktree, *(diff_args + ["--unified=0", base_sha])
-        )
-        if unified_out is None:
-            _error(unified_err)
-            return 2
-        listed_out, listed_err = _git_bytes(
-            worktree, "ls-files", "-z", "--others", "--exclude-standard",
-            *fingerprint.TOOL_PATHSPEC
-        )
-        if listed_out is None:
-            _error(listed_err)
+            _error(local_err)
             return 2
     wt_path = Path(worktree)
-    changed, hunks = _parse_changed(
-        numstat_out, unified_out, listed_out, wt_path
-    )
+    changed, hunks = _parse_changed(numstat_out, unified_out)
     brief_rel = ".packleader/run/brief_%s_r%d.md" % (member, n)
     report_rel = ".packleader/run/report_%s_r%d.md" % (member, n)
     if host_name:

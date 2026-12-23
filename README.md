@@ -52,9 +52,6 @@ test_cmd = "python -m unittest {tests}"
 agent = "claude"
 ```
 
-On Windows, also run `git config core.autocrlf false` in the repository
-([why](https://github.com/mohammedsaif1990/packleader/blob/main/docs/manual.md#set-up-a-project)).
-
 Then ask Claude Code for a change as you always do. The rules that `pl rules install` wrote into
 `CLAUDE.md` tell it to plan, get the plan judged, implement in a worktree and prove the result
 with `pl`. The [manual](https://github.com/mohammedsaif1990/packleader/blob/main/docs/manual.md)
