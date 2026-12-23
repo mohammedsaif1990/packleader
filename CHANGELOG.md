@@ -3,6 +3,22 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.28 (2026-12-24)
+
+- `pl round` checks the report, the red evidence and the scope before it starts a gate, so a missing test name stops it at once; run again, it takes up every gate that still runs or has passed, and `gates_serial = true` under `[members.<id>]` runs the gates one after the other
+- Remote hosts: a refused or dropped ssh connection is tried again, a silent host ends `pl wait` with LOST (exit code 6) and not DIED, `pl job list` and `pl status` ask each host once for at most 15 seconds, and a long PowerShell script reaches a Windows host whole
+- `pl worktree add` takes submodules from the main checkout, on this machine and on a member's host, and says for each where it comes from
+- `pl job stop` ends every process of a job on this machine, also when its parent has already ended
+- `pl put` finds a brief in the batch folder; `pl commit` ignores the result of a gate that is no longer configured; `pl implement --accept` records work done outside `pl implement`
+- `pl verify` lists the test functions that a round removed, does not count a base run without a failed test as red, does the red run for an earlier round that is not committed yet, and compares line endings as git stores them; `pl implement` rewrites CRLF files with LF (`[verify] eol = "off"` turns both off)
+- `pl judge gate` and `pl judge run` take `--ref` or `--worktree DIR`; the judge history is kept once per project and the checkouts lie outside it, under `~/.packleader/judge`
+- `pl judge gate` reads bold test bullets and names the test lines it skips
+- `test_cmd` takes `{test_classes:FLAG}`, which puts the flag before each class
+- `pl nag`: the model takes less often a question about installing a tool or an app, or about a fact only the owner knows, for one the agent could decide; the whole model call ends after 3 seconds; a task that the agent stopped itself no longer counts as running
+- `pl policy show` says how a finding that was declined counts
+- `pl upgrade check` ignores hooks that end within seconds; `--wait MINUTES` looks again until nothing runs
+- `pl waitfor --file PATH --nonempty` waits until the file holds something
+
 ## 0.0.27 (2026-12-22)
 
 - `pl nag` logs every yes/no model decision to `~/.packleader/nag/decisions.jsonl` (time, project, p, reason, latency, sent back or not); the file rotates at 1 MB
