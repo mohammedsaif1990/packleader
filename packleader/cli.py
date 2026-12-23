@@ -25,7 +25,7 @@ def _bad_poll(value) -> bool:
     return not math.isfinite(value) or value <= 0
 
 
-_BATCH_DIR_HELP = "audit folder made by pl plan new (holds state.json), for example audit/01-add-discount"
+_BATCH_DIR_HELP = "audit folder made by pl plan new, or another folder that exists (pl put writes its state.json), for example audit/01-add-discount"
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -333,7 +333,7 @@ def _build_parser() -> argparse.ArgumentParser:
     worktree_remove.add_argument("--member", default=None, help="member id")
     put_parser = sub.add_parser("put", help="place a judged brief and open a round")
     put_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
-    put_parser.add_argument("brief", help="judged brief file (UTF-8)")
+    put_parser.add_argument("brief", help="judged brief file (UTF-8); a bare file name is also looked up in batch_dir")
     put_parser.add_argument("--worktree", required=True, help="worktree slug")
     put_parser.add_argument("--root", default=".", help="project root")
     put_parser.add_argument("--member", default=None, help="member id")
@@ -344,7 +344,8 @@ def _build_parser() -> argparse.ArgumentParser:
     implement_parser.add_argument("--round", type=int, default=None, help="round number")
     implement_parser.add_argument(
         "--accept", action="store_true",
-        help="keep the work of a FAILED try: mark the implement step DONE "
+        help="keep the work of a FAILED try, or work done outside "
+        "pl implement: mark the implement step DONE "
         "once you have checked the report and the files",
     )
     gate_parser = sub.add_parser("gate", help="run a member's gates on an implemented round")

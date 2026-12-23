@@ -159,7 +159,7 @@ class AcceptTest(unittest.TestCase):
             )
             self.assertEqual(code, 2)
             self.assertIn(
-                "has no implement; run pl implement first", err,
+                "write the report there first, or run pl implement", err,
             )
 
     def test_bl160_t6_killed_job_counts_as_failed(self):

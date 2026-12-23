@@ -58,16 +58,30 @@ def _changed_lines(old, new) -> int:
     return total
 
 
+def _find_brief(batch_dir, brief):
+    """Return the path of `brief`: as given, else a bare file name in `batch_dir`."""
+    given = Path(brief)
+    if not given.is_file() and given.name == str(brief):
+        inside = Path(batch_dir) / given.name
+        if inside.is_file():
+            return str(inside)
+    return brief
+
+
 def run(root, batch_dir, brief, slug, member=None) -> int:
     """Place `brief` in the `<slug>` worktree and open a round.
 
     Return the process exit code.
     """
+    if not Path(batch_dir).is_dir():
+        _error(
+            "batch folder %s not found; make the folder first "
+            "(pl put writes its state.json)" % batch_dir
+        )
+        return 2
+    brief = _find_brief(batch_dir, brief)
     if not Path(brief).is_file():
         _error("%s not found" % brief)
-        return 2
-    if not Path(batch_dir).is_dir():
-        _error("%s not found" % batch_dir)
         return 2
     try:
         brief_bytes = Path(brief).read_bytes()

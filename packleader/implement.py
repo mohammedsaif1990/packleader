@@ -421,8 +421,8 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
 
 
 def accept(root, batch_dir, member=None, round_n=None) -> int:
-    """Mark a FAILED implement step DONE once its report and changed
-    files are there; return the exit code.
+    """Mark a FAILED or missing implement step DONE once its report and
+    changed files are there; return the exit code.
     """
     batch = str(batch_dir)
     try:
@@ -441,19 +441,14 @@ def accept(root, batch_dir, member=None, round_n=None) -> int:
     if "put" not in steps:
         _error("round %s of %s has no put; run pl put first" % (n, member))
         return 2
-    if "implement" not in steps:
-        _error(
-            "round %s of %s has no implement; run pl implement first"
-            % (n, member)
-        )
-        return 2
-    current = steps["implement"]
+    outside = "implement" not in steps
+    current = steps.get("implement")
     if not isinstance(current, dict):
         current = {}
     ended = _ended_try(root, current)
     if ended is not None:
         current = dict(current, outcome="FAILED", detail=ended)
-    outcome = current.get("outcome")
+    outcome = "FAILED" if outside else current.get("outcome")
     if outcome == "RUNNING":
         _error(
             "round %s of %s: the implement step is still RUNNING (job %s); "
@@ -476,10 +471,13 @@ def accept(root, batch_dir, member=None, round_n=None) -> int:
     workdir = rnd.get("worktree") or root
     report_rel = ".packleader/run/report_%s_r%s.md" % (member, n)
     if _report_text(workdir, host, report_rel) is None:
+        if outside:
+            advice = "write the report there first, or run pl implement"
+        else:
+            advice = "run pl implement again to retry it"
         _error(
-            "round %s of %s: no implementer report at %s in %s; "
-            "run pl implement again to retry it"
-            % (n, member, report_rel, workdir)
+            "round %s of %s: no implementer report at %s in %s; %s"
+            % (n, member, report_rel, workdir, advice)
         )
         return 2
     changed = _changed_paths(workdir, host)
@@ -512,19 +510,21 @@ def accept(root, batch_dir, member=None, round_n=None) -> int:
                 print(line, file=sys.stderr)
             return 2
         _to_lf(config.load(root), rnd)
-    stored = steps["implement"]
+    stored = steps.get("implement")
     if isinstance(stored, dict):
         fields = {
             key: value for key, value in stored.items() if key != "at"
         }
     else:
         fields = {}
-    detail_text = current.get("detail") or "no detail"
-    fields.update(
-        outcome="DONE",
-        accepted=True,
-        detail="accepted after FAILED: %s" % detail_text,
-    )
+    if outside:
+        detail = "accepted: done outside pl implement"
+        was = "the work was done outside pl implement"
+    else:
+        detail_text = current.get("detail") or "no detail"
+        detail = "accepted after FAILED: %s" % detail_text
+        was = "it was FAILED: %s" % detail_text
+    fields.update(outcome="DONE", accepted=True, detail=detail)
     try:
         state.set_step(data, member, n, "implement", **fields)
         state.save(batch, data)
@@ -534,7 +534,7 @@ def accept(root, batch_dir, member=None, round_n=None) -> int:
         return 2
     print(
         "accepted round %s of %s: the implement step is DONE "
-        "(it was FAILED: %s)" % (n, member, detail_text)
+        "(%s)" % (n, member, was)
     )
     print("kept %d changed files in %s" % (len(changed), workdir))
     print("next: pl round %s -m \"<message>\"" % batch)

@@ -164,6 +164,11 @@ def run(root, batch_dir, message, member=None, round_n=None, push=False) -> int:
         jobs_map = gates_step.get("jobs")
         if isinstance(jobs_map, dict):
             ran = jobs_map
+    if gates_cfg:
+        for name in sorted(ran):
+            if name not in gates_cfg:
+                print("NOTE gate %s is no longer in the config of %s; its result is ignored" % (name, member))
+        ran = {name: job for name, job in ran.items() if name in gates_cfg}
     for name in sorted(gates_cfg):
         if name not in ran:
             refused.append("gate %s did not run" % name)
