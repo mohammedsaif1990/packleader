@@ -33,6 +33,8 @@ _DEFAULT_TEST_GLOBS = (
 
 _TEST_NAME_RE = re.compile(r"(?<![\w/\]])test_[A-Za-z0-9_]+(?![\w.])")
 _SCOPE_CITE_RE = re.compile(r"(?:([\w./-]+\.\w+)\s*)?:(\d+)(?:-(\d+))?")
+_PATTERN_RE = re.compile(r"`([^`\s:]*\*[^`\s:]*)`")
+_DOC_ENDS = (".md", ".rst", ".txt")
 _HUNK_RE = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+")
 CR_HINT = (
     "added lines end with CR: write these files again with LF line ends "
@@ -332,6 +334,16 @@ def _decode_path(raw):
     return raw.decode("utf-8", errors="replace")
 
 
+def _names_in_files(grep_out):
+    """Return the names in the output of `git grep -o COMMIT`, documents left out."""
+    found = set()
+    for line in grep_out.splitlines():
+        path, _, name = line.partition(":")[2].rpartition(":")
+        if not path.lower().endswith(_DOC_ENDS):
+            found.add(name)
+    return found
+
+
 def _scope_cites(text):
     """Return `(file, first, last)` for every file:line cite in `text`."""
     found = []
@@ -358,7 +370,29 @@ def _scope_named(text, path):
         tail = "/".join(parts[index:])
         if re.search(r"(?<![\w./-])%s(?![\w/-])" % re.escape(tail), text):
             return True
-    return False
+    return any(re.search(rule, path) for rule in _scope_patterns(text))
+
+
+def _scope_patterns(text):
+    """Return a regex for every file pattern that `text` holds as a code span.
+
+    `*` stays in one folder and `**` crosses folders. A pattern without a dot
+    or a folder, such as `test_*`, and one that says only a file type, such as
+    `*.json` or `**/*.py`, names no file.
+    """
+    rules = []
+    for pattern in sorted(set(_PATTERN_RE.findall(text))):
+        folder, _, name = pattern.rpartition("/")
+        if not re.search(r"[./]", pattern) or not re.search(
+            r"\w", folder + name.split(".")[0]
+        ):
+            continue
+        rule = "".join(
+            {"**/": r"(?:.*/)?", "**": r".*", "*": r"[^/]*"}.get(part, re.escape(part))
+            for part in re.split(r"(\*\*/|\*\*|\*)", pattern)
+        )
+        rules.append(r"(?:^|/)%s$" % rule)
+    return rules
 
 
 def _scope_cited_lines(ranges):
@@ -751,7 +785,11 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
     if _brief_bullets and not all_gate_proofs and not any(
         _matches_globs(path, test_globs) for path in changed
     ):
-        fails.append("brief has test bullets but no test file changed")
+        fails.append(
+            "brief has test bullets but no test file changed (test files match "
+            "%s; members.%s.test_globs in .packleader/product.toml sets this)"
+            % (", ".join(test_globs), member)
+        )
     names = sorted(set(_TEST_NAME_RE.findall(report_text)))
     if names:
         bodies = []
@@ -772,8 +810,22 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
                     )
                 except OSError:
                     continue
+        names = [
+            name for name in names if not any(name in body for body in bodies)
+        ]
+        if names:
+            stems = {path.rpartition("/")[2].split(".")[0] for path in changed}
+            args = ["grep", "-I", "-o", "-w", "-F"]
+            for name in names:
+                args += ["-e", name]
+            args += [sha for sha in (base_sha, tree) if sha]
+            if host_name:
+                known = remote_git.run_git(host, worktree, *args)[0] or ""
+            else:
+                known = _decode_path(_git_bytes(worktree, *args)[0] or b"")
+            stems |= _names_in_files(known)
         for name in names:
-            if not any(name in body for body in bodies):
+            if name not in stems:
                 fails.append(
                     "report names %s, which no changed test file contains"
                     % name
