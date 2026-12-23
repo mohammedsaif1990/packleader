@@ -466,8 +466,8 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
             files = []
         matched = 0
         missing = 0
+        from . import nag as _nag
         if isinstance(trend, dict):
-            from . import nag as _nag
             merge_ok, push_ok = _nag._auto_flags(root)
         for path in files:
             try:
@@ -547,11 +547,11 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
                     day = datetime.fromtimestamp(mtime, timezone.utc).date().isoformat()
                     if day in trend:
                         trend[day]["sessions"] += 1
-                        if "Done:" not in final_text:
+                        if "Done" in _nag.footer_gap(final_text):
                             trend[day]["no_footer"] += 1
                         if _nag._open_question(final_text, merge_ok, push_ok):
                             trend[day]["asks_go"] += 1
-                if "Done:" not in final_text:
+                if "Done" in _nag.footer_gap(final_text):
                     missing += 1
         if missing > 0:
             findings.append(

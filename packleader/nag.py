@@ -21,9 +21,10 @@ _QUESTION_MARKS = ("?", "\u061f", "\uff1f")
 _QUESTION_TRAIL = "*_`\"')]> \t"
 _QUESTION_TAIL = 2
 _QUESTION_SHOWN = 200
-_FOOTER_RE = re.compile(r"^\W*(?:Done|Ongoing|Left)\W*:", re.IGNORECASE)
-_DONE_LINE_RE = re.compile(r"^\W*Done\W*:", re.IGNORECASE | re.MULTILINE)
-_LEFT_LINE_RE = re.compile(r"^\W*Left\W*:", re.IGNORECASE | re.MULTILINE)
+_FOOTER_RE = re.compile(r"^\W*(?:Done|Ongoing|Left)" + blocks.LABEL_END, re.IGNORECASE)
+_DONE_LINE_RE = re.compile(r"^\W*Done" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
+_LEFT_LINE_RE = re.compile(r"^\W*Left" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
+_STOPPED = "Successfully stopped task"
 _LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 _ASK_RE = re.compile(
     r"\b(?:let me know|tell me (?:if|which|whether|what|how)|your call|up to you|go-ahead|your go|your approval)\b",
@@ -68,6 +69,7 @@ def _pending_tasks(transcript_path, now=None) -> int:
                     "backgroundTaskId" not in line
                     and "async_launched" not in line
                     and "<task-id>" not in line
+                    and _STOPPED not in line
                 ):
                     continue
                 try:
@@ -107,6 +109,9 @@ def _pending_tasks(transcript_path, now=None) -> int:
                 if "toolUseResult" in record:
                     tool_result = record["toolUseResult"]
                     if not isinstance(tool_result, dict):
+                        continue
+                    if str(tool_result.get("message")).startswith(_STOPPED):
+                        finished.add(str(tool_result.get("task_id")))
                         continue
                     task_id = None
                     background_id = tool_result.get("backgroundTaskId")
@@ -254,6 +259,29 @@ def _open_question(text, merge_ok=False, push_ok=False) -> str:
     return asking[-1]
 
 
+def footer_gap(text) -> list:
+    """Return the labels ("Done", "Left") that no line of a reply starts with.
+
+    A remark in brackets may stand before the colon. A reply without a word (a
+    scheduled check that answers "-") needs no footer.
+    """
+    if re.search(r"\w", text) is None:
+        return []
+    return [
+        label
+        for label, pattern in (("Done", _DONE_LINE_RE), ("Left", _LEFT_LINE_RE))
+        if pattern.search(text) is None
+    ]
+
+
+def _footer_reason(gap) -> str:
+    return (
+        "Packleader: your reply has no footer. No line starts with %s (a remark in brackets may stand before the colon: **Left (needs you):**)."
+        " End it with three labelled lines: **Done:** what finished, **Ongoing:** what is running now, **Left:** what remains, owner items first."
+        " Do not repeat the reply; send only the corrected ending." % " or ".join("**%s:**" % label for label in gap)
+    )
+
+
 def _decide_reason(question) -> str:
     shown = question
     if len(shown) > _QUESTION_SHOWN:
@@ -372,17 +400,13 @@ def _run_block(stream, home=None, out=None) -> int:
                 or os.path.isfile(os.path.join(root, ".packleader", "product.toml"))
             )
             and isinstance(message, str)
-            and message.strip() != ""
-            and (
-                _DONE_LINE_RE.search(message) is None
-                or _LEFT_LINE_RE.search(message) is None
-            )
+            and footer_gap(message)
         ):
             out.write(
                 json.dumps(
                     {
                         "decision": "block",
-                        "reason": "Packleader: your reply has no footer. End it with three labelled lines: **Done:** what finished, **Ongoing:** what is running now, **Left:** what remains, owner items first. Do not repeat the reply; send only the corrected ending.",
+                        "reason": _footer_reason(footer_gap(message)),
                     }
                 )
                 + "\n"

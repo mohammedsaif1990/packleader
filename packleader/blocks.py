@@ -26,7 +26,9 @@ _KIND_RE = {
 
 _HANDOFF_RE = re.compile(r"\b(?:tell me when|let me know when|ping me when|say restart|check the connection|once you (?:restart|reconnect|free))\b", re.IGNORECASE)
 
-_LEFT_RE = re.compile(r"^\W*Left\W*:", re.IGNORECASE)
+# What follows a footer label: marks and an optional remark in brackets, then the colon.
+LABEL_END = r"\W*(?:\([^()\n]*\)\W*)?:"
+_LEFT_RE = re.compile(r"^\W*Left" + LABEL_END, re.IGNORECASE)
 
 
 def kind_of(line) -> str:
