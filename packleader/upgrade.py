@@ -38,8 +38,31 @@ class UpgradeError(Exception):
     """Raised when the check cannot complete (for example PyPI unreachable)."""
 
 
+RECHECK_S = 3  # seconds between two looks at the processes
+RECHECKS = 3  # looks after the first one
+
+
 def busy(own_pids) -> list[str]:
-    """Return one line per running process that would break an upgrade.
+    """Return one line per running process that would break an upgrade; [] only when a look finds none.
+
+    Hooks (`pl nag`, `pl guard-sleep`) end after about a second, so a process counts when two looks in a
+    row see it. When every look finds other processes, the last look counts.
+    """
+    seen = _busy_now(own_pids)
+    for _ in range(RECHECKS):
+        if not any(line[:1].isdigit() for line in seen):
+            break
+        time.sleep(RECHECK_S)
+        now = _busy_now(own_pids)
+        stay = [line for line in now if line in seen or not line[:1].isdigit()]
+        seen = now
+        if stay:
+            return stay
+    return seen
+
+
+def _busy_now(own_pids) -> list[str]:
+    """Return one line per running process that would break an upgrade, in one look.
 
     Every pl or packleader process and every rh review counts, except own_pids and their parents.
     """
@@ -193,6 +216,25 @@ def in_index(pkg: str, version: str) -> bool:
 
 POLL_S = 30
 RETRY_WAIT_S = 30  # seconds to wait before the one --no-cache --force retry of a failed install
+
+
+def wait_ready(own_pids, pkg: str, version: str, minutes: int = 0) -> tuple[list[str], bool]:
+    """Look, for at most `minutes`, until nothing is busy and the index has version.
+
+    Return the busy lines and whether the index has version (False while busy: not looked up then).
+    """
+    start = time.monotonic()
+    prev = None
+    while True:
+        lines = busy(own_pids)
+        ready = not lines and in_index(pkg, version)
+        if ready or minutes <= 0 or time.monotonic() >= start + minutes * 60:
+            return lines, ready
+        state = "busy" if lines else "index"
+        if state != prev:
+            print("waiting: %s" % state, flush=True)
+        prev = state
+        time.sleep(POLL_S)
 
 
 def installed(tool: str) -> str:

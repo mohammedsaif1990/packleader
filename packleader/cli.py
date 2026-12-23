@@ -547,6 +547,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="target version (default: latest on PyPI)",
     )
+    upgrade_check.add_argument(
+        "--wait",
+        type=int,
+        default=0,
+        help="minutes to wait until nothing is busy and the index is ready",
+    )
     upgrade_install = upgrade_sub.add_parser(
         "install", help="install the target version when safe"
     )
@@ -1457,6 +1463,12 @@ def main(argv=None) -> int:
             _tool = args.tool
             _pypi = {"packleader": "packleader",
                      "radarhound": "radarhound"}[_tool]
+            if args.wait < 0:
+                print(
+                    "packleader: error: --wait must be >= 0",
+                    file=sys.stderr,
+                )
+                return 2
             try:
                 if args.version:
                     _target = args.version
@@ -1476,15 +1488,19 @@ def main(argv=None) -> int:
                         print("recover: uv tool install --force packleader")
                     else:
                         print("recover: %s" % _recover)
-            _busy = _upgrade.busy({os.getpid(), os.getppid()})
-            if _busy:
-                print("busy:")
-                for _line in _busy:
-                    print("  %s" % _line)
-            else:
-                print("busy: none")
+            _own = {os.getpid(), os.getppid()}
             try:
-                _ready = _upgrade.in_index(_pypi, _target)
+                if args.wait and _installed != _target:
+                    _busy, _ready = _upgrade.wait_ready(_own, _pypi, _target, args.wait)
+                else:
+                    _busy, _ready = _upgrade.busy(_own), False
+                if _busy:
+                    print("busy:")
+                    for _line in _busy:
+                        print("  %s" % _line)
+                else:
+                    print("busy: none")
+                _ready = _ready or _upgrade.in_index(_pypi, _target)
             except _upgrade.UpgradeError as exc:
                 print("packleader: error: %s" % exc, file=sys.stderr)
                 return 2
@@ -1524,56 +1540,20 @@ def main(argv=None) -> int:
             if _installed == _target:
                 print("already at %s" % _target)
                 return 0
-            if args.wait <= 0:
-                _busy = _upgrade.busy({os.getpid(), os.getppid()})
-                if _busy:
-                    print("busy:")
-                    for _line in _busy:
-                        print("  %s" % _line)
-                    return 3
-                try:
-                    _ready = _upgrade.in_index(_pypi, _target)
-                except _upgrade.UpgradeError as exc:
-                    print("packleader: error: %s" % exc, file=sys.stderr)
-                    return 2
-                if not _ready:
-                    print(
-                        "index: %s not in the PyPI index yet" % _target
-                    )
-                    return 4
-            else:
-                _prev = None
-                _start = time.monotonic()
-                while True:
-                    _busy = _upgrade.busy({os.getpid(), os.getppid()})
-                    if _busy:
-                        _state = "busy"
-                    else:
-                        try:
-                            _ready = _upgrade.in_index(_pypi, _target)
-                        except _upgrade.UpgradeError as exc:
-                            print(
-                                "packleader: error: %s" % exc,
-                                file=sys.stderr,
-                            )
-                            return 2
-                        _state = "go" if _ready else "index"
-                    if _state == "go":
-                        break
-                    if _prev is None or _state != _prev:
-                        print("waiting: %s" % _state)
-                    _prev = _state
-                    if time.monotonic() >= _start + args.wait * 60:
-                        if _state == "busy":
-                            print("busy:")
-                            for _line in _busy:
-                                print("  %s" % _line)
-                            return 3
-                        print(
-                            "index: %s not in the PyPI index yet" % _target
-                        )
-                        return 4
-                    time.sleep(_upgrade.POLL_S)
+            try:
+                _busy, _ready = _upgrade.wait_ready(
+                    {os.getpid(), os.getppid()}, _pypi, _target, args.wait)
+            except _upgrade.UpgradeError as exc:
+                print("packleader: error: %s" % exc, file=sys.stderr)
+                return 2
+            if _busy:
+                print("busy:")
+                for _line in _busy:
+                    print("  %s" % _line)
+                return 3
+            if not _ready:
+                print("index: %s not in the PyPI index yet" % _target)
+                return 4
             _uv = os.environ.get("PACKLEADER_UV") or shutil.which("uv")
             if not _uv:
                 print("packleader: error: uv not found", file=sys.stderr)

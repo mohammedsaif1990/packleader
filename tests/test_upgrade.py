@@ -22,6 +22,11 @@ def _posix_stdout(cmds):
 
 
 class UpgradeTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(upgrade, "RECHECK_S", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_bl30c1_t1_busy_scan(self):
         long_cmd = "python -m packleader wait j3" + "x" * 200
         cmds = [

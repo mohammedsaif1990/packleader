@@ -45,7 +45,12 @@ Set `PACKLEADER_NO_HOOK=1` before the first run to register none of them.
 
 Before an upgrade, run `pl upgrade check`. It lists every running `pl` or `packleader` process (except the one
 you run it from and its parents) and every `rh review`, because every session on the machine shares the installed
-tool. `pl upgrade install` waits for them and gives uv 180 seconds per download unless `UV_HTTP_TIMEOUT` is set. When the install fails, it waits 30 seconds and tries once more without the uv cache and with --force, which also rebuilds a half-removed tool; on Windows the install of pl itself runs after pl exits and writes a log in the temp folder, and the next pl upgrade check says when that install failed (last install: failed (exit N), log <path>), and names the command that rebuilds the tool by hand (recover: uv tool install --force packleader==<version>); a failed foreground install names it too.
+tool. A process counts when it is still there three seconds later, so the hooks of other sessions, which end after
+about a second, do not. `pl upgrade check --wait 30` returns as soon as nothing is busy, after 30 minutes at the
+latest: start it in the background, in one session only, because another waiting `pl` counts as busy too. The exit
+code is 0 when the upgrade can start, 3 when something is busy and 4 when the version is not in the PyPI index yet.
+`pl upgrade install` makes the same check and refuses with the same codes; with `--wait 30` it waits up to 30 minutes
+first. It gives uv 180 seconds per download unless `UV_HTTP_TIMEOUT` is set. When the install fails, it waits 30 seconds and tries once more without the uv cache and with --force, which also rebuilds a half-removed tool; on Windows the install of pl itself runs after pl exits and writes a log in the temp folder, and the next pl upgrade check says when that install failed (last install: failed (exit N), log <path>), and names the command that rebuilds the tool by hand (recover: uv tool install --force packleader==<version>); a failed foreground install names it too.
 
 ## Set up a project
 
@@ -251,7 +256,7 @@ requests, so it cannot enforce it.
 | `pl tokens`, `pl health` | Token use per day and project; a health check |
 | `pl health --install-commands` | Write the `/pl-health`, `/pl-fix`, `/pl-config` and `/pl-drive` slash commands to `~/.claude/commands`; in Claude Code, `/pl-config` shows the settings, `/pl-config judge.max_items` reads one and `/pl-config judge.max_items 3` changes it; `/pl-drive audit/01-add-discount` runs `pl drive next` and each step it names until the round is done or stopped, `/pl-drive audit/01-add-discount audit/02-fix-login` drives both side by side, and `/pl-drive audit/01-add-discount stop` stops it |
 | `pl agent list`, `show`, `canary` | Agent templates, and a live test of one agent |
-| `pl upgrade check`, `install` | Upgrade only when no job runs |
+| `pl upgrade check`, `install` | Upgrade only when no job runs; `--wait 30` waits up to 30 minutes for that |
 
 ## Config reference
 

@@ -35,6 +35,11 @@ def _run_busy(osname, rows, own):
 
 
 class Bl150Test(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(upgrade, "RECHECK_S", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_t1_every_pl_counts(self):
         rows = [
             (20, 5, "pl round audit/01 -m x"),
