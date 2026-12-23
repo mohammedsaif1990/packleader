@@ -61,6 +61,29 @@ def resolve(data, batch, member, round_n):
     return (member, n, rnd)
 
 
+def unproven_before(data, member, n):
+    """Return the numbers of the rounds before round `n` whose work is still in its diff, newest first.
+
+    They have its worktree, its host and its base commit (or the one it had before a rebase).
+    Left out: a round whose implement step is not done, or whose tests `verify` has already seen red.
+    """
+    rnd = find_round(data, member, n)
+    bases = [rnd.get("base_sha"), ((rnd.get("steps") or {}).get("rebase") or {}).get("from_sha")]
+    found = []
+    for k in range(n - 1, 0, -1):
+        old = find_round(data, member, k)
+        if old is None:
+            continue
+        base = old.get("base_sha")
+        if not base or base not in bases or any(old.get(key) != rnd.get(key) for key in ("worktree", "host")):
+            break
+        steps = old.get("steps") or {}
+        red = (steps.get("verify") or {}).get("red_on_base") or {}
+        if implement_refusal(steps, k, member) is None and not red.get("ok"):
+            found.append(k)
+    return found
+
+
 def implement_refusal(steps, n, member):
     """Return the text that refuses a round whose implement step is not done, else None.
 

@@ -928,6 +928,11 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
             if not entry["binary"] and _matches_globs(path, test_globs)
             and wt_path.joinpath(*path.split("/")).is_file()
         )
+    earlier = []
+    for k in rounds.unproven_before(data, member, n) if new_tests else ():
+        old_brief = _text_at(None, ".packleader/run/brief_%s_r%d.md" % (member, k)) or ""
+        if not all(_is_not_red(text) for _, text in _judge_gate._bullets(old_brief.splitlines())):
+            earlier.append("round %d" % k)
     red_on_base = None
     red_tail = []
     red_fail = None
@@ -935,11 +940,18 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
         red_fail = "--no-red refused: the brief has test bullets; pass --red-evidence FILE when the tests run outside test_cmd"
         fails.append(red_fail)
         red_on_base = {"skipped": "--no-red"}
+    elif no_red and earlier:
+        red_fail = (
+            "--no-red refused: the brief of %s, not committed yet, has test bullets; "
+            "pass --red-evidence FILE when the tests run outside test_cmd" % ", ".join(earlier)
+        )
+        fails.append(red_fail)
+        red_on_base = {"skipped": "--no-red"}
     elif fails:
         red_on_base = {"skipped": "static checks failed"}
     elif no_red:
         red_on_base = {"skipped": "--no-red"}
-    elif all_not_red:
+    elif all_not_red and not earlier:
         red_on_base = {"skipped": "no test bullet expects red on base"}
     elif not new_tests:
         red_on_base = {"skipped": "no test files changed"}
@@ -1060,6 +1072,8 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                         _clear_redbase(worktree, red_path)
     if early and not fails:
         return 0
+    if earlier and all_not_red and "skipped" not in red_on_base:
+        hints.append("the red run is for %s: not committed yet, and its tests must be red on base" % ", ".join(earlier))
     total_added = sum(entry["added"] for entry in changed.values())
     total_removed = sum(entry["removed"] for entry in changed.values())
     outcome = "fail" if fails else "ok"
