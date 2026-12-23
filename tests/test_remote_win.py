@@ -102,7 +102,7 @@ class RemoteWinTest(unittest.TestCase):
             ):
                 with self.assertRaises(jobs.JobError) as ctx:
                     remote_win.run_ps(
-                        FAKE_HOST, "Write-Output '" + "x" * 20000 + "'"
+                        FAKE_HOST, "Write-Output '" + "x" * 30000 + "'"
                     )
             self.assertIn("remote command too long", str(ctx.exception))
             self.assertEqual(calls, [])

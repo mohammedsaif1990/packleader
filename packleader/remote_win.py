@@ -24,6 +24,13 @@ _ENSURE_DIR_CMD = (
     '"New-Item -ItemType Directory -Force -Path .packleader\\jobs | Out-Null"'
 )
 
+# Over ssh a Windows host cuts a command at about 8190 characters.
+_CMD_LIMIT = 8000
+# A longer script goes over standard input, as one line: the host never sees the end of the input,
+# and a line of about 46000 characters does not arrive.
+_STDIN_LIMIT = 30000
+_RUN_STDIN = "& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine()))))"
+
 _CONNECT_RETRY_WAITS = (5, 10, 30, 60)
 _CONNECT_FAIL_RE = re.compile(r"^ssh: connect to host \S+ port \d+: (Connection timed out|Connection refused|Network is unreachable|No route to host|Operation timed out)|^ssh: Could not resolve hostname |Connection timed out during banner exchange", re.IGNORECASE)
 _REFUSED_RE = re.compile(r"^(?:(?:kex|ssh)_exchange_identification|banner exchange): ", re.MULTILINE)
@@ -146,8 +153,16 @@ def ensure_dir(alias: str) -> None:
     _run(alias, argv)
 
 
+def _ps_command(script: str) -> str:
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    return "powershell -NoProfile -NonInteractive -EncodedCommand " + encoded
+
+
 def run_ps(alias: str, text: str, host_dir=None, limit_s=None) -> str:
-    """Run PowerShell *text* on the host inline, return its stdout."""
+    """Run PowerShell *text* on the host, return its stdout.
+
+    A text too long for the host's command line goes over standard input.
+    """
     if host_dir is None:
         d_line = "$d = Join-Path (Get-Location).Path '.packleader\\jobs'\n"
     else:
@@ -158,12 +173,15 @@ def run_ps(alias: str, text: str, host_dir=None, limit_s=None) -> str:
         + text
     )
     data = "\r\n".join(full.splitlines()) + "\r\n"
-    encoded = base64.b64encode(data.encode("utf-16-le")).decode("ascii")
-    cmd = "powershell -NoProfile -NonInteractive -EncodedCommand " + encoded
-    if len(cmd) > 24000:
-        raise JobError(
-            "ssh %s: remote command too long (%d chars)" % (alias, len(cmd))
-        )
+    cmd = _ps_command(data)
+    script = None
+    if len(cmd) > _CMD_LIMIT:
+        cmd = _ps_command(_RUN_STDIN)
+        script = base64.b64encode(data.encode("utf-8")).decode("ascii") + "\n"
+        if len(script) > _STDIN_LIMIT:
+            raise JobError(
+                "ssh %s: remote command too long (%d chars)" % (alias, len(script))
+            )
     ssh = ssh_argv() + [
         "-o",
         "BatchMode=yes",
@@ -172,7 +190,7 @@ def run_ps(alias: str, text: str, host_dir=None, limit_s=None) -> str:
         alias,
         cmd,
     ]
-    return _run(alias, ssh, limit_s=limit_s).rstrip()
+    return _run(alias, ssh, input=script, limit_s=limit_s).rstrip()
 
 
 def fetch(alias: str, name: str, local_path, host_dir=None, keep_time=False) -> None:
