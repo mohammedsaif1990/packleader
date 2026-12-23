@@ -15,6 +15,8 @@ import tempfile
 import time
 import urllib.request
 
+from . import net
+
 BUSY_RE = re.compile(
     r"packleader\._jobrun"
     r"|\b(pl|packleader)(\.exe)?\"?\s+(wait|watch)\b"
@@ -152,8 +154,7 @@ def latest(pkg: str, timeout: float = 20) -> str:
     """Return the latest version of pkg on PyPI."""
     url = "https://pypi.org/pypi/%s/json" % pkg
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+        payload = json.loads(net.read_url(url, timeout).decode("utf-8"))
         return payload["info"]["version"]
     except (OSError, ValueError) as exc:
         raise UpgradeError("pypi: %s" % exc)
@@ -169,8 +170,7 @@ def in_index(pkg: str, version: str) -> bool:
         headers={"Accept": "application/vnd.pypi.simple.v1+json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+        payload = json.loads(net.read_url(req, 20).decode("utf-8"))
     except (OSError, ValueError) as exc:
         raise UpgradeError("pypi: %s" % exc)
     try:

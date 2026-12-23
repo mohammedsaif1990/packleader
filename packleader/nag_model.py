@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import config, policy
+from . import config, net, policy
 
 
 URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
@@ -183,8 +183,7 @@ def ask(text, root, merge_ok=False, push_ok=False, detail=None) -> float | None:
         )
         start = time.monotonic()
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
-                raw = response.read()
+            raw = net.read_url(request, TIMEOUT_S)
             ms = int((time.monotonic() - start) * 1000)
         except Exception as exc:
             ms = int((time.monotonic() - start) * 1000)
