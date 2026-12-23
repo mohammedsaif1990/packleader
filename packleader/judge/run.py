@@ -30,6 +30,8 @@ MAX_VOID = 3
 WT_TRIES = 300
 WT_PAUSE_S = 0.2
 WT_KEEP_S = 24 * 3600
+WT_LAST = 3
+WT_BUSY_S = 2 * 3600
 VOID_NOTE = "NOTE no judgement, so no try is used: run the same command again"
 
 RUN_PROMPT = (
@@ -175,6 +177,14 @@ def _ensure_worktree(judge_dir, repo_dir, wt_dir, sha, short):
         lock.release()
 
 
+def checkouts(root):
+    base = os.environ.get("PACKLEADER_JUDGE_DIR")
+    if not base:
+        base = str(Path.home() / ".packleader" / "judge")
+    base = os.path.abspath(base)
+    return Path(base) / locks.worktree_key(root)
+
+
 def _mark_used(judge_dir, wt_dir):
     try:
         target = judge_dir / "used" / wt_dir.name
@@ -184,30 +194,50 @@ def _mark_used(judge_dir, wt_dir):
         pass
 
 
-def _prune_worktrees(judge_dir, keep, now=None):
-    """Remove judge checkouts under judge_dir/wt that no run used for WT_KEEP_S; return how many."""
+def _prune_worktrees(judge_dir, keep, now=None, most=WT_LAST):
+    """Remove judge checkouts under judge_dir/wt idle for WT_KEEP_S or more, and those idle for WT_BUSY_S or more ranked most or higher per member; return how many."""
     if now is None:
         now = time.time()
     try:
         children = sorted((judge_dir / "wt").iterdir())
     except OSError:
         return 0
+    lasts = {}
+    for child in children:
+        if not child.is_dir():
+            continue
+        stamp = judge_dir / "used" / child.name
+        try:
+            if stamp.exists():
+                lasts[child.name] = stamp.stat().st_mtime
+            else:
+                lasts[child.name] = child.stat().st_mtime
+        except OSError:
+            continue
+    ranks = {}
+    members = {}
+    for name in lasts:
+        member = name.rpartition("-")[0]
+        members.setdefault(member, []).append(name)
+    for names in members.values():
+        names.sort(key=lambda name: lasts[name], reverse=True)
+        for rank, name in enumerate(names):
+            ranks[name] = rank
     count = 0
     for child in children:
         if not child.is_dir():
             continue
         if child.name == keep.name:
             continue
+        if child.name not in lasts:
+            continue
+        last = lasts[child.name]
+        rank = ranks[child.name]
+        if now - last < WT_KEEP_S and not (
+            now - last >= WT_BUSY_S and rank >= most
+        ):
+            continue
         stamp = judge_dir / "used" / child.name
-        try:
-            if stamp.exists():
-                last = stamp.stat().st_mtime
-            else:
-                last = child.stat().st_mtime
-        except OSError:
-            continue
-        if now - last < WT_KEEP_S:
-            continue
         try:
             lock = locks.acquire(
                 "wt-" + locks.worktree_key(child),
@@ -223,7 +253,9 @@ def _prune_worktrees(judge_dir, keep, now=None):
                     last = child.stat().st_mtime
             except OSError:
                 continue
-            if now - last < WT_KEEP_S:
+            if now - last < WT_KEEP_S and not (
+                now - last >= WT_BUSY_S and rank >= most
+            ):
                 continue
             top, _ = _git(child, "rev-parse", "--show-toplevel")
             if top is None or _norm_path(top) != _norm_path(child):
@@ -431,7 +463,8 @@ def judge(
             flush=True,
         )
     judge_dir = Path(os.path.abspath(str(root))) / ".packleader" / "judge"
-    wt_dir = judge_dir / "wt" / ("%s-%s" % (member_id, short))
+    co_dir = checkouts(root)
+    wt_dir = co_dir / "wt" / ("%s-%s" % (member_id, short))
     try:
         ignore = judge_dir / ".gitignore"
         if not ignore.exists():
@@ -439,13 +472,28 @@ def judge(
             ignore.write_text("*\n", encoding="utf-8")
     except OSError:
         pass
-    _mark_used(judge_dir, wt_dir)
-    code = _ensure_worktree(judge_dir, repo_dir, wt_dir, sha, short)
+    _mark_used(co_dir, wt_dir)
+    code = _ensure_worktree(co_dir, repo_dir, wt_dir, sha, short)
     if code:
         return code
-    pruned = _prune_worktrees(judge_dir, wt_dir)
+    pruned = _prune_worktrees(co_dir, wt_dir)
+    try:
+        others = sorted(co_dir.parent.iterdir())
+    except OSError:
+        others = []
+    for other in others:
+        if not other.is_dir():
+            continue
+        if other.name == co_dir.name:
+            continue
+        pruned += _prune_worktrees(other, other / "wt" / "-")
+    pruned += _prune_worktrees(judge_dir, judge_dir / "wt" / "-", most=0)
+    try:
+        (judge_dir / "wt").rmdir()
+    except OSError:
+        pass
     if pruned:
-        print("removed %d judge checkout(s) no run used for a day" % pruned, flush=True)
+        print("removed %d old judge checkout(s)" % pruned, flush=True)
     _judge = loaded.data.get("judge")
     if isinstance(_judge, dict) and isinstance(_judge.get("gate_modules"), list):
         module_paths = _judge.get("gate_modules")

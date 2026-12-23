@@ -94,9 +94,7 @@ class Bl118Test(unittest.TestCase):
                     and args[0] == "worktree"
                     and args[1] == "add"
                 ):
-                    lock_dir = (
-                        Path(tmp) / ".packleader" / "judge" / "locks"
-                    )
+                    lock_dir = run.checkouts(tmp) / "locks"
                     if lock_dir.exists():
                         seen.append(
                             sorted(
@@ -126,6 +124,6 @@ class Bl118Test(unittest.TestCase):
             self.assertEqual(len(seen), 1)
             self.assertEqual(len(seen[0]), 1)
             self.assertTrue(seen[0][0].startswith("wt-"))
-            lock_dir = Path(tmp) / ".packleader" / "judge" / "locks"
+            lock_dir = run.checkouts(tmp) / "locks"
             if lock_dir.exists():
                 self.assertEqual(list(lock_dir.glob("*.lock")), [])

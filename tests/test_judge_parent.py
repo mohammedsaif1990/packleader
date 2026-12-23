@@ -15,6 +15,7 @@ from packleader import plan
 from packleader.agents.template import RunResult
 from packleader.judge import prompt
 from tests.support import temp_dir
+from tests.test_judge_run import _wt_root
 
 
 GOAL = "Ship the widget export."
@@ -238,9 +239,7 @@ class RunMissingParentTest(unittest.TestCase):
                 % missing,
             )
             mock_run.assert_not_called()
-            self.assertFalse(
-                (Path(tmp) / ".packleader" / "judge" / "wt").exists()
-            )
+            self.assertFalse(_wt_root(tmp).exists())
 
 
 @needs_git

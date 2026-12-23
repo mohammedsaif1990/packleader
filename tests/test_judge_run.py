@@ -14,7 +14,7 @@ from unittest import mock
 from packleader import cli
 from packleader import jobs
 from packleader.agents.template import RunResult
-from packleader.judge.run import MAX_TRIES, RUN_PROMPT
+from packleader.judge.run import MAX_TRIES, RUN_PROMPT, checkouts
 from tests.support import temp_dir
 
 
@@ -113,8 +113,12 @@ def _write_repo(tmp, two_members=False):
     return {"doc": str(doc), "source": str(source), "root": tmp}
 
 
+def _wt_root(tmp):
+    return checkouts(tmp) / "wt"
+
+
 def _wt_names(tmp):
-    return [p.name for p in (Path(tmp) / ".packleader" / "judge" / "wt").iterdir()]
+    return [p.name for p in _wt_root(tmp).iterdir()]
 
 
 def _worktree_lines(tmp):
@@ -175,9 +179,7 @@ class RunPassFailTest(unittest.TestCase):
             )
             names = _wt_names(tmp)
             self.assertEqual(len(names), 1)
-            wt_files = os.listdir(
-                str(Path(tmp) / ".packleader" / "judge" / "wt" / names[0])
-            )
+            wt_files = os.listdir(str(_wt_root(tmp) / names[0]))
             self.assertEqual(
                 [name for name in wt_files if name.startswith(".pl-judge-prompt")],
                 [],
@@ -416,7 +418,7 @@ class RunWorktreeTest(unittest.TestCase):
                 if line.startswith("worktree ") and names[0] in line
             ]
             self.assertEqual(len(listed), 1)
-            wt_dir = Path(tmp) / ".packleader" / "judge" / "wt" / names[0]
+            wt_dir = _wt_root(tmp) / names[0]
             _git("worktree", "remove", "--force", str(wt_dir), cwd=tmp)
             wt_dir.mkdir(parents=True, exist_ok=True)
             (wt_dir / "stray.txt").write_text("not a worktree\n",

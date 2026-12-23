@@ -13,6 +13,7 @@ from tests.test_judge_run import (
     _clean_doc,
     _run_cli,
     _write_repo,
+    _wt_root,
     needs_git,
 )
 
@@ -101,11 +102,7 @@ class CiteRootTest(unittest.TestCase):
             self.assertIn("--cite-root", err)
             self.assertIn("is not a directory", err)
             mock_run.assert_not_called()
-            self.assertFalse(
-                (
-                    Path(tmp) / ".packleader" / "judge" / "wt"
-                ).exists()
-            )
+            self.assertFalse(_wt_root(tmp).exists())
 
     @needs_git
     def test_t3_no_flag_fails_and_prints_no_line(self):

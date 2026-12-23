@@ -170,7 +170,7 @@ class JudgeRunStampTest(unittest.TestCase):
             judge_dir = Path(tmp) / ".packleader" / "judge"
             names = _wt_names(tmp)
             self.assertEqual(len(names), 1)
-            stamp = judge_dir / "used" / names[0]
+            stamp = run.checkouts(tmp) / "used" / names[0]
             self.assertTrue(stamp.exists())
             text = stamp.read_text(encoding="utf-8")
             self.assertTrue(text.strip().endswith("Z"))

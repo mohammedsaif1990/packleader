@@ -15,6 +15,7 @@ from tests.test_judge_run import (
     _run_cli,
     _write_repo,
     _wt_names,
+    _wt_root,
     needs_git,
 )
 
@@ -25,7 +26,7 @@ def _name(prompt):
 
 def _left(tmp):
     wt = _wt_names(tmp)[0]
-    names = os.listdir(str(Path(tmp) / ".packleader" / "judge" / "wt" / wt))
+    names = os.listdir(str(_wt_root(tmp) / wt))
     return sorted(
         [name for name in names if name.startswith(".pl-judge-prompt")]
     )

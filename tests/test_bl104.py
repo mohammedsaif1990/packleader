@@ -18,6 +18,7 @@ from tests.test_judge_run import (
     _git,
     _run_cli,
     _write_repo,
+    _wt_root,
     needs_git,
 )
 
@@ -147,18 +148,13 @@ class RelativeRootTest(unittest.TestCase):
                     out.splitlines(),
                 )
                 self.assertEqual(
-                    os.listdir(
-                        os.path.join(brain, ".packleader", "judge", "wt")
-                    ),
+                    os.listdir(_wt_root(brain)),
                     ["app-" + head],
                 )
                 self.assertTrue(
                     os.path.exists(
                         os.path.join(
-                            brain,
-                            ".packleader",
-                            "judge",
-                            "wt",
+                            str(_wt_root(brain)),
                             "app-" + head,
                             "lib.txt",
                         )
@@ -170,9 +166,7 @@ class RelativeRootTest(unittest.TestCase):
                 code1, _out1, _err1, _f1 = _judge(paths, paths["doc2"], ".")
                 self.assertEqual(code1, 0)
                 self.assertEqual(
-                    os.listdir(
-                        os.path.join(brain, ".packleader", "judge", "wt")
-                    ),
+                    os.listdir(_wt_root(brain)),
                     ["app-" + head],
                 )
 
@@ -203,10 +197,7 @@ class JudgePathRemoteHostTest(unittest.TestCase):
             self.assertTrue(
                 os.path.exists(
                     os.path.join(
-                        brain,
-                        ".packleader",
-                        "judge",
-                        "wt",
+                        str(_wt_root(brain)),
                         "app-" + head,
                         "lib.txt",
                     )
