@@ -19,6 +19,8 @@ _DIFF_ARGS = (
     "diff", "--no-color", "--no-ext-diff", "--no-renames",
 )
 
+HOST_LOST_S = 900
+
 
 def collect(host, wt, base_sha):
     """Fingerprint the remote worktree and diff base against its tree.
@@ -26,11 +28,11 @@ def collect(host, wt, base_sha):
     Return ``(tree, numstat_bytes, unified_bytes, None)``; on failure
     return ``(None, None, None, message)``.
     """
-    tree = remote_git.tree_fingerprint(host, wt)
+    tree, why = remote_git.tree_or_error(host, wt)
     if tree is None:
         return (
             None, None, None,
-            "cannot fingerprint remote worktree %s" % wt,
+            "cannot fingerprint remote worktree %s: %s" % (wt, why),
         )
     numstat, numstat_err = remote_git.run_git(
         host, wt, *(_DIFF_ARGS + ("--numstat", base_sha, tree))
@@ -105,18 +107,30 @@ def red_run(root, host, wt, base_sha, n, tree, new_tests, cmd, timeout_s,
         except JobError as exc:
             raise VerifyRemoteError(str(exc))
         t0 = clock()
+        lost = None
         while True:
-            current = jobs.state(root, job_id)
-            if current.name != "RUNNING":
-                if current.name == "DIED" or current.rc is None:
-                    raise VerifyRemoteError(
-                        "host job died: %s" % current.detail
+            try:
+                current = jobs.state(root, job_id)
+                if current.name != "RUNNING":
+                    if current.name == "DIED" or current.rc is None:
+                        raise VerifyRemoteError(
+                            "host job died: %s" % current.detail
+                        )
+                    return (
+                        current.rc,
+                        jobs.output(root, job_id).encode("utf-8"),
+                        False,
                     )
-                return (
-                    current.rc,
-                    jobs.output(root, job_id).encode("utf-8"),
-                    False,
-                )
+            except JobError as exc:
+                now = clock()
+                if lost is None:
+                    lost = now
+                if now - lost >= HOST_LOST_S or now - t0 >= timeout_s:
+                    raise VerifyRemoteError("%s; job %s may still run on the host, run pl verify again when the host answers" % (exc, job_id))
+                sleep(poll_s)
+                continue
+            if current.name == "RUNNING":
+                lost = None
             if clock() - t0 >= timeout_s:
                 try:
                     text = jobs.output(root, job_id)

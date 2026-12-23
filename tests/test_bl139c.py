@@ -37,11 +37,13 @@ class ConnectRetryTest(unittest.TestCase):
         self.assertEqual(status, "ok")
         self.assertEqual(out, "hello")
         self.assertEqual(len(calls), 2)
-        sleep.assert_called_once_with(10)
+        sleep.assert_called_once_with(5)
 
-    def test_t2_gives_up_after_three_tries(self):
+    def test_t2_gives_up_after_five_tries(self):
         a = ["ssh", "box", "x"]
         replies = [
+            subprocess.CompletedProcess(a, 255, "", self.TIMEOUT),
+            subprocess.CompletedProcess(a, 255, "", self.TIMEOUT),
             subprocess.CompletedProcess(a, 255, "", self.TIMEOUT),
             subprocess.CompletedProcess(a, 255, "", self.TIMEOUT),
             subprocess.CompletedProcess(a, 255, "", self.TIMEOUT),
@@ -51,11 +53,11 @@ class ConnectRetryTest(unittest.TestCase):
         self.assertEqual(
             out,
             "ssh box: ssh: connect to host box port 22: Connection timed out"
-            " (could not connect in 3 tries; nothing ran on the host)",
+            " (could not connect in 5 tries; nothing ran on the host)",
         )
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 5)
         self.assertEqual(
-            [c.args[0] for c in sleep.call_args_list], [10, 30]
+            [c.args[0] for c in sleep.call_args_list], [5, 10, 30, 60]
         )
 
     def test_t3_unresolvable_host_retried(self):

@@ -24,8 +24,25 @@ _ENSURE_DIR_CMD = (
     '"New-Item -ItemType Directory -Force -Path .packleader\\jobs | Out-Null"'
 )
 
-_CONNECT_RETRY_WAITS = (10, 30)
+_CONNECT_RETRY_WAITS = (5, 10, 30, 60)
 _CONNECT_FAIL_RE = re.compile(r"^ssh: connect to host \S+ port \d+: (Connection timed out|Connection refused|Network is unreachable|No route to host|Operation timed out)|^ssh: Could not resolve hostname |Connection timed out during banner exchange", re.IGNORECASE)
+_REFUSED_RE = re.compile(r"^(?:(?:kex|ssh)_exchange_identification|banner exchange): ", re.MULTILINE)
+_LOST_RETRY_WAITS = (2, 5, 15)
+_LOST_RE = re.compile(r"Connection reset|Connection (?:to \S+ )?closed|closed by remote host|Broken pipe|lost connection|not responding", re.IGNORECASE)
+
+
+class LostConnection(JobError):
+    """The connection dropped while the command ran; it may have run on the host."""
+
+
+def ask(call):
+    """Return ``call()``; when the connection drops, call it again. Only for a call that may run twice."""
+    for wait in _LOST_RETRY_WAITS:
+        try:
+            return call()
+        except LostConnection:
+            time.sleep(wait)
+    return call()
 
 
 def _program_argv(var_name: str, default: str) -> list:
@@ -88,13 +105,16 @@ def _run(alias: str, argv: list, input=None) -> str:
             if stripped:
                 message = stripped
                 break
-        if completed.returncode == 255 and _CONNECT_FAIL_RE.search(message):
+        joined = "\n".join(err_lines)
+        if completed.returncode == 255 and (_CONNECT_FAIL_RE.search(message) or _REFUSED_RE.search(joined)):
             if attempt < len(_CONNECT_RETRY_WAITS):
                 time.sleep(_CONNECT_RETRY_WAITS[attempt])
                 continue
             raise JobError("ssh %s: %s (could not connect in %d tries; nothing ran on the host)" % (alias, message, attempt + 1))
         break
     if completed.returncode != 0:
+        if (completed.returncode == 255 and _LOST_RE.search(message)) or (completed.returncode == 1 and message == "lost connection"):
+            raise LostConnection("ssh %s: %s (the connection was lost; the command may have run on the host)" % (alias, message))
         if message:
             raise JobError("ssh %s: %s" % (alias, message))
         raise JobError("ssh %s: rc %d" % (alias, completed.returncode))
@@ -160,7 +180,7 @@ def fetch(alias: str, name: str, local_path, host_dir=None, keep_time=False) -> 
         remote,
         str(local_path),
     ]
-    _run(alias, argv)
+    ask(lambda: _run(alias, argv))
 
 
 def _cmd_arg(arg: str) -> str:
@@ -233,7 +253,7 @@ def state(alias, job_id, pid, host_dir=None):
             'Write-Output ("STATE {0} {1} {2}" -f $done, $rc, $alive)',
         ]
     )
-    out = run_ps(alias, script, host_dir=host_dir)
+    out = ask(lambda: run_ps(alias, script, host_dir=host_dir))
     parts = out.split()
     if len(parts) != 4 or parts[0] != "STATE":
         raise JobError("ssh %s: bad state reply" % alias)

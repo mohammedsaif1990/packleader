@@ -56,6 +56,13 @@ def _remote(host, text):
     return remote_posix.run_sh(host.ssh, text)
 
 
+def _ask(host, text):
+    """Run *text* on *host*; for a text that may run twice."""
+    from . import remote_win
+
+    return remote_win.ask(lambda: _remote(host, text))
+
+
 def _split(out, what):
     """Split the ``__PL_RC=<n>`` marker off *out*."""
     lines = out.splitlines()
@@ -83,6 +90,22 @@ def _check_args(repo, args):
             raise ValueError("git argument must not contain NUL, CR or LF")
 
 
+_REPEATABLE = frozenset(("cat-file", "diff", "fetch", "log", "ls-files", "ls-tree", "merge-base", "remote", "rev-list", "rev-parse", "show", "status"))
+
+
+def _repeatable(args):
+    i = 0
+    while i + 1 < len(args) and args[i] == "-c":
+        i += 2
+    if i >= len(args):
+        return False
+    if args[i] in _REPEATABLE:
+        return True
+    if args[i] == "worktree" and i + 1 < len(args) and args[i + 1] == "list":
+        return True
+    return False
+
+
 def run_git(host, repo, *args):
     """Run ``git -C <repo> <args>`` on *host*."""
     _check_args(str(repo), [str(a) for a in args])
@@ -99,7 +122,10 @@ def run_git(host, repo, *args):
         args_q = " ".join(shlex.quote(a) for a in str_args)
         text = "git -C %s %s 2>&1\necho \"__PL_RC=$?\"" % (repo_q, args_q)
     try:
-        out = _remote(host, text)
+        if _repeatable(str_args):
+            out = _ask(host, text)
+        else:
+            out = _remote(host, text)
     except JobError as exc:
         return (None, str(exc))
     return _split(out, "git %s" % " ".join(str_args))
@@ -117,7 +143,7 @@ def which(host, exe):
             name
         )
     try:
-        out = _remote(host, text)
+        out = _ask(host, text)
     except JobError as exc:
         return (False, str(exc))
     first, _message = _split(out, "which %s" % name)
@@ -154,7 +180,7 @@ def busy_process(host, patterns) -> tuple:
         lines.append("echo \"__PL_RC=0\"")
         text = "\n".join(lines)
     try:
-        out = _remote(host, text)
+        out = _ask(host, text)
     except JobError as exc:
         return (None, str(exc))
     body, message = _split(out, "busy check")
@@ -169,13 +195,8 @@ def busy_process(host, patterns) -> tuple:
 _HEX40_RE = re.compile(r"[0-9a-fA-F]{40}\Z")
 
 
-def tree_fingerprint(host, wt) -> str | None:
-    """Return the git tree id of the remote worktree's working state.
-
-    Computed without touching the working tree or the real index by
-    using a temporary ``GIT_INDEX_FILE``. Returns ``None`` when the
-    fingerprint is unreadable (not a repo, unborn HEAD, host failure).
-    """
+def tree_or_error(host, wt):
+    """Return ``(tree, "")`` or ``(None, reason)`` for the remote worktree."""
     text_wt = str(wt)
     if host.os == "windows":
         repo_q = _ps_quote(text_wt)
@@ -205,19 +226,29 @@ def tree_fingerprint(host, wt) -> str | None:
             "rm -f \"$IDX\"; echo \"__PL_RC=$RC\""
         ) % (repo_q, repo_q, repo_q)
     try:
-        out = _remote(host, text)
-    except JobError:
-        return None
-    body, _message = _split(out, "fingerprint")
+        out = _ask(host, text)
+    except JobError as exc:
+        return (None, str(exc))
+    body, message = _split(out, "fingerprint")
     if body is None:
-        return None
+        return (None, message)
     lines = body.splitlines()
     if not lines:
-        return None
+        return (None, "no tree id in the answer")
     candidate = lines[-1].strip()
     if not _HEX40_RE.match(candidate):
-        return None
-    return candidate
+        return (None, "no tree id in the answer")
+    return (candidate, "")
+
+
+def tree_fingerprint(host, wt) -> str | None:
+    """Return the git tree id of the remote worktree's working state.
+
+    Computed without touching the working tree or the real index by
+    using a temporary ``GIT_INDEX_FILE``. Returns ``None`` when the
+    fingerprint is unreadable (not a repo, unborn HEAD, host failure).
+    """
+    return tree_or_error(host, wt)[0]
 
 
 def mkdir(host, path):
@@ -234,7 +265,7 @@ def mkdir(host, path):
     else:
         text = "mkdir -p %s 2>&1\necho \"__PL_RC=$?\"" % shlex.quote(text_path)
     try:
-        out = _remote(host, text)
+        out = _ask(host, text)
     except JobError as exc:
         return (None, str(exc))
     return _split(out, "mkdir %s" % text_path)
@@ -255,7 +286,7 @@ def write_ignore(host, wt):
     else:
         text = "printf '*\\n' > %s 2>&1\necho \"__PL_RC=$?\"" % shlex.quote(ignore)
     try:
-        out = _remote(host, text)
+        out = _ask(host, text)
     except JobError as exc:
         return (None, str(exc))
     return _split(out, "write .gitignore")
@@ -329,7 +360,7 @@ def cat(host, path) -> str | None:
             text_path
         )
     try:
-        out = _remote(host, text)
+        out = _ask(host, text)
     except JobError:
         return None
     body, _message = _split(out, "cat %s" % text_path)
@@ -364,7 +395,7 @@ def link_dir(host, src, dest) -> bool:
             "then echo \"__PL_RC=0\"; else echo \"__PL_RC=1\"; fi"
         ) % (S, D, D, S, D, D)
     try:
-        out = _remote(host, text)
+        out = _ask(host, text)
     except JobError:
         return False
     body, _message = _split(out, "link %s" % dest)
@@ -389,7 +420,7 @@ def unlink_dir(host, path) -> None:
         P = shlex.quote(text_path)
         text = "if [ -L %s ]; then rm -f %s; fi" % (P, P)
     try:
-        _remote(host, text)
+        _ask(host, text)
     except JobError:
         pass
     return None
@@ -406,7 +437,7 @@ def rmtree(host, path) -> None:
     else:
         text = "rm -rf %s" % shlex.quote(text_path)
     try:
-        _remote(host, text)
+        _ask(host, text)
     except JobError:
         pass
     return None
@@ -462,7 +493,7 @@ def cr_paths(host, wt, base_sha, tree) -> list[str] | None:
             base_q,
         )
     try:
-        out = _remote(host, text)
+        out = _ask(host, text)
     except JobError:
         return None
     body, _message = _split(out, "git diff --unified=0")

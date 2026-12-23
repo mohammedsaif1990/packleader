@@ -100,7 +100,7 @@ def state(alias, job_id, pid, host_dir=None):
             'echo "STATE $isdone $rc $alive"',
         ]
     )
-    out = run_sh(alias, script, host_dir=host_dir)
+    out = remote_win.ask(lambda: run_sh(alias, script, host_dir=host_dir))
     parts = out.split()
     if len(parts) != 4 or parts[0] != "STATE":
         raise JobError("ssh %s: bad state reply" % alias)
