@@ -46,9 +46,9 @@ RC_ONLY_RE = re.compile(r"j\d{8}-\d{6}-(?:gate|verify)-")
 def _rc_only(job_id) -> bool:
     return RC_ONLY_RE.match(str(job_id)) is not None
 
-EXIT_CODES = {"DONE": 0, "FAILED": 1, "DIED": 2, "SILENT": 3, "APPROVAL": 4, "STOPPED": 5}
+EXIT_CODES = {"DONE": 0, "FAILED": 1, "DIED": 2, "SILENT": 3, "APPROVAL": 4, "STOPPED": 5, "LOST": 6}
 
-HOST_FAIL_LIMIT = 3
+HOST_LOST_S = 900
 
 TAIL_LINES = 40
 
@@ -359,6 +359,25 @@ def _read_json(jobs_dir: Path, job_id: str):
             return json.load(handle)
     except (OSError, ValueError):
         return {}
+
+
+def same_command(root, job_id, argv, cwd) -> bool:
+    """Return True when the job was started with this argv and cwd.
+
+    `start` stores the resolved program name of a local job, so that name is not compared.
+    """
+    data = _read_json(_jobs_dir(root), job_id)
+    old, folder = data.get("argv") or [], data.get("cwd")
+    if data.get("host"):
+        return old == list(argv) and folder == cwd
+    if old[1:] != list(argv)[1:] or not folder:
+        return False
+    return Path(folder).resolve() == Path(cwd).resolve()
+
+
+def on_host(root, job_id) -> bool:
+    """Return True when the job runs on a remote host."""
+    return bool(_read_json(_jobs_dir(root), job_id).get("host"))
 
 
 def _read_int_file(path: Path):
@@ -924,6 +943,7 @@ def watch(
     fail_regex=FAIL_REGEX,
     alive_every=10,
     sleep=time.sleep,
+    clock=time.monotonic,
 ):
     finite = math.isfinite(silent_min)
     window = None
@@ -941,7 +961,7 @@ def watch(
     prev_sig = None
     streak = 0
     poll = 0
-    host_fails = 0
+    lost = None
     while True:
         poll += 1
         if host_alias is not None:
@@ -949,17 +969,19 @@ def watch(
                 current = state(root, job_id)
                 _remote_win.fetch_out(host_alias, job_id, jobs_dir / (job_id + ".out"), host_dir=host_dir)
             except JobError as exc:
-                host_fails += 1
-                if host_fails >= HOST_FAIL_LIMIT:
+                now = clock()
+                if lost is None:
+                    lost = now
+                if now - lost >= HOST_LOST_S:
                     yield Event(
-                        "DIED",
-                        "DIED %s ssh %s unreachable: %s"
-                        % (_now_hhmm(), host_alias, exc),
+                        "LOST",
+                        "LOST %s host %s gave no answer for %d min: %s; job %s may still run there, ask again with: pl wait %s"
+                        % (_now_hhmm(), host_alias, (now - lost) // 60, exc, job_id, job_id),
                     )
                     return
                 sleep(poll_s)
                 continue
-            host_fails = 0
+            lost = None
         if host_alias is None:
             current = state(root, job_id)
         text, size = _read_out(jobs_dir, job_id)

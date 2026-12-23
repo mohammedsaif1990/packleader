@@ -59,18 +59,25 @@ def _print_still_running(root, batch, member, n) -> None:
         )
 
 
+class _HostLost(Exception):
+    """The host of a gate job gave no answer; the job may still run there."""
+
+
 def _wait_state(root, job_id, poll_s):
     """Wait for `job_id` and return its state (`None` when unreadable)."""
     try:
         for _event in jobs.watch(
             root, job_id, poll_s=poll_s, silent_min=float("inf")
         ):
-            pass
+            if _event.kind == "LOST":
+                raise _HostLost(_event.line)
     except (jobs.JobError, OSError):
         pass
     try:
         return jobs.state(root, job_id)
-    except (jobs.JobError, OSError):
+    except (jobs.JobError, OSError) as exc:
+        if jobs.on_host(root, job_id):
+            raise _HostLost("job %s: %s" % (job_id, exc))
         return None
 
 
@@ -104,6 +111,23 @@ def _print_report(found, text) -> None:
 def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
         no_red=False, red_evidence=None, no_commit=False, push=False) -> int:
     """Gate, verify and commit one implemented round; return the exit code."""
+    try:
+        return _run(
+            root, batch_dir, message, member, round_n, poll_s,
+            no_red, red_evidence, no_commit, push,
+        )
+    except _HostLost as exc:
+        print("round: %s" % exc)
+        print(
+            "round: run the same pl round again when the host answers; "
+            "it takes up a gate that still runs or has passed"
+        )
+        print("round: stopped at gates (rc 2)")
+        return 2
+
+
+def _run(root, batch_dir, message, member, round_n, poll_s,
+         no_red, red_evidence, no_commit, push):
     loaded = config.load(root)
     if loaded.errors:
         for msg in loaded.errors:
@@ -140,7 +164,22 @@ def run(root, batch_dir, message, member=None, round_n=None, poll_s=10.0,
     if not declared:
         print("round: gates none")
     else:
-        rc = gate.start(root, batch, declared, member=member, round_n=n)
+        try:
+            taken = gate.take_up(root, batch, declared, member, n)
+        except jobs.JobError as exc:
+            raise _HostLost(str(exc))
+        for name in sorted(taken):
+            print(
+                "round: gate %s taken up from the last run, job %s"
+                % (name, taken[name])
+            )
+        rest = [name for name in declared if name not in taken]
+        if not rest:
+            rc = 0
+        else:
+            for name in sorted(taken):
+                _wait_state(root, taken[name], poll_s)
+            rc = gate.start(root, batch, rest, member=member, round_n=n)
         if rc != 0:
             _print_still_running(root, batch, member, n)
             print("round: stopped at gates (rc %d)" % rc)

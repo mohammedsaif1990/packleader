@@ -83,6 +83,151 @@ def _store(batch, member, n, started, tree=None) -> bool:
     return True
 
 
+def _local_argv(base, where, root_abs, worktree_abs, command):
+    """Return the local-job argv running `command` for a gate."""
+    if where == "root":
+        return list(base) + [
+            "_gate-run", "--cwd", root_abs, worktree_abs, command
+        ]
+    return list(base) + ["_gate-run", worktree_abs, command]
+
+
+def take_up(root, batch_dir, names, member, round_n) -> dict:
+    """Return {gate name: job id} for gates whose last job still counts.
+
+    A gate counts when its stored job of this round still runs or is
+    DONE with rc 0, and the worktree tree and the gate command match.
+    Nothing is started, written or printed.
+    """
+    loaded = config.load(root)
+    if loaded.errors:
+        return {}
+    batch = str(batch_dir)
+    try:
+        data = state.load(batch)
+    except (state.StateError, OSError):
+        return {}
+    rnd = rounds.find_round(data, member, round_n)
+    if not isinstance(rnd, dict):
+        return {}
+    steps = rnd.get("steps")
+    if not isinstance(steps, dict):
+        return {}
+    current = steps.get("gates")
+    if not isinstance(current, dict):
+        return {}
+    kept = current.get("jobs")
+    if not isinstance(kept, dict):
+        return {}
+    kept_trees = current.get("trees")
+    if not isinstance(kept_trees, dict):
+        return {}
+    worktree = rnd.get("worktree")
+    if not isinstance(worktree, str) or not worktree:
+        return {}
+    wanted = []
+    for name in names:
+        job_id = kept.get(name)
+        tree = kept_trees.get(name)
+        if (
+            isinstance(job_id, str) and job_id
+            and isinstance(tree, str) and tree
+        ):
+            wanted.append(name)
+    if not wanted:
+        return {}
+    members_cfg = loaded.data.get("members")
+    cfg_entry: dict = {}
+    if isinstance(members_cfg, dict):
+        entry = members_cfg.get(member)
+        if isinstance(entry, dict):
+            cfg_entry = entry
+    gates_cfg = cfg_entry.get("gates")
+    if not isinstance(gates_cfg, dict):
+        return {}
+    gate_cwd = cfg_entry.get("gate_cwd")
+    if not isinstance(gate_cwd, dict):
+        gate_cwd = {}
+    branch = rnd.get("branch")
+    base_sha = rnd.get("base_sha")
+    if rnd.get("host"):
+        from . import remote_git as _remote_git
+        from . import worktree as _wt
+        found_host, _code = _wt.host_of(root, member)
+        if found_host is None or found_host.name != rnd.get("host"):
+            return {}
+        values = {
+            "{branch}": branch if isinstance(branch, str) and branch else "",
+            "{worktree}": worktree,
+            "{base_sha}": base_sha if isinstance(base_sha, str) and base_sha else "",
+        }
+        candidates: dict = {}
+        for name in wanted:
+            template = gates_cfg.get(name)
+            if not isinstance(template, str):
+                continue
+            argv = _remote_argv(found_host, _expand(template, values))
+            if not jobs.same_command(root, kept[name], argv, worktree):
+                continue
+            current_state = jobs.state(root, kept[name])
+            if current_state.name == "RUNNING":
+                pass
+            elif current_state.name == "DONE" and current_state.rc == 0:
+                pass
+            else:
+                continue
+            candidates[name] = kept[name]
+        if not candidates:
+            return {}
+        tree, reason = _remote_git.tree_or_error(found_host, worktree)
+        if tree is None:
+            raise jobs.JobError(
+                "cannot fingerprint remote worktree %s: %s"
+                % (worktree, reason)
+            )
+        return {
+            name: job_id for name, job_id in candidates.items()
+            if kept_trees.get(name) == tree
+        }
+    worktree_abs = os.path.abspath(worktree)
+    cwd = os.path.abspath(str(root))
+    values = {
+        "{branch}": branch if isinstance(branch, str) and branch else "",
+        "{worktree}": worktree_abs,
+        "{base_sha}": base_sha if isinstance(base_sha, str) and base_sha else "",
+    }
+    base = _base_argv()
+    candidates = {}
+    for name in wanted:
+        template = gates_cfg.get(name)
+        if not isinstance(template, str):
+            continue
+        argv = _local_argv(
+            base, gate_cwd.get(name, "worktree"), cwd,
+            worktree_abs, _expand(template, values),
+        )
+        if not jobs.same_command(root, kept[name], argv, cwd):
+            continue
+        try:
+            current_state = jobs.state(root, kept[name])
+        except jobs.JobError:
+            continue
+        if current_state.name == "RUNNING":
+            pass
+        elif current_state.name == "DONE" and current_state.rc == 0:
+            pass
+        else:
+            continue
+        candidates[name] = kept[name]
+    if not candidates:
+        return {}
+    tree = fingerprint.tree_fingerprint(worktree_abs)
+    return {
+        name: job_id for name, job_id in candidates.items()
+        if kept_trees.get(name) == tree
+    }
+
+
 def start(root, batch_dir, names, member=None, round_n=None) -> int:
     """Start a member's gates detached on an implemented round; exit code."""
     loaded = config.load(root)
@@ -300,12 +445,10 @@ def start(root, batch_dir, names, member=None, round_n=None) -> int:
     try:
         for name in names:
             command = _expand(gates_cfg[name], values)
-            if gate_cwd.get(name, "worktree") == "root":
-                argv = list(base) + [
-                    "_gate-run", "--cwd", root_abs, worktree_abs, command
-                ]
-            else:
-                argv = list(base) + ["_gate-run", worktree_abs, command]
+            argv = _local_argv(
+                base, gate_cwd.get(name, "worktree"), root_abs,
+                worktree_abs, command,
+            )
             job_id = jobs.start(
                 root, argv, cwd=root_abs, tag="gate-%s" % name
             )

@@ -57,9 +57,17 @@ class WatchHostRetryTest(unittest.TestCase):
             self.assertNotIn("DIED", kinds)
             self.assertEqual(state_mock.call_count, 3)
 
-    def test_b6a2b_t2_died_after_limit(self):
+    def test_b6a2b_t2_lost_after_limit(self):
         with temp_dir(prefix="pl-test-watch-host-t2-") as tmp:
             job_id = _mk_host_job(tmp, out=b"")
+            now = [0.0]
+
+            def _clock():
+                return now[0]
+
+            def _sleep(s):
+                now[0] += s
+
             with mock.patch(
                 "packleader.remote_win.state",
                 side_effect=jobs.JobError("ssh fakehost: connect failed"),
@@ -72,14 +80,20 @@ class WatchHostRetryTest(unittest.TestCase):
                         job_id,
                         poll_s=60.0,
                         silent_min=float("inf"),
-                        sleep=lambda s: None,
+                        sleep=_sleep,
+                        clock=_clock,
                     )
                 )
-            self.assertEqual([e.kind for e in events], ["DIED"])
-            self.assertIn("unreachable", events[0].line)
+            self.assertEqual([e.kind for e in events], ["LOST"])
+            self.assertIn(
+                "host fakehost gave no answer for 15 min",
+                events[0].line,
+            )
             self.assertIn("connect failed", events[0].line)
-            self.assertEqual(state_mock.call_count, jobs.HOST_FAIL_LIMIT)
-            self.assertEqual(state_mock.call_count, 3)
+            self.assertEqual(
+                state_mock.call_count, jobs.HOST_LOST_S // 60 + 1
+            )
+            self.assertEqual(state_mock.call_count, 16)
 
     def test_b6a2b_t3_counter_reset_no_silent(self):
         with temp_dir(prefix="pl-test-watch-host-t3-") as tmp:
