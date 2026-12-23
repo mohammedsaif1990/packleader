@@ -14,6 +14,7 @@ DOCUMENT_MARKER = "## The document being scored"
 
 INVENTORY_HEAD = re.compile(r"^##\s+Inventory\b")
 DO_HEAD = re.compile(r"^##\s+Do\b")
+TESTS_HEAD = re.compile(r"^##\s+Tests?\b")
 ALSO_HEAD = re.compile(r"^##\s+Also\b")
 SECTION_HEAD = re.compile(r"^##\s+")
 SUB_HEAD = re.compile(r"^###\s+")
@@ -30,8 +31,9 @@ INVENTORY_NAMES = (
     "Tests pinning today",
 )
 
-BULLET_START = re.compile(r"^- T\d+[a-z]?\b")
-BULLET_ID = re.compile(r"^- (T\d+[a-z]?)\b")
+BULLET_START = re.compile(r"^- (?:\*\*)?(T\d+[a-z]?)\b")
+LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s")
+DO_MENTION = re.compile(r"\(Do\s+\d")
 
 POINTER_RE = re.compile(
     r"\b(same\s+(rule|way|check|logic|handling)\s+as"
@@ -108,7 +110,7 @@ def _inventory_bodies(seclines):
 
 
 def _bullets(lines):
-    """Collect (id, text) for every - T<n> test bullet."""
+    """Collect (id, text) for every - T<n> or - **T<n> test bullet."""
     starts = [i for i, line in enumerate(lines) if BULLET_START.match(line)]
     out = []
     for i in starts:
@@ -119,9 +121,7 @@ def _bullets(lines):
             if lines[j] != "" and not lines[j][0].isspace():
                 break
             j += 1
-        first = lines[i]
-        bid = BULLET_ID.match(first).group(1)
-        out.append((bid, "\n".join(lines[i:j])))
+        out.append((BULLET_START.match(lines[i]).group(1), "\n".join(lines[i:j])))
     return out
 
 
@@ -194,7 +194,21 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=()):
             and "regression guard (passes on base" not in low
             and "regression guard (passes on the base" not in low
         ):
-            problems.append('test %s has no "Red on base:" clause' % bid)
+            problems.append(
+                'test %s has no "Red on base:" clause (a test that passes on base on purpose '
+                'says "Regression guard (passes on base)" instead)' % bid
+            )
+    tests = _section(lines, TESTS_HEAD)
+    if tests is not None:
+        for i in range(tests[0] + 1, tests[1]):
+            if (
+                LIST_ITEM.match(lines[i])
+                and DO_MENTION.search(lines[i])
+                and not BULLET_START.match(lines[i])
+            ):
+                problems.append(
+                    'line %d is not read as a test: a test bullet starts with "- T1" (or "- **T1")' % (i + 1)
+                )
     for match in POINTER_RE.finditer(doc):
         num = doc.count("\n", 0, match.start()) + 1
         problems.append(

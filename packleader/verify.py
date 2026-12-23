@@ -32,7 +32,6 @@ _DEFAULT_TEST_GLOBS = (
 )
 
 _TEST_NAME_RE = re.compile(r"(?<![\w/\]])test_[A-Za-z0-9_]+(?![\w.])")
-_BRIEF_BULLET_RE = re.compile(r"^- T\d+", re.MULTILINE)
 _SCOPE_CITE_RE = re.compile(r"(?:([\w./-]+\.\w+)\s*)?:(\d+)(?:-(\d+))?")
 _HUNK_RE = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+")
 CR_HINT = (
@@ -749,7 +748,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
     all_not_red = len(_brief_bullets) > 0 and all(
         _is_not_red(text) for _, text in _brief_bullets
     )
-    if _BRIEF_BULLET_RE.search(brief_text) is not None and not all_gate_proofs and not any(
+    if _brief_bullets and not all_gate_proofs and not any(
         _matches_globs(path, test_globs) for path in changed
     ):
         fails.append("brief has test bullets but no test file changed")
@@ -817,7 +816,7 @@ def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=N
             lambda path: _text_at(base_sha, path),
             lambda path: _text_at(None, path),
         ))
-    has_bullets = _BRIEF_BULLET_RE.search(brief_text) is not None
+    has_bullets = bool(_brief_bullets)
     if host_name:
         new_tests = sorted(
             path for path, entry in changed.items()

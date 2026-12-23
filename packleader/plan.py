@@ -184,19 +184,20 @@ def new(root, slug, member=None, today=None) -> int:
     return 0
 
 
-_SECTION_HEADING_RE = re.compile(r"^##\s+Sections\s*$", re.IGNORECASE)
-_OWNERSHIP_HEADING_RE = re.compile(
-    r"^##\s+File ownership\s*$", re.IGNORECASE
-)
+def _heading_re(name):
+    """Match the heading `## name`, also with a remark in brackets or a colon after it."""
+    return re.compile(r"^##\s+%s\s*(?:\([^)]*\)\s*)?:?\s*$" % name, re.IGNORECASE)
+
+
+_SECTION_HEADING_RE = _heading_re("Sections")
+_OWNERSHIP_HEADING_RE = _heading_re("File ownership")
 _BLOCK_END_RE = re.compile(r"^##\s")
 _SECTION_LINE_RE = re.compile(r"^-\s+(S[0-9]+):\s*(\S.*)$")
 _PARENT_LINE_RE = re.compile(r"^Parent:\s*(\S.*?)\s*$")
 _COVERS_LINE_RE = re.compile(r"^Covers:\s*(\S.*?)\s*$")
 _COVERS_ID_RE = re.compile(r"^S[0-9]+$")
-_GOAL_HEADING_RE = re.compile(r"^##\s+Goal\s*$", re.IGNORECASE)
-_CONSTRAINTS_HEADING_RE = re.compile(
-    r"^##\s+Constraints\s*$", re.IGNORECASE
-)
+_GOAL_HEADING_RE = _heading_re("Goal")
+_CONSTRAINTS_HEADING_RE = _heading_re("Constraints")
 
 
 def _block_lines(lines, heading_re):

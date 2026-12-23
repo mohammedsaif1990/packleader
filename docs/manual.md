@@ -165,9 +165,10 @@ is called, a program (`pl judge gate`) checks the form of the brief and refuses 
 - `## Inventory` is missing, or lacks one of its seven parts: Functions changed, Siblings,
   Registration, Edges, Harness, State readers, Tests pinning today;
 - "Functions changed" lists callers without a grep or a count;
-- a test bullet (`- T1 (Do 1): ...`) names no literal value to assert, or has no "Red on base:"
+- a test bullet (`- T1 (Do 1): ...`, or in bold `- **T1** (Do 1): ...`) names no literal value to assert, or has no "Red on base:"
   clause that says why the test fails on the code as it is today;
-  "Red on base: none" is accepted for a test that passes on the base on purpose (a test-only round).
+  a test that passes on the base on purpose says "Regression guard (passes on base)" or "Red on base: none" instead.
+- a list line under `## Tests` names a Do item, as in `(Do 1)`, but does not start like a test bullet: it is not read as a test, and the problem names the line.
 - every file the `## Do` list names in backticks is a test file (a path with a `tests`, `test`, `__tests__` or `spec` folder, a name that starts with `test_`, or one that ends `_test`, `.test` or `.spec` before its extension) and the brief does not say "test-only round" or "tests only"; an implementation brief must name the production file it changes.
 - a `file:line` cite does not resolve in the repository (`pl judge cites` runs this check alone).
 With --member M, `pl judge gate` and `pl judge cites` read the cites in the repository of member M (its judge_path, else its path) first. `--cite-root DIR` (repeatable) adds a checkout of another member to the cites both read, as in `pl judge run`.

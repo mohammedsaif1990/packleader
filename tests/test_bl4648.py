@@ -25,7 +25,8 @@ class BL4648GateWrapTest(unittest.TestCase):
             "## Do", "- T2 checks `z`.\n## Do"
         )
         self.assertIn(
-            'test T2 has no "Red on base:" clause',
+            'test T2 has no "Red on base:" clause (a test that passes on base on purpose '
+            'says "Regression guard (passes on base)" instead)',
             gate.check(doc_missing, ["."]),
         )
 

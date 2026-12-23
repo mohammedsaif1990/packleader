@@ -147,7 +147,8 @@ class GateTestsTest(unittest.TestCase):
             found,
             [
                 "test T2 asserts no exact backticked literal",
-                'test T2 has no "Red on base:" clause',
+                'test T2 has no "Red on base:" clause (a test that passes on base on purpose '
+                'says "Regression guard (passes on base)" instead)',
             ],
         )
         good = _clean_doc().replace(
