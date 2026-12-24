@@ -463,16 +463,26 @@ def _block_reason(kind, line) -> str:
     return "\n".join(lines)
 
 
-def _log_model(home, root, p, detail, sent_back) -> None:
-    """Log one nag model decision (BL-163); never raises."""
+def _session_id(data) -> str | None:
+    """The hook input's session id, or None when it is missing or not safe as a file name."""
+    found = data.get("session_id")
+    if isinstance(found, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", found):
+        return found
+    return None
+
+
+def _log_model(home, root, p, detail, sent_back, session_id) -> None:
+    """Log one nag model decision (BL-163) with its session and the cause of an error (BL-193); never raises."""
     try:
         nag_model.log_decision(
             home,
             {
                 "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "root": os.path.normcase(os.path.abspath(root)),
+                "session": session_id,
                 "p": p,
                 "reason": detail.get("reason", "unknown"),
+                "cause": detail.get("cause"),
                 "ms": detail.get("ms"),
                 "sent_back": sent_back,
             },
@@ -521,17 +531,17 @@ def _run_block(stream, home=None, out=None) -> int:
                 p = nag_model.ask(message, root, merge_ok, push_ok, detail=detail)
             if p is not None:
                 if p >= nag_model.THRESHOLD:
-                    _log_model(home, root, p, detail, True)
+                    _log_model(home, root, p, detail, True, _session_id(data))
                     out.write(
                         json.dumps({"decision": "block", "reason": _model_reason(p)})
                         + "\n"
                     )
                     return 0
-                _log_model(home, root, p, detail, False)
+                _log_model(home, root, p, detail, False, _session_id(data))
             else:
                 question = _open_question(message, merge_ok, push_ok, _extra_stops(root))
                 if model_on:
-                    _log_model(home, root, p, detail, question != "")
+                    _log_model(home, root, p, detail, question != "", _session_id(data))
                 if question != "":
                     out.write(
                         json.dumps({"decision": "block", "reason": _decide_reason(question)})
@@ -602,11 +612,8 @@ def _run_block(stream, home=None, out=None) -> int:
             return 0
         if running and isinstance(message, str) and _ALL_WAIT_RE.search(message):
             return 0
-        session_id = data.get("session_id")
-        if (
-            not isinstance(session_id, str)
-            or re.fullmatch(r"[A-Za-z0-9_-]{1,100}", session_id) is None
-        ):
+        session_id = _session_id(data)
+        if session_id is None:
             return 0
         key = hashlib.sha256((("parallel\n" if running else "") + "\n".join(left)).encode("utf-8")).hexdigest()
         base = Path.home() if home is None else Path(home)

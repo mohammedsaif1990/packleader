@@ -130,12 +130,23 @@ def log_decision(home, row) -> None:
         return None
 
 
+def _cause(exc) -> str:
+    """A short cause of a failed call for the log: "HTTP 429" or an exception type, never its message (BL-193)."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return "HTTP %s" % exc.code
+    inner = getattr(exc, "reason", None)
+    if isinstance(exc, urllib.error.URLError) and isinstance(inner, BaseException):
+        return type(inner).__name__
+    return type(exc).__name__
+
+
 def ask(text, root, merge_ok=False, push_ok=False, detail=None) -> float | None:
     """Probability that the reply asks the owner something the agent can decide, or None when the model cannot answer (no key, no scrub file, timeout, error)."""
-    def _fill(reason, ms):
+    def _fill(reason, ms, cause=None):
         if detail is not None:
             detail["reason"] = reason
             detail["ms"] = ms
+            detail["cause"] = cause
 
     try:
         if not isinstance(text, str) or text.strip() == "":
@@ -198,7 +209,7 @@ def ask(text, root, merge_ok=False, push_ok=False, detail=None) -> float | None:
             ):
                 _fill("timeout", ms)
                 return None
-            _fill("error", ms)
+            _fill("error", ms, _cause(exc))
             return None
         try:
             answer = json.loads(raw.decode("utf-8"))
@@ -218,9 +229,9 @@ def ask(text, root, merge_ok=False, push_ok=False, detail=None) -> float | None:
             return None
         _fill("answer", ms)
         return float(value)
-    except Exception:
+    except Exception as exc:
         try:
-            _fill("error", None)
+            _fill("error", None, _cause(exc))
         except Exception:
             pass
         return None
