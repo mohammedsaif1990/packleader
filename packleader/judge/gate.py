@@ -136,6 +136,14 @@ def _prose_lines(lines):
     return out
 
 
+def _without_fences(doc):
+    """Return doc with each line of fenced code replaced by one dot, so line numbers stay."""
+    parts = doc.split("\n")
+    for idx in _cites.fenced_lines(parts):
+        parts[idx] = "."
+    return "\n".join(parts)
+
+
 def _is_test_file(token):
     """Return True when token names a test file by its folder or its name."""
     parts = token.replace("\\", "/").split("/")
@@ -209,8 +217,9 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=()):
                 problems.append(
                     'line %d is not read as a test: a test bullet starts with "- T1" (or "- **T1")' % (i + 1)
                 )
-    for match in POINTER_RE.finditer(doc):
-        num = doc.count("\n", 0, match.start()) + 1
+    prose = _without_fences(doc)
+    for match in POINTER_RE.finditer(prose):
+        num = prose.count("\n", 0, match.start()) + 1
         problems.append(
             'line %d: "%s" points at another rule instead of stating it; '
             "write the rule out" % (num, match.group(0))

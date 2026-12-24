@@ -296,6 +296,9 @@ def scan(doc, roots, disk_roots=()):
             for rel, _ in cands:
                 if rel not in uniq:
                     uniq.append(rel)
+            if len(uniq) > 1 and "/" in name:
+                ending = "/" + os.path.normpath(name).replace(os.sep, "/")
+                uniq = [rel for rel in uniq if ("/" + rel).endswith(ending)] or uniq
             if len(uniq) == 1:
                 for rel, root in cands:
                     if rel == uniq[0]:
@@ -307,7 +310,8 @@ def scan(doc, roots, disk_roots=()):
                 if len(uniq) > 5:
                     shown += ", ..."
                 problems.append(
-                    "%s is ambiguous: found as %s; cite it with its directory" % (name, shown)
+                    "%s is ambiguous: found as %s; cite it with its %s"
+                    % (name, shown, "full path" if "/" in name else "directory")
                 )
             else:
                 problems.append(name + (MISSING_PATH if "/" in name else MISSING_NAME))

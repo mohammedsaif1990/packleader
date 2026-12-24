@@ -105,7 +105,7 @@ class Bl123CliMemberTest(unittest.TestCase):
             pkg_dir = Path(tmp) / "api-src" / "pkg"
             pkg_dir.mkdir(parents=True, exist_ok=True)
             _write_lines(pkg_dir / "a.txt", 3)
-            other_dir = Path(tmp) / "other"
+            other_dir = Path(tmp) / "other" / "pkg"
             other_dir.mkdir(parents=True, exist_ok=True)
             _write_lines(other_dir / "a.txt", 1)
             doc = Path(tmp) / "doc.md"
@@ -126,7 +126,7 @@ class Bl123CliMemberTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn(
                 "!! pkg/a.txt is ambiguous: found as "
-                "api-src/pkg/a.txt, other/a.txt; cite it with its directory",
+                "api-src/pkg/a.txt, other/pkg/a.txt; cite it with its full path",
                 out,
             )
 
