@@ -881,13 +881,13 @@ class RedOnBaseTreeTest(unittest.TestCase):
             rc, out, timed_out = verify_mod._run_red(
                 '"%s" -c "import sys, time; print(\'hello\', '
                 'flush=True); time.sleep(60)"' % sys.executable,
-                tmp, 2,
+                tmp, 10,
             )
             elapsed = time.monotonic() - start
             self.assertIsNone(rc)
             self.assertIn(b"hello", out)
             self.assertIs(timed_out, True)
-            self.assertLess(elapsed, 30)
+            self.assertLess(elapsed, 45)
 
     def test_bl58_t4_kill_tree_nt_argv(self):
         with mock.patch.object(

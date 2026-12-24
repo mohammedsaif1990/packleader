@@ -224,7 +224,7 @@ def _start_host(root, argv, cwd, tag, host, env, host_dir=None, host_os=None) ->
     return job_id
 
 
-def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None, host_dir=None, host_os=None, expect=None) -> str:
+def start(root, argv, cwd=None, tag="job", grace_s=60.0, env=None, host=None, host_dir=None, host_os=None, expect=None) -> str:
     if not argv:
         raise JobError("empty command")
     _check_tag(tag)
@@ -343,18 +343,22 @@ def start(root, argv, cwd=None, tag="job", grace_s=10.0, env=None, host=None, ho
     out_path = jobs_dir / (job_id + ".out")
     deadline = time.time() + grace_s
     while True:
+        # Ask for the end first: a short job may write its .out and end between two looks.
+        ended = proc.poll()
         if out_path.exists():
             return job_id
+        if ended is not None:
+            why = "its process ended with rc=%s, no %s.out" % (ended, job_id)
+            break
         if time.time() >= deadline:
+            why = "no %s.out after %g s" % (job_id, grace_s)
             break
         time.sleep(0.1)
     try:
         stop(root, job_id)
     except JobError as exc:
-        raise JobError(
-            "job did not start: no %s.out; cleanup stop failed: %s" % (job_id, exc)
-        )
-    raise JobError("job did not start: no %s.out" % job_id)
+        raise JobError("job did not start: %s; cleanup stop failed: %s" % (why, exc))
+    raise JobError("job did not start: %s" % why)
 
 
 def _read_json(jobs_dir: Path, job_id: str):

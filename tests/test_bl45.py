@@ -4,13 +4,32 @@ import contextlib
 import io
 import sys
 import unittest
+from pathlib import Path
 
 from packleader import cli, jobs
 from tests.support import temp_dir
 
 
 _FAIL_PROG = "for i in range(30): print('line%d' % i)\nimport sys; sys.exit(3)"
-_SLOW_PROG = "import time; time.sleep(5); print('slow-done')"
+_SLOW_PROG = (
+    "import os, time\n"
+    "end = time.time() + 120\n"
+    "while not os.path.exists('go') and time.time() < end:\n"
+    "    time.sleep(0.1)\n"
+)
+
+
+class _GoOnFailed(io.StringIO):
+    """Stdout that lets the slow job end once the failed one has its line."""
+
+    def __init__(self, go):
+        super().__init__()
+        self._go = go
+
+    def write(self, text):
+        if " FAILED" in text:
+            self._go.touch()
+        return super().write(text)
 
 
 class WaitManyTest(unittest.TestCase):
@@ -47,7 +66,7 @@ class WaitManyTest(unittest.TestCase):
             fail_id = jobs.start(
                 tmp, [sys.executable, "-c", _FAIL_PROG], tag="t2fail"
             )
-            out, err = io.StringIO(), io.StringIO()
+            out, err = _GoOnFailed(Path(tmp) / "go"), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = cli.main(
                     ["wait", slow_id, fail_id, "--root", tmp, "--poll", "0.2"]
