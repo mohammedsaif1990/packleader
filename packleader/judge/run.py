@@ -655,7 +655,7 @@ def judge(
             timeout_s=timeout_s,
             on_start=_started,
         )
-    except template.AgentError as exc:
+    except (template.AgentError, jobs.JobError, OSError) as exc:
         _error(exc)
         return 2
     finally:
