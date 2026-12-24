@@ -25,6 +25,13 @@ _FOOTER_RE = re.compile(r"^\W*(?:Done|Ongoing|Left)" + blocks.LABEL_END, re.IGNO
 _DONE_LINE_RE = re.compile(r"^\W*Done" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
 _LEFT_LINE_RE = re.compile(r"^\W*Left" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
 _STOPPED = "Successfully stopped task"
+_BLOCK = 4 * 1024 * 1024
+_BACK_MAX = 256 * 1024 * 1024
+_TOLD = b"Packleader: your reply "
+_TOLD_RE = re.compile(r"Packleader: your reply (?:asks the owner something|ends by asking the owner)")
+_ALL_WAIT_RE = re.compile(
+    r"(?<!not )\b(?:every|all|each)\b[^.\n]{0,40}\bopen\b[^.\n]{0,80}\b(?:depend|wait)", re.IGNORECASE
+)
 _LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 _ASK_RE = re.compile(
     r"\b(?:let me know|tell me (?:if|which|whether|what|how)|your call|up to you|go-ahead|your go|your approval)\b",
@@ -209,6 +216,133 @@ def _parallel_reason(backlog_path, items) -> str:
     return "\n".join(lines)
 
 
+def _lines_back(path):
+    """The lines of a file as bytes, last line first, read in blocks from the end."""
+    with open(path, "rb") as handle:
+        pos = handle.seek(0, os.SEEK_END)
+        rest = b""
+        while pos > 0:
+            size = min(_BLOCK, pos)
+            pos -= size
+            handle.seek(pos)
+            parts = (handle.read(size) + rest).split(b"\n")
+            rest = parts[0]
+            yield from reversed(parts[1:])
+        yield rest
+
+
+def _record(line) -> dict:
+    """The transcript record on this line, or {} when the line holds none."""
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def _reply_text(record) -> str:
+    """The text of an assistant record, or ""."""
+    message = record.get("message")
+    if record.get("type") != "assistant" or not isinstance(message, dict):
+        return ""
+    return _notice_text(message.get("content")) or ""
+
+
+def _is_told(record) -> bool:
+    """True for the record of a question that this hook sent back."""
+    message = record.get("message")
+    if record.get("isMeta") is not True or not isinstance(message, dict):
+        return False
+    return _TOLD_RE.search(_notice_text(message.get("content")) or "") is not None
+
+
+def _owner_wrote(record) -> bool:
+    """True for a transcript record that holds a message typed by the owner."""
+    if record.get("type") == "attachment":
+        record = record.get("attachment")
+        if not isinstance(record, dict) or record.get("type") != "queued_command":
+            return False
+    elif record.get("type") != "user":
+        return False
+    origin = record.get("origin")
+    return isinstance(origin, dict) and origin.get("kind") == "human"
+
+
+def _questions(text) -> list:
+    """The word sets of the lines of a reply that end with a question mark."""
+    found = []
+    for raw in text.splitlines():
+        if raw.strip().rstrip(_QUESTION_TRAIL).endswith(_QUESTION_MARKS):
+            words = set(re.findall(r"\w{4,}", raw.lower()))
+            if words:
+                found.append(words)
+    return found
+
+
+def _already_told(transcript_path, reply) -> bool:
+    """True when a question was sent back since the owner last wrote and this reply asks nothing new.
+
+    A question is new when no single earlier question of the same stretch holds
+    at least half of its words. False when the transcript cannot be read or
+    names no message of the owner in its last _BACK_MAX bytes.
+    """
+    if not isinstance(reply, str) or not isinstance(transcript_path, str):
+        return False
+    try:
+        told = False
+        owner = False
+        texts: list = []
+        seen = 0
+        for line in _lines_back(transcript_path):
+            seen += len(line)
+            if seen > _BACK_MAX:
+                break
+            if b'"human"' in line and _owner_wrote(_record(line)):
+                owner = True
+                break
+            if _TOLD in line and _is_told(_record(line)):
+                told = True
+            elif b'"assistant"' in line and b'"text"' in line:
+                text = _reply_text(_record(line))
+                if text:
+                    texts.append(text)
+        if not owner or not told:
+            return False
+        if texts and texts[0].strip() == reply.strip():
+            texts.pop(0)
+        earlier = [words for text in texts for words in _questions(text)]
+        return all(
+            any(2 * len(words & old) >= len(words) for old in earlier)
+            for words in _questions(reply)
+        )
+    except Exception:
+        return False
+
+
+def _extra_stops(root) -> list:
+    """The project's own owner items: `[policy] extra_stop_for` in product.toml."""
+    try:
+        loaded = config.load(root)
+        if loaded.errors:
+            return []
+        return [
+            item
+            for item in policy.effective(loaded.data)["stop_for"]
+            if item not in policy.STOP_FOR
+        ]
+    except Exception:
+        return []
+
+
+def _names_item(line, item) -> bool:
+    """True when the line holds every longer word of an owner item, whatever its ending."""
+    stems = [word[:5] for word in re.findall(r"\w{4,}", item.lower())]
+    words = re.findall(r"\w{4,}", line.lower())
+    return bool(stems) and all(
+        any(word.startswith(stem) for word in words) for stem in stems
+    )
+
+
 def _auto_flags(root) -> tuple[bool, bool]:
     try:
         loaded = config.load(root)
@@ -231,7 +365,7 @@ def _owner_line(line, merge_ok=False, push_ok=False) -> bool:
     return False
 
 
-def _open_question(text, merge_ok=False, push_ok=False) -> str:
+def _open_question(text, merge_ok=False, push_ok=False, extra=()) -> str:
     """Return the line near the end of a reply that asks the owner what to do, or "".
 
     A question about an owner item (a push, a delete, a cost, a secret ...) is
@@ -254,7 +388,10 @@ def _open_question(text, merge_ok=False, push_ok=False) -> str:
         kept.append((line, asks))
     tail = kept[-_QUESTION_TAIL:]
     asking = [line for line, asks in tail if asks or _ASK_RE.search(line)]
-    if not asking or any(_owner_line(line, merge_ok, push_ok) for line in asking):
+    if not asking or any(
+        _owner_line(line, merge_ok, push_ok) or any(_names_item(line, item) for item in extra)
+        for line in asking
+    ):
         return ""
     return asking[-1]
 
@@ -365,7 +502,7 @@ def _run_block(stream, home=None, out=None) -> int:
         if os.environ.get("PACKLEADER_NO_DECIDE") != "1" and (
             os.path.exists(backlog_path)
             or os.path.isfile(os.path.join(root, ".packleader", "product.toml"))
-        ):
+        ) and not _already_told(data.get("transcript_path"), data.get("last_assistant_message")):
             merge_ok, push_ok = _auto_flags(root)
             message = data.get("last_assistant_message")
             p = None
@@ -383,7 +520,7 @@ def _run_block(stream, home=None, out=None) -> int:
                     return 0
                 _log_model(home, root, p, detail, False)
             else:
-                question = _open_question(message, merge_ok, push_ok)
+                question = _open_question(message, merge_ok, push_ok, _extra_stops(root))
                 if model_on:
                     _log_model(home, root, p, detail, question != "")
                 if question != "":
@@ -453,6 +590,8 @@ def _run_block(stream, home=None, out=None) -> int:
             if _pending_tasks(transcript_path) > 0:
                 running = True
         if running and os.environ.get("PACKLEADER_NO_PARALLEL_NAG") == "1":
+            return 0
+        if running and isinstance(message, str) and _ALL_WAIT_RE.search(message):
             return 0
         session_id = data.get("session_id")
         if (

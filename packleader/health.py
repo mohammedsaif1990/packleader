@@ -469,6 +469,7 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
         from . import nag as _nag
         if isinstance(trend, dict):
             merge_ok, push_ok = _nag._auto_flags(root)
+            extra = _nag._extra_stops(root)
         for path in files:
             try:
                 rel = path.relative_to(base).parts
@@ -549,7 +550,7 @@ def _check_sessions(root, home, transcripts, days, today, findings: list, ok: li
                         trend[day]["sessions"] += 1
                         if "Done" in _nag.footer_gap(final_text):
                             trend[day]["no_footer"] += 1
-                        if _nag._open_question(final_text, merge_ok, push_ok):
+                        if _nag._open_question(final_text, merge_ok, push_ok, extra):
                             trend[day]["asks_go"] += 1
                 if "Done" in _nag.footer_gap(final_text):
                     missing += 1
