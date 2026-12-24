@@ -7,7 +7,7 @@ import re
 import sys
 import tempfile
 
-from . import config, fingerprint, jobs, locks, remote_git
+from . import config, fingerprint, jobs, locks, rebase, remote_git
 from .pipeline import rounds, state
 from .verify import _git_bytes
 
@@ -140,10 +140,18 @@ def run(root, batch_dir, message, member=None, round_n=None, push=False) -> int:
     else:
         head = _decode(head_out).strip()
         if head != base_sha:
-            refused.append(
-                "HEAD moved after put (HEAD %s, base %s)"
-                % (_short(head), _short(base_sha))
+            moved = "HEAD moved after put (HEAD %s, base %s)" % (
+                _short(head), _short(base_sha)
             )
+            kind, own = rebase.head_moved(git, base_sha, head)
+            if kind == "newer":
+                moved += (
+                    "; the worktree was moved to a newer base: run %s, then pl round again"
+                    % rebase.command(batch, member, n)
+                )
+            elif kind == "own":
+                moved += "; made in the worktree, not by pl commit: %s" % own
+            refused.append(moved)
     verify_step = steps.get("verify")
     if not isinstance(verify_step, dict):
         refused.append("verify has not run")

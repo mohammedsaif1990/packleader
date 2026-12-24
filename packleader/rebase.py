@@ -18,6 +18,48 @@ def _decode(raw):
     return raw.decode("utf-8", errors="replace")
 
 
+def head_moved(git, base_sha, head) -> tuple:
+    """Say where the commits between a round's base and HEAD come from.
+
+    `git(*args)` returns (output or None, error). The result is ("newer", "") when
+    another branch holds them all (the worktree was moved to a newer base),
+    ("own", text) when some were made in the worktree, and ("", "") when HEAD is
+    the base, does not contain it, or git cannot tell. The text names those commits
+    and, when no merge is among the new commits, the command that takes them back.
+    """
+    if head == base_sha:
+        return ("", "")
+    inside, _err = git("merge-base", "--is-ancestor", base_sha, head)
+    if inside is None:
+        return ("", "")
+    name, _err = git("rev-parse", "--abbrev-ref", "HEAD")
+    if name is None:
+        return ("", "")
+    branch = _decode(name).strip()
+    out, _err = git(
+        "log", "--no-merges", "--format=%h %s", "%s..%s" % (base_sha, head),
+        "--not", "--exclude=" + branch, "--branches",
+        "--exclude=*/" + branch, "--remotes",
+    )
+    if out is None:
+        return ("", "")
+    own = [line for line in _decode(out).splitlines() if line.strip()]
+    if not own:
+        return ("newer", "")
+    text = "; ".join(own[:3])
+    if len(own) > 3:
+        text += " and %d more" % (len(own) - 3)
+    merges, _err = git("log", "--merges", "--format=%h", "%s..%s" % (base_sha, head))
+    if merges is not None and not _decode(merges).strip():
+        text += "; to take them back, run git reset --soft %s~1 there" % own[-1].split()[0]
+    return ("own", text)
+
+
+def command(batch, member, n) -> str:
+    """The `pl rebase` line for one round."""
+    return 'pl rebase "%s" --member %s --round %s' % (batch, member, n)
+
+
 def run(root, batch_dir, member=None, round_n=None) -> int:
     """Re-record the round base after a rebase; return the process exit code."""
     loaded = config.load(root)

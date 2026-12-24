@@ -611,6 +611,21 @@ def _cr_fail_paths(changed, worktree, base_sha):
     return found
 
 
+def _base_moved(host, worktree, base_sha) -> bool:
+    """True when HEAD moved to commits of another branch after `pl put`."""
+    from . import rebase
+
+    def git(*args):
+        if host is None:
+            return _git_bytes(worktree, *args)
+        out, err = remote_git.run_git(host, worktree, *args)
+        return (None if out is None else out.encode("utf-8"), err)
+
+    head, _err = git("rev-parse", "HEAD")
+    found = (head or b"").decode("ascii", "replace").strip()
+    return found != "" and rebase.head_moved(git, base_sha, found)[0] == "newer"
+
+
 def cr_precheck(loaded, rnd):
     """Return paths that would fail the CR check, without running gates."""
     if not isinstance(rnd, dict):
@@ -709,6 +724,14 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
     base_sha = rnd.get("base_sha")
     if not isinstance(base_sha, str) or not base_sha:
         _error("round %s of %s has no base commit" % (n, member))
+        return 2
+    if "commit" not in steps and _base_moved(host, worktree, base_sha):
+        from . import rebase
+
+        _error(
+            "the worktree of round %s of %s was moved to a newer base; run %s, then this again"
+            % (n, member, rebase.command(batch, member, n))
+        )
         return 2
     members_cfg = loaded.data.get("members")
     cfg_entry = {}
