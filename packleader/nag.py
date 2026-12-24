@@ -38,12 +38,16 @@ _ALL_WAIT_RE = re.compile(
 )
 _LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 _ASK_RE = re.compile(
-    r"\b(?:let me know|tell me (?:if|which|whether|what|how)|your call|up to you|go-ahead|your go|your approval)\b",
+    r"\b(?:let me know|tell me which|your call|up to you|go-ahead|your go|your approval)\b"
+    r"|(?:^\W*|[.!?:;,]\W+|\bplease )tell me (?:if|whether|what|how)\b",
     re.IGNORECASE,
 )
+_DECIDED_RE = re.compile(r"^\W*Decided" + blocks.LABEL_END, re.IGNORECASE)
+_ASKED_RE = re.compile("[%s](?:\\W|$)" % "".join(_QUESTION_MARKS))
 _OWNER_RE = re.compile(
     r"\b(?:push|merg|releas|tag|deploy|publish|delet|remov|overwrit|drop|force|install"
-    r"|download|upgrad|pay|buy|purchas|cost|spend|password|token|secret|credential"
+    r"|download|upgrad|pay|paid\b|buy|purchas|cost|spend|password|token|secret|credential"
+    r"|(?:your|api)[ -](?:\w+[ -]){0,2}keys?\b"
     r"|access|log ?in|schema|database|migrat|send)",
     re.IGNORECASE,
 )
@@ -378,7 +382,8 @@ def _open_question(text, merge_ok=False, push_ok=False, extra=()) -> str:
     """Return the line near the end of a reply that asks the owner what to do, or "".
 
     A question about an owner item (a push, a delete, a cost, a secret ...) is
-    the owner's to answer and returns "".
+    the owner's to answer and returns "", and so does any question beside it. A
+    line that states a decision asks only when it ends with a question mark.
     """
     if not isinstance(text, str):
         return ""
@@ -392,14 +397,19 @@ def _open_question(text, merge_ok=False, push_ok=False, extra=()) -> str:
         if fenced or line == "" or _FOOTER_RE.match(line):
             continue
         asks = line.rstrip(_QUESTION_TRAIL).endswith(_QUESTION_MARKS)
-        if _LIST_RE.match(line) and not asks:
-            continue
-        kept.append((line, asks))
+        asked = asks or _ASKED_RE.search(line) is not None
+        if _LIST_RE.match(line):
+            if not asked:
+                continue
+        elif _DECIDED_RE.match(line) is None and _ASK_RE.search(line):
+            asks = asked = True
+        kept.append((line, asks, asked))
     tail = kept[-_QUESTION_TAIL:]
-    asking = [line for line, asks in tail if asks or _ASK_RE.search(line)]
+    asking = [line for line, asks, _asked in tail if asks]
     if not asking or any(
         _owner_line(line, merge_ok, push_ok) or any(_names_item(line, item) for item in extra)
-        for line in asking
+        for line, _asks, asked in tail
+        if asked
     ):
         return ""
     return asking[-1]
