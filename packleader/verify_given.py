@@ -1,0 +1,144 @@
+"""Compare the code a brief gives in full with what the round wrote (BL-186)."""
+
+from __future__ import annotations
+
+import difflib
+import re
+
+
+MIN_LINES = 5
+NEAR = 0.7
+SHOWN = 3
+_FENCE_RE = re.compile(r"^\s*(?:[-*+]\s+)?(`{3,}|~{3,})\s*([\w+-]*)")
+_LEFT_OUT_RE = re.compile(r"\u2026|(?:^|\s)[+]?\.\.\.(?:\s|$)")
+
+
+def _blocks(lines) -> list:
+    """The fenced and the indented blocks of a brief as (language, [(line number, text), ...]).
+
+    An indented block starts after a blank line with a line at least 4 columns to the right
+    and ends before the next line that stands further left.
+    """
+    blocks = []
+    mark = None
+    indented = False
+    blank = True
+    for number, line in enumerate(lines, 1):
+        match = _FENCE_RE.match(line)
+        if mark is None:
+            if match:
+                mark = match.group(1)
+                blocks.append((match.group(2).lower(), []))
+                indented = False
+            elif not line.strip():
+                blank = True
+                continue
+            elif line.startswith(("    ", "\t")) and (indented or blank):
+                if not indented:
+                    blocks.append(("", []))
+                    indented = True
+                blocks[-1][1].append((number, line))
+            else:
+                indented = False
+            blank = False
+        elif match and match.group(1).startswith(mark) and not match.group(2):
+            mark = None
+        else:
+            blocks[-1][1].append((number, line))
+    return blocks
+
+
+def _runs(language, block) -> list:
+    """The parts of a block that stand in one piece: a diff gives its added lines only."""
+    is_diff = language in ("diff", "patch") or any(
+        line.strip().startswith(("@@ ", "+++ ")) for _, line in block
+    )
+    runs = [[]]
+    for number, line in block:
+        text = line.strip()
+        added = text.startswith("+") and not text.startswith("+++")
+        if _LEFT_OUT_RE.search(line) or (is_diff and not added):
+            runs.append([])
+        else:
+            runs[-1].append((number, text[1:].strip() if is_diff else text))
+    return runs
+
+
+def given_blocks(brief_text) -> list:
+    """Every block of at least MIN_LINES code lines that the brief gives, as [(line number, stripped text), ...].
+
+    A line with an ellipsis stands for code that the brief leaves out; it ends a block.
+    """
+    found = []
+    for language, block in _blocks(brief_text.splitlines()):
+        for run in _runs(language, block):
+            kept = [(number, text) for number, text in run if text]
+            if len(kept) >= MIN_LINES:
+                found.append(kept)
+    return found
+
+
+def _code(text) -> list:
+    """The stripped lines of a text that are not blank."""
+    return [line.strip() for line in (text or "").splitlines() if line.strip()]
+
+
+def _holds(lines, texts) -> bool:
+    """True when the lines hold the texts in one piece."""
+    size = len(texts)
+    return any(
+        lines[at] == texts[0] and lines[at:at + size] == texts
+        for at in range(len(lines) - size + 1)
+    )
+
+
+def _missing(lines, block) -> list | None:
+    """The entries of a block that the lines lack, or None when the block is not nearly there."""
+    texts = [text for _, text in block]
+    need = NEAR * len(texts)
+    present = set(lines)
+    if sum(text in present for text in texts) < need:
+        return None
+    same = set()
+    for piece in difflib.SequenceMatcher(None, lines, texts, autojunk=False).get_matching_blocks():
+        same.update(range(piece.b, piece.b + piece.size))
+    if len(same) < need:
+        return None
+    return [entry for at, entry in enumerate(block) if at not in same]
+
+
+def flags(brief_text, paths, now, base) -> list:
+    """One flag for each block of the brief that a changed file holds almost, but not exactly.
+
+    `now(path)` and `base(path)` give a file's text after and before the round, or None.
+    `base` is asked only for a file that nearly holds a block: when the file held the block
+    before the round, the brief quotes old code there and nothing is flagged.
+    """
+    blocks = given_blocks(brief_text)
+    if not blocks:
+        return []
+    files = [(path, _code(now(path))) for path in paths]
+    found = []
+    for block in blocks:
+        texts = [text for _, text in block]
+        if any(_holds(lines, texts) for _, lines in files):
+            continue
+        near = [(path, _missing(lines, block)) for path, lines in files]
+        near = [(path, missing) for path, missing in near if missing is not None]
+        if not near or any(_holds(_code(base(path)), texts) for path, _ in near):
+            continue
+        path, missing = min(near, key=lambda item: len(item[1]))
+        if not missing:
+            found.append(
+                "%s: not as the brief gives it: other lines stand between the %d lines of the block at brief line %d"
+                % (path, len(texts), block[0][0])
+            )
+            continue
+        shown = "; ".join("line %d `%s`" % (number, text[:80]) for number, text in missing[:SHOWN])
+        if len(missing) > SHOWN:
+            shown += " and %d more" % (len(missing) - SHOWN)
+        found.append(
+            "%s: not as the brief gives it: %d of %d lines of the block at brief line %d differ: %s"
+            % (path, len(missing), len(texts), block[0][0], shown)
+        )
+    return found

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import config, fingerprint
 from . import remote_git
+from . import verify_given
 from . import verify_remote
 from . import verify_tests
 from .judge import gate as _judge_gate
@@ -928,6 +929,12 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                 flags.append("%s: %s" % (path, keyword))
     if scope == "flag":
         flags.extend(_scope_flags(brief_text, changed, hunks))
+        flags.extend(verify_given.flags(
+            brief_text,
+            [path for path in sorted(changed) if not changed[path]["binary"]],
+            lambda path: _text_at(None, path),
+            lambda path: _text_at(base_sha, path),
+        ))
         flags.extend(verify_tests.lost_flags(
             brief_text,
             {
