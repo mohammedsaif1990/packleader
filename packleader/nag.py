@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -25,6 +26,9 @@ _FOOTER_RE = re.compile(r"^\W*(?:Done|Ongoing|Left)" + blocks.LABEL_END, re.IGNO
 _DONE_LINE_RE = re.compile(r"^\W*Done" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
 _LEFT_LINE_RE = re.compile(r"^\W*Left" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
 _STOPPED = "Successfully stopped task"
+_TASK_MARKS = (b"backgroundTaskId", b"async_launched", b"<task-id>", _STOPPED.encode("ascii"))
+_SHORT_LINE = 4096
+_OLD_RUN = 100
 _BLOCK = 4 * 1024 * 1024
 _BACK_MAX = 256 * 1024 * 1024
 _TOLD = b"Packleader: your reply "
@@ -63,28 +67,43 @@ def _notice_text(content):
         return None
 
 
+def _moment(stamp) -> float | None:
+    """The time stamp of a transcript record in seconds, or None."""
+    if not isinstance(stamp, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return moment.timestamp()
+    except Exception:
+        return None
+
+
 def _pending_tasks(transcript_path, now=None) -> int:
+    """Count the background tasks started in the last BUSY_MAX_S seconds that have not ended.
+
+    The transcript is read from its end. A record may be a little out of time order,
+    so reading stops only after _OLD_RUN records in a row that are older than that.
+    """
     try:
         if now is None:
             now = time.time()
         cutoff = now - BUSY_MAX_S
         launched: dict = {}
         finished: set = set()
-        with open(transcript_path, encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                if (
-                    "backgroundTaskId" not in line
-                    and "async_launched" not in line
-                    and "<task-id>" not in line
-                    and _STOPPED not in line
-                ):
+        old = 0
+        with contextlib.closing(_lines_back(transcript_path)) as lines:
+            for line in lines:
+                if len(line) < _SHORT_LINE and b'"timestamp"' in line:
+                    moment = _moment(_record(line).get("timestamp"))
+                    if moment is not None:
+                        old = old + 1 if moment < cutoff else 0
+                        if old >= _OLD_RUN:
+                            break
+                if not any(mark in line for mark in _TASK_MARKS):
                     continue
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(record, dict):
-                    continue
+                record = _record(line)
                 record_type = record.get("type")
                 if record_type == "attachment":
                     attachment = record.get("attachment")
@@ -134,20 +153,10 @@ def _pending_tasks(transcript_path, now=None) -> int:
                                 task_id = agent_id
                     if task_id is None:
                         continue
-                    stamp = record.get("timestamp")
-                    if not isinstance(stamp, str):
+                    launch_time = _moment(record.get("timestamp"))
+                    if launch_time is None:
                         continue
-                    try:
-                        iso = stamp
-                        if iso.endswith("Z"):
-                            iso = iso[:-1] + "+00:00"
-                        moment = datetime.fromisoformat(iso)
-                        if moment.tzinfo is None:
-                            moment = moment.replace(tzinfo=timezone.utc)
-                        launch_time = moment.timestamp()
-                    except Exception:
-                        continue
-                    launched[task_id] = launch_time
+                    launched.setdefault(task_id, launch_time)
                 else:
                     message = record.get("message")
                     if not isinstance(message, dict):
@@ -234,7 +243,7 @@ def _lines_back(path):
 def _record(line) -> dict:
     """The transcript record on this line, or {} when the line holds none."""
     try:
-        record = json.loads(line)
+        record = json.loads(line.decode("utf-8", "replace"))
     except ValueError:
         return {}
     return record if isinstance(record, dict) else {}
