@@ -205,7 +205,7 @@ folder, so you can read later why a change was made.
 
 ```sh
 pl job start --tag build ./gradlew assemble      # start in the background
-pl wait <job id>                                 # ends when the job ends
+pl wait <job id>                                 # ends when the job ends; with --silent-min 15 also when its output has not grown for 15 minutes (exit code 3, the job goes on)
 pl job list --running                            # every job that still runs, one line each
 pl job stop <job id>                             # ends the job and every process it started (on a remote Windows host one whose parent has ended may stay); a pl job started inside it goes on
 pl waitfor --pid 1234                            # the same for any process; a PID that was already gone gets a note on stderr

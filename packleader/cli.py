@@ -161,6 +161,12 @@ def _build_parser() -> argparse.ArgumentParser:
     wait_parser.add_argument(
         "--poll", type=float, default=60.0, help="poll interval in seconds"
     )
+    wait_parser.add_argument(
+        "--silent-min",
+        type=float,
+        default=None,
+        help="end with SILENT (exit code 3) when a job's output has not grown for this many minutes (default: never)",
+    )
     waitfor_parser = sub.add_parser("waitfor", help="wait for a process to exit, a file to appear or a probe to pass")
     waitfor_parser.add_argument("--pid", type=int, default=None)
     waitfor_parser.add_argument("--file", default=None, dest="file_path")
@@ -822,6 +828,13 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
             return 2
+        if args.silent_min is not None and _bad_poll(args.silent_min):
+            print(
+                "packleader: error: --silent-min must be > 0",
+                file=sys.stderr,
+            )
+            return 2
+        silent_min = float("inf") if args.silent_min is None else args.silent_min
         job_ids = args.job_id
         seen = set()
         for _job_id in job_ids:
@@ -837,7 +850,7 @@ def main(argv=None) -> int:
                 last = None
                 for event in jobs.watch(
                     args.root, job_ids[0], poll_s=args.poll,
-                    silent_min=float("inf"),
+                    silent_min=silent_min,
                 ):
                     last = event
                 if last is None:
@@ -855,7 +868,7 @@ def main(argv=None) -> int:
                 _last = None
                 for _event in jobs.watch(
                     args.root, _job_id, poll_s=args.poll,
-                    silent_min=float("inf"),
+                    silent_min=silent_min,
                 ):
                     _last = _event
             except Exception as exc:
