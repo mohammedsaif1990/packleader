@@ -3,6 +3,16 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.29 (2026-12-24)
+
+- A job gets 60 seconds to start instead of 10, so a busy machine no longer ends a gate, a build or an agent run with "job did not start"; when its process has already ended, the start fails at once and names the exit code
+- `pl verify` compares the code that a brief gives (blocks of five lines or more) with the changed files and flags the lines that were copied with slips
+- `pl verify` and `pl commit` name `pl rebase` when the worktree of a round was moved to a newer base, or the commits made in the worktree and how to take them back
+- `pl nag` sends a question back once and then waits for the owner; the built-in check knows the project's own owner items (`[policy] extra_stop_for`); a reply that says every open item depends on the running work is not sent back
+- `pl nag` counts running tasks from the end of the transcript: half a second instead of five in a very long session
+- `pl wait --silent-min N` ends with exit code 3 when the output of a job has not grown for N minutes; the job goes on
+- `pl judge run` prints one error line, not a Python traceback, when its job does not start; no try is used
+
 ## 0.0.28 (2026-12-24)
 
 - `pl round` checks the report, the red evidence and the scope before it starts a gate, so a missing test name stops it at once; run again, it takes up every gate that still runs or has passed, and `gates_serial = true` under `[members.<id>]` runs the gates one after the other
