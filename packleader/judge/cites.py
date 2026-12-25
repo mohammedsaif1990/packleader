@@ -251,6 +251,10 @@ def scan(doc, roots, disk_roots=()):
         file_part = match.group(1)
         bare = file_part is None
         doc_line = doc.count("\n", 0, match.start()) + 1
+        # A name right after % or a quote is a piece of quoted code (the tail of
+        # a format placeholder, a string): it counts only when such a file is there.
+        quoted = not bare and match.start() > 0 and doc[match.start() - 1] in "%\"'"
+        previous = current
         if file_part is not None:
             current = file_part
             name = file_part
@@ -304,6 +308,9 @@ def scan(doc, roots, disk_roots=()):
                     if rel == uniq[0]:
                         path = os.path.join(root, rel)
                         break
+        if path is None and quoted:
+            current = previous
+            continue
         if path is None:
             if len(uniq) > 1:
                 shown = ", ".join(uniq[:5])
