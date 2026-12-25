@@ -114,6 +114,23 @@ def cache_dir() -> Path:
     return path
 
 
+def shell_note(name) -> str | None:
+    """Return a line when the last saved canary run of this agent here had no shell, else None."""
+    try:
+        raw = (cache_dir() / ("%s-%s.json" % (host_name(), safe_name(name)))).read_bytes()
+        saved = json.loads(raw.decode("utf-8"))
+        shell = saved["checks"]["7"]
+        day = str(saved["at"])[:10]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if shell != "fail":
+        return None
+    return (
+        "note: %s could not run a shell command here (pl agent canary, %s), so it "
+        "runs no tests, builds or scripts; the brief must not need them" % (name, day)
+    )
+
+
 @dataclass(frozen=True)
 class CanaryResult:
     agent: str

@@ -387,6 +387,7 @@ def _build_parser() -> argparse.ArgumentParser:
     rebase_parser.add_argument("--root", default=".", help="project root")
     rebase_parser.add_argument("--member", default=None, help="member id")
     rebase_parser.add_argument("--round", type=int, default=None, help="round number")
+    rebase_parser.add_argument("--onto", default=None, metavar="COMMIT", help="the new base, when the old one is not in the new history; HEAD must be this commit")
     round_parser = sub.add_parser("round", help="gate, verify and commit an implemented round in one call")
     round_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
     round_parser.add_argument("-m", "--message", default=None, help="commit message")
@@ -1136,6 +1137,8 @@ def main(argv=None) -> int:
                         print("note: %s lies in the git tree %s, which is not among the folders the cites were read from; if it was cited there, run again with --root %s" % (args.file, _gate_tree, _gate_tree))
                 print("GATE: fail %d problems" % len(_gate_problems))
                 return 1
+            for _gate_note in _judge_gate.notes(_judge_gate.document(_gate_text)):
+                print(_gate_note)
             print("GATE: ok")
             return 0
         if args.judge_command == "cites":
@@ -1287,7 +1290,7 @@ def main(argv=None) -> int:
         return _drive.run_resume(args.batch_dir)
     if args.command == "rebase":
         from . import rebase as _rebase
-        rc = _rebase.run(args.root, args.batch_dir, member=args.member, round_n=args.round)
+        rc = _rebase.run(args.root, args.batch_dir, member=args.member, round_n=args.round, onto=args.onto)
         _round_tip(args.batch_dir)
         return rc
     if args.command == "round":

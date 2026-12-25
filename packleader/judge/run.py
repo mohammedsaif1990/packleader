@@ -547,6 +547,8 @@ def judge(
                 print("note: %s lies in the git tree %s at %s, not at %s; if it was cited there, commit it and run again with --ref %s" % (document, doc_top, doc_head[:12], short, doc_head[:12]))
         print("GATE: fail %d problems" % len(problems))
         return 1
+    for note in _gate.notes(_gate.document(doc_text)):
+        print(note)
     print("GATE: ok")
     if gate_only:
         return 0

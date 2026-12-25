@@ -60,8 +60,11 @@ def command(batch, member, n) -> str:
     return 'pl rebase "%s" --member %s --round %s' % (batch, member, n)
 
 
-def run(root, batch_dir, member=None, round_n=None) -> int:
-    """Re-record the round base after a rebase; return the process exit code."""
+def run(root, batch_dir, member=None, round_n=None, onto=None) -> int:
+    """Re-record the round base after a rebase; return the process exit code.
+
+    `onto` names the new base when HEAD does not contain the old one.
+    """
     loaded = config.load(root)
     if loaded.errors:
         for msg in loaded.errors:
@@ -145,6 +148,18 @@ def run(root, batch_dir, member=None, round_n=None) -> int:
         _error("HEAD unreadable: %s" % head_err)
         return 2
     head = _decode(head_out).strip()
+    if onto is not None:
+        onto_out, onto_err = git("rev-list", "-n", "1", "--end-of-options", onto, "--")
+        if onto_out is None:
+            _error("--onto %s is not a commit there: %s" % (onto, onto_err))
+            return 2
+        named = _decode(onto_out).strip()
+        if named != head:
+            _error(
+                "HEAD is %s, not %s (--onto %s); move the worktree there first"
+                % (head[:12], named[:12], onto)
+            )
+            return 2
     if head == base_sha:
         print(
             "round %s of %s: base already at HEAD %s"
@@ -152,11 +167,12 @@ def run(root, batch_dir, member=None, round_n=None) -> int:
         )
         return 0
     anc_out, anc_err = git("merge-base", "--is-ancestor", base_sha, head)
-    if anc_out is None:
+    if anc_out is None and onto is None:
         msg = (
             "HEAD %s does not contain the round base %s; "
-            "only a rebase onto a newer base is allowed"
-            % (head[:12], base_sha[:12])
+            "only a rebase onto a newer base is allowed, or name the new base: "
+            "%s --onto %s"
+            % (head[:12], base_sha[:12], command(batch, member, n), head[:12])
         )
         if anc_err:
             msg += " (%s)" % anc_err

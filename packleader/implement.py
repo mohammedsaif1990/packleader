@@ -7,7 +7,7 @@ import shutil
 import sys
 
 from . import config, install_check, jobs, put, remote_git, verify
-from .agents import fallback, template
+from .agents import canary, fallback, template
 from .pipeline import rounds, state
 
 
@@ -277,7 +277,7 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
             _error(msg)
         return 2
     try:
-        fallback.chain(loaded.data, "implementer")
+        agents = fallback.chain(loaded.data, "implementer")
     except template.AgentError as exc:
         _error(exc)
         return 2
@@ -408,6 +408,9 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
         "implementing round %s of %s; wait with: pl wait %s"
         % (n, member, job_id)
     )
+    note = None if rnd.get("host") else canary.shell_note(agents[0][0])
+    if note is not None:
+        print(note)
     if earlier is not None:
         print(
             "retry: the earlier try (job %s) ended FAILED: %s"

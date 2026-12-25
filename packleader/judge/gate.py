@@ -50,6 +50,8 @@ OPEN_QUESTION_RE = re.compile(
 CODE_SPAN_RE = re.compile(r"\x60([^\x60\s]+)\x60")
 FILE_TOKEN_RE = re.compile(r"[A-Za-z0-9_./\\-]+\.[A-Za-z0-9]+")
 TEST_ONLY_RE = re.compile(r"\btest[- ]only\b|\btests only\b", re.IGNORECASE)
+UNICODE_ESCAPE_RE = re.compile(r"\\[u](?:[0-9A-Fa-f]{4}|\{[0-9A-Fa-f]+\})")
+NOTE_LINES_MAX = 5
 
 
 def document(text):
@@ -272,6 +274,26 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=()):
     for item in cite_problems:
         problems.append("cite: " + item)
     return problems
+
+
+def notes(doc):
+    """Return the lines to print beside a passed gate: things to know that are no problems."""
+    lines = doc.splitlines()
+    found = [
+        str(idx + 1)
+        for idx in sorted(_cites.fenced_lines(lines))
+        if UNICODE_ESCAPE_RE.search(lines[idx])
+    ]
+    if not found:
+        return []
+    where = ", ".join(found[:NOTE_LINES_MAX])
+    if len(found) > NOTE_LINES_MAX:
+        where += " and %d more" % (len(found) - NOTE_LINES_MAX)
+    return [
+        "note: Unicode escapes in code at line %s: some implementers write the character "
+        "in place of the escape; let the code build it from its number, or check "
+        "these lines in the result" % where
+    ]
 
 
 def run_modules(doc, roots, paths, base):
