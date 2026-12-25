@@ -1451,6 +1451,10 @@ def main(argv=None) -> int:
         block = _rules.render(pl_notes=pl_notes, rh_notes=rh_notes)
         if args.rules_command == "show":
             print(block)
+            from . import nag_model as _nag_model
+            note = _nag_model.missing_key_note(getattr(args, "root", "."))
+            if note:
+                print(note)
             return 0
         path = _rules.target(root=args.root, user=args.user)
         if args.rules_command == "install":
@@ -1526,9 +1530,15 @@ def main(argv=None) -> int:
             if _tool == "packleader":
                 _last = _upgrade.last_handoff()
                 if _last is not None and _last[1] is not None and _last[1] != 0:
-                    print("last install: failed (exit %d), log %s" % (_last[1], _last[0]))
                     _recover = _upgrade.handoff_recover(_last[0])
-                    if _recover is None:
+                    _done = _upgrade.repaired(_recover, _installed)
+                    print(
+                        "last install: failed (exit %d)%s, log %s"
+                        % (_last[1], ", repaired since" if _done else "", _last[0])
+                    )
+                    if _done:
+                        pass
+                    elif _recover is None:
                         print("recover: uv tool install --force packleader")
                     else:
                         print("recover: %s" % _recover)

@@ -121,6 +121,17 @@ def enabled(root) -> bool:
         return False
 
 
+def missing_key_note(root) -> str | None:
+    """A line for a session that should ask the model but has no key, else None."""
+    if not enabled(root) or os.environ.get(KEY_ENV, "").strip() != "":
+        return None
+    return (
+        "Packleader: the yes/no model is switched on here, but this session has no %s, "
+        "so the built-in question check is used; start Claude Code from a terminal that has the key."
+        % KEY_ENV
+    )
+
+
 def question_for(root, merge_ok=False, push_ok=False) -> str:
     """The question sent with each reply: QUESTION plus this project's policy."""
     text = QUESTION

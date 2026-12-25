@@ -372,6 +372,20 @@ def recover_command(pkg: str, version: str) -> str:
     return "uv tool install --force %s==%s" % (pkg, version)
 
 
+def repaired(recover, installed_version) -> bool:
+    """True when the version a failed install was after is installed now.
+
+    `recover` is the log's recover command; only one that ends in ==X.Y.Z
+    names a version. The running tool being that version or newer means the
+    tool was rebuilt since the log was written.
+    """
+    found = re.search(r"==(\d+(?:\.\d+)*)$", recover or "")
+    have = re.match(r"\d+(?:\.\d+)*$", installed_version or "")
+    if not found or not have:
+        return False
+    return [int(x) for x in installed_version.split(".")] >= [int(x) for x in found[1].split(".")]
+
+
 def _quiet_lines(exes, polls: int) -> list[str]:
     """The :plquiet routine: exit 0 once no process of exes runs, 1 after polls looks."""
     lines = [":plquiet", "set PLQ=0", ":plquietlook"]

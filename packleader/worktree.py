@@ -13,6 +13,9 @@ from . import remote_git
 from .plan import NUMBERED_RE, SLUG_RE
 from .product import Product
 
+# `work_root` of a host is not a member's path: name the key that is.
+_PATH_NEEDED = "member %s needs an absolute path on host %s: set [members.%s] path to one (~ is not expanded)"
+
 
 def _error(msg):
     print("packleader: error: %s" % msg, file=sys.stderr)
@@ -211,10 +214,7 @@ def _load_member(root, member, allow_remote=False):
             _error("host %s has no ssh alias" % entry.host)
             return (None, 2)
         if not remote_git.is_abs(entry.path):
-            _error(
-                "member %s needs an absolute path on host %s"
-                % (member_id, entry.host)
-            )
+            _error(_PATH_NEEDED % (member_id, entry.host, member_id))
             return (None, 2)
         return ((entry.path, member_id, entry), 0)
     if entry.path:
@@ -264,10 +264,7 @@ def host_of(root, member):
         _error("host %s has no ssh alias" % entry.host)
         return (None, 2)
     if not remote_git.is_abs(entry.path):
-        _error(
-            "member %s needs an absolute path on host %s"
-            % (member_id, entry.host)
-        )
+        _error(_PATH_NEEDED % (member_id, entry.host, member_id))
         return (None, 2)
     return (host_entry, 0)
 
