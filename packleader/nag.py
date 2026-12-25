@@ -25,8 +25,9 @@ _QUESTION_TRAIL = "*_`\"')]> \t"
 _QUESTION_TAIL = 2
 _QUESTION_SHOWN = 200
 _FOOTER_RE = re.compile(r"^\W*(?:Done|Ongoing|Left)" + blocks.LABEL_END, re.IGNORECASE)
-_DONE_LINE_RE = re.compile(r"^\W*Done" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
-_LEFT_LINE_RE = re.compile(r"^\W*Left" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
+_FOOTER_LINE_RE = re.compile(_FOOTER_RE.pattern, re.IGNORECASE | re.MULTILINE)
+# A title of a footer block, alone on its line; the list items under it belong to the footer.
+_TITLE_RE = re.compile(r"^\W*(?:Done|Ongoing|Left|Decided)" + blocks.LABEL_END + r"\W*$", re.IGNORECASE)
 _STOPPED = "Successfully stopped task"
 _TASK_MARKS = (b"backgroundTaskId", b"async_launched", b"<task-id>", _STOPPED.encode("ascii"))
 _SHORT_LINE = 4096
@@ -41,11 +42,16 @@ _KEEP_GOING = "\n".join(
         "Packleader: before you stop, check three things and act on them.",
         "1. Are you waiting on the owner for something you can settle yourself? Settle it: take the option you would"
         " recommend and write `Decided: <what>, because <why>`. " + policy.LEFTOVERS,
-        "2. Is there other work you can do now: an open backlog item or board card, something in your Left: line,"
+        "2. Is there other work you can do now: an open backlog item or board card, something under Left (mine),"
         " a check not run yet? Start it.",
         "3. Should you really stop? Only when every open item waits on the owner or on running work, or the owner"
         " told you to: then say that in one line, use no tool, and stop.",
     ]
+)
+_FOOTER_REASON = (
+    "Packleader: your reply has no footer. End it with titled bullet lists in this order: each title alone on its"
+    " line, one item per bullet, a block with nothing in it left out: **Left (needs you):**, **Left (mine):**,"
+    " **Ongoing:**, **Done:**, **Decided:** (what, and why). Do not repeat the reply; send only the footer."
 )
 _ALL_WAIT_RE = re.compile(
     r"(?<!not )\b(?:every|all|each)\b[^.\n]{0,40}\bopen\b[^.\n]{0,80}\b(?:depend|wait)", re.IGNORECASE
@@ -460,12 +466,21 @@ def _open_question(text, merge_ok=False, push_ok=False, extra=()) -> str:
         return ""
     kept = []
     fenced = False
+    footer = False
     for raw in text.splitlines():
         line = raw.strip()
         if line.startswith("```") or line.startswith("~~~"):
             fenced = not fenced
             continue
-        if fenced or line == "" or _FOOTER_RE.match(line):
+        if fenced or line == "":
+            continue
+        if _TITLE_RE.match(line):
+            footer = True
+            continue
+        if footer and _LIST_RE.match(line):
+            continue
+        footer = False
+        if _FOOTER_RE.match(line):
             continue
         asks = line.rstrip(_QUESTION_TRAIL).endswith(_QUESTION_MARKS)
         asked = asks or _ASKED_RE.search(line) is not None
@@ -487,26 +502,16 @@ def _open_question(text, merge_ok=False, push_ok=False, extra=()) -> str:
 
 
 def footer_gap(text) -> list:
-    """Return the labels ("Done", "Left") that no line of a reply starts with.
+    """Return ["Done", "Left"] for a reply that has no footer, else [].
 
-    A remark in brackets may stand before the colon. A reply without a word (a
-    scheduled check that answers "-") needs no footer.
+    A block with nothing in it is left out, so one line that starts with Done,
+    Ongoing or Left is a footer. A remark in brackets may stand before the
+    colon. A reply without a word (a scheduled check that answers "-") needs no
+    footer.
     """
-    if re.search(r"\w", text) is None:
+    if re.search(r"\w", text) is None or _FOOTER_LINE_RE.search(text) is not None:
         return []
-    return [
-        label
-        for label, pattern in (("Done", _DONE_LINE_RE), ("Left", _LEFT_LINE_RE))
-        if pattern.search(text) is None
-    ]
-
-
-def _footer_reason(gap) -> str:
-    return (
-        "Packleader: your reply has no footer. No line starts with %s (a remark in brackets may stand before the colon: **Left (needs you):**)."
-        " End it with three labelled lines: **Done:** what finished, **Ongoing:** what is running now, **Left:** what remains, owner items first."
-        " Do not repeat the reply; send only the corrected ending." % " or ".join("**%s:**" % label for label in gap)
-    )
+    return ["Done", "Left"]
 
 
 def _decide_reason(question) -> str:
@@ -675,7 +680,7 @@ def _run_block(stream, home=None, out=None) -> int:
             and isinstance(message, str)
             and footer_gap(message)
         ):
-            return _send(_footer_reason(footer_gap(message)))
+            return _send(_FOOTER_REASON)
         if (
             os.environ.get("PACKLEADER_NO_BLOCK_CHECK") != "1"
             and (

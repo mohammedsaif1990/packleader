@@ -207,12 +207,13 @@ class T5FooterBlockTest(unittest.TestCase):
                         )
                     )
                 with _env(PACKLEADER_NO_FOOTER=""):
-                    reason = _block_payload(_stop(tmp, htmp, done_only))[
-                        "reason"
-                    ]
-                self.assertTrue(
-                    reason.startswith("Packleader: your reply has no footer.")
-                )
+                    out = _stop(tmp, htmp, done_only)
+                if out != "":
+                    self.assertFalse(
+                        _block_payload(out)["reason"].startswith(
+                            "Packleader: your reply has no footer."
+                        )
+                    )
                 with _env():
                     out = _stop(tmp, htmp, plain)
                 if out != "":

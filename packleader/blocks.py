@@ -29,6 +29,8 @@ _HANDOFF_RE = re.compile(r"\b(?:tell me when|let me know when|ping me when|say r
 # What follows a footer label: marks and an optional remark in brackets, then the colon.
 LABEL_END = r"\W*(?:\([^()\n]*\)\W*)?:"
 _LEFT_RE = re.compile(r"^\W*Left" + LABEL_END, re.IGNORECASE)
+# The title of another footer block ends the Left block.
+_OTHER_RE = re.compile(r"^\W*(?:Done|Ongoing|Decided)" + LABEL_END, re.IGNORECASE)
 
 
 def kind_of(line) -> str:
@@ -41,15 +43,14 @@ def kind_of(line) -> str:
 def handoff(message, owner=None) -> tuple:
     if not isinstance(message, str):
         return ("", "")
-    lines = message.splitlines()
-    start = None
-    for i, raw in enumerate(lines):
+    inside = False
+    for raw in message.splitlines():
         if _LEFT_RE.match(raw):
-            start = i
-            break
-    if start is None:
-        return ("", "")
-    for raw in lines[start:]:
+            inside = True
+        elif _OTHER_RE.match(raw):
+            inside = False
+        if not inside:
+            continue
         line = raw.strip()
         if _HANDOFF_RE.search(line):
             kind = kind_of(line)

@@ -27,7 +27,7 @@ class RenderTest(unittest.TestCase):
         self.assertFalse(block.endswith("\n"))
         self.assertIn("**Done:**", block)
         self.assertIn("**Ongoing:**", block)
-        self.assertIn("**Left:**", block)
+        self.assertIn("**Left (needs you):**", block)
         self.assertIn(rules.DEFAULT_PL_NOTES, block)
         self.assertIn(rules.DEFAULT_RH_NOTES, block)
         custom = rules.render("A.md", "B.md")

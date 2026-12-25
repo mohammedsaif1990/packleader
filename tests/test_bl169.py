@@ -60,7 +60,7 @@ class Bl169Test(unittest.TestCase):
             ("plain", "**Done:** x\n**Left:** y", []),
             ("remark", "**Done (today):** x\n**Left (needs you):** y", []),
             ("marks_remark", "**Done** (2 of 3): x\n- Left (owner: push): y", []),
-            ("bare_remark", "**Done:** x\n**Left for you:** y", ["Left"]),
+            ("bare_remark", "**Left for you:** y", ["Done", "Left"]),
             (
                 "split",
                 "Nothing is left (I think)\nDone (all\nof it): x",
@@ -78,30 +78,19 @@ class Bl169Test(unittest.TestCase):
         with temp_dir(prefix="pl-test-bl169-t3-") as tmp:
             with temp_dir(prefix="pl-test-bl169-t3home-") as htmp:
                 _write(os.path.join(tmp, "BACKLOG.md"), "- [x] done\n")
-                cases = [
-                    ("both_missing", "All done.", "**Done:** or **Left:**"),
-                    (
-                        "left_missing",
-                        "Update.\n\n**Done:** x\n**Ongoing:** y",
-                        "**Left:**",
-                    ),
-                    (
-                        "done_missing",
-                        "Update.\n\n**Ongoing:** y\n**Left:** z",
-                        "**Done:**",
-                    ),
-                ]
-                for name, message, names in cases:
+                with self.subTest("no_footer"):
+                    with _nag_env(PACKLEADER_NO_FOOTER=""):
+                        reason = _block_payload(_stop(tmp, htmp, "All done."))["reason"]
+                    self.assertTrue(reason.startswith("Packleader: your reply has no footer."))
+                    self.assertIn("**Left (needs you):**, **Left (mine):**", reason)
+                    self.assertIn("send only the footer", reason)
+                for name, message in (
+                    ("no_left", "Update.\n\n**Done:** x\n**Ongoing:** y"),
+                    ("no_done", "Update.\n\n**Ongoing:** y\n**Left:** z"),
+                ):
                     with self.subTest(name):
                         with _nag_env(PACKLEADER_NO_FOOTER=""):
-                            reason = _block_payload(_stop(tmp, htmp, message))["reason"]
-                        self.assertTrue(
-                            reason.startswith(
-                                "Packleader: your reply has no footer."
-                                " No line starts with %s (a remark" % names
-                            )
-                        )
-                        self.assertIn("send only the corrected ending", reason)
+                            self.assertEqual(_stop(tmp, htmp, message), "")
                 with self.subTest("remark_ok"):
                     with _nag_env(PACKLEADER_NO_FOOTER=""):
                         self.assertEqual(
