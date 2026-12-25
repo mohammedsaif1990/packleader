@@ -285,7 +285,10 @@ class Bl116Test(unittest.TestCase):
                     self.assertEqual(
                         _run(_payload(tmp, "Third way?"), home, now=1020.0), ""
                     )
-                    self.assertFalse(_state(home).exists())
+                    found = json.loads(
+                        _state(home).read_text(encoding="utf-8")
+                    )
+                    self.assertEqual(found["denied"], 0)
                     _reason_of(_run(_payload(tmp, "Fourth way?"), home, now=1030.0))
                     found = json.loads(
                         _state(home).read_text(encoding="utf-8")
@@ -295,17 +298,14 @@ class Bl116Test(unittest.TestCase):
                 with temp_dir(prefix="pl-test-bl116-t4bhome-") as home:
                     _project(tmp)
                     _reason_of(_run(_payload(tmp), home, now=1000.0))
-                    _reason_of(
+                    self.assertEqual(
                         _run(
                             _payload(tmp),
                             home,
                             now=1000.0 + guard_ask.ASK_WINDOW_S,
-                        )
+                        ),
+                        "",
                     )
-                    found = json.loads(
-                        _state(home).read_text(encoding="utf-8")
-                    )
-                    self.assertEqual(found["denied"], 1)
             with temp_dir(prefix="pl-test-bl116-t4c-") as tmp:
                 with temp_dir(prefix="pl-test-bl116-t4chome-") as home:
                     _project(tmp)

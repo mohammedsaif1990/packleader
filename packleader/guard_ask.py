@@ -15,6 +15,7 @@ from . import policy as _policy
 
 ASK_LIMIT = 2
 ASK_WINDOW_S = 600
+ASK_KEPT = 50
 _SHOWN = 200
 _SESSION_RE = re.compile(r"[A-Za-z0-9_-]{1,100}")
 _DECIDE_LINE = "Decide it yourself: take the option you would recommend, write one line `Decided: <what>, because <why>`, and carry on with the work."
@@ -49,6 +50,10 @@ def _split(tool_input):
         if not any(isinstance(text, str) and _nag._OWNER_RE.search(text) for text in texts):
             yours.append(question.strip())
     return questions, yours
+
+
+def _key(question) -> str:
+    return hashlib.sha256(question.encode("utf-8")).hexdigest()
 
 
 def _cut(question) -> str:
@@ -111,7 +116,7 @@ def run(stream, home=None, out=None, now=None) -> int:
             return 0
         if now is None:
             now = time.time()
-        key = hashlib.sha256("\n".join(questions).encode("utf-8")).hexdigest()
+        keys = [_key(question) for question in yours]
         base = Path.home() if home is None else Path(home)
         state_path = base / ".packleader" / "ask" / (session_id + ".json")
         try:
@@ -119,10 +124,13 @@ def run(stream, home=None, out=None, now=None) -> int:
         except (OSError, ValueError):
             found = None
         denied = 0
-        last_key = None
+        refused = []
         if isinstance(found, dict):
             at = found.get("at")
             count = found.get("denied")
+            kept = found.get("keys")
+            if isinstance(kept, list):
+                refused = [key for key in kept if isinstance(key, str)]
             if (
                 isinstance(at, (int, float))
                 and not isinstance(at, bool)
@@ -131,17 +139,28 @@ def run(stream, home=None, out=None, now=None) -> int:
                 and 0 <= now - at < ASK_WINDOW_S
             ):
                 denied = count
-                last_key = found.get("key")
-        if last_key == key or denied >= ASK_LIMIT:
+        # A question refused once is shown when asked again, however much later:
+        # the refusal said so. Only the count of refusals runs out.
+        if all(key in refused for key in keys) or denied >= ASK_LIMIT:
+            left = [key for key in refused if key not in keys]
             try:
-                state_path.unlink()
+                if left:
+                    state_path.write_text(
+                        json.dumps({"keys": left, "denied": 0, "at": now}),
+                        encoding="utf-8",
+                    )
+                else:
+                    state_path.unlink()
             except OSError:
                 pass
             return 0
+        refused += [key for key in keys if key not in refused]
         try:
             state_path.parent.mkdir(parents=True, exist_ok=True)
             state_path.write_text(
-                json.dumps({"key": key, "denied": denied + 1, "at": now}),
+                json.dumps(
+                    {"keys": refused[-ASK_KEPT:], "denied": denied + 1, "at": now}
+                ),
                 encoding="utf-8",
             )
         except OSError:
