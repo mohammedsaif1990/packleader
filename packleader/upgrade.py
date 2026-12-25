@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
@@ -215,7 +216,9 @@ def in_index(pkg: str, version: str) -> bool:
 
 
 POLL_S = 30
-RETRY_WAIT_S = 30  # seconds to wait before the one --no-cache --force retry of a failed install
+RETRY_WAIT_S = 30  # seconds to wait before the --no-cache --force retry of a failed install
+HANDOFF_EXES = ("pl.exe", "packleader.exe")  # the hand-off installs nothing while one of these runs
+QUIET_POLLS = 110  # looks, about 3 seconds apart (some 5 minutes), before the hand-off gives up
 
 
 def wait_ready(own_pids, pkg: str, version: str, minutes: int = 0) -> tuple[list[str], bool]:
@@ -292,9 +295,54 @@ def _uv_run(argv: list[str]):
     )
 
 
-def install(uv: str, pkg: str, version: str) -> tuple[int, list[str]]:
-    """Run the foreground uv install with the pyvenv repair and one --no-cache --force retry; print nothing."""
-    install_argv = [uv, "tool", "install", "--refresh", "%s==%s" % (pkg, version)]
+def tool_python(pkg: str, prefix: str | None = None) -> str | None:
+    """The base Python of pkg's uv tool env, found next to ours; None when this pl is not a uv tool.
+
+    Passed as --python it makes uv update the env in place. Without it uv picks its own preferred
+    Python and, when that differs, deletes the whole env, which fails while anything runs from it.
+    """
+    own = prefix or sys.prefix
+    if not os.path.isfile(os.path.join(own, "uv-receipt.toml")):
+        return None
+    values = {}
+    try:
+        with open(os.path.join(os.path.dirname(own), pkg, "pyvenv.cfg"), encoding="utf-8") as handle:
+            for line in handle:
+                key, sep, value = line.partition("=")
+                if sep:
+                    values[key.strip()] = value.strip()
+    except (OSError, UnicodeError):
+        return None
+    home = values.get("home")
+    if not home:
+        return None
+    if os.name == "nt":
+        path = os.path.join(home, "python.exe")
+    else:
+        minor = ".".join(values.get("version_info", "").split(".")[:2])
+        path = os.path.join(home, "python" + minor)
+    return path if os.path.isfile(path) else None
+
+
+def install_argvs(uv: str, pkg: str, version: str, python: str | None = None) -> tuple[list, list, list]:
+    """The first install, the retry and the last attempt.
+
+    The last one is the plain --force: uv can rebuild a half-removed env only when it is allowed
+    to use its cache (--refresh and --no-cache make it run the env's Python, which cannot start),
+    and it may pick another Python when the new version needs one.
+    """
+    spec = "%s==%s" % (pkg, version)
+    keep = ["--python", python] if python else []
+    return (
+        [uv, "tool", "install", "--refresh"] + keep + [spec],
+        [uv, "tool", "install", "--no-cache", "--force"] + keep + [spec],
+        [uv, "tool", "install", "--force", spec],
+    )
+
+
+def install(uv: str, pkg: str, version: str, python: str | None = None) -> tuple[int, list[str]]:
+    """Run the foreground uv install with the pyvenv repair and two more attempts; print nothing."""
+    install_argv, retry_argv, plain_argv = install_argvs(uv, pkg, version, python)
     result = _uv_run(install_argv)
     combined = (result.stdout or "") + (result.stderr or "")
     if result.returncode != 0 and "No pyvenv.cfg" in combined:
@@ -302,7 +350,9 @@ def install(uv: str, pkg: str, version: str) -> tuple[int, list[str]]:
         result = _uv_run(install_argv)
     if result.returncode != 0:
         time.sleep(RETRY_WAIT_S)
-        result = _uv_run([uv, "tool", "install", "--no-cache", "--force", "%s==%s" % (pkg, version)])
+        result = _uv_run(retry_argv)
+    if result.returncode != 0:
+        result = _uv_run(plain_argv)
     text = (result.stdout or "") + "\n" + (result.stderr or "")
     tail = [line for line in text.splitlines() if line.strip()][-20:]
     return (result.returncode, tail)
@@ -322,18 +372,35 @@ def recover_command(pkg: str, version: str) -> str:
     return "uv tool install --force %s==%s" % (pkg, version)
 
 
-def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str, retry_wait: int = RETRY_WAIT_S) -> str:
+def _quiet_lines(exes, polls: int) -> list[str]:
+    """The :plquiet routine: exit 0 once no process of exes runs, 1 after polls looks."""
+    lines = [":plquiet", "set PLQ=0", ":plquietlook"]
+    for exe in exes:
+        lines.append(
+            '"%SystemRoot%\\System32\\tasklist.exe" /fi "IMAGENAME eq ' + exe
+            + '" /nh | "%SystemRoot%\\System32\\find.exe" /i "' + exe + '" >nul')
+        lines.append("if not errorlevel 1 goto plquietwait")
+    lines.append("exit /b 0")
+    lines.append(":plquietwait")
+    lines.append("if %PLQ% GEQ " + ("%d" % int(polls)) + " exit /b 1")
+    lines.append("set /a PLQ+=1")
+    lines.append('"%SystemRoot%\\System32\\PING.EXE" -n 2 127.0.0.1 >nul')
+    lines.append("goto plquietlook")
+    return lines
+
+
+def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str, retry_wait: int = RETRY_WAIT_S,
+                   python: str | None = None, exes=HANDOFF_EXES, quiet_polls: int = QUIET_POLLS) -> str:
     """Build the Windows hand-off .cmd text (CRLF) that installs after exit."""
     for _bad in ("&", "|", "<", ">", "^", "(", ")"):
         if _bad in pkg or _bad in version:
             raise UpgradeError("unsupported character in upgrade version")
-    install_argv = [
-        uv, "tool", "install", "--refresh", "%s==%s" % (pkg, version)]
+    install_argv, retry_argv, plain_argv = install_argvs(uv, pkg, version, python)
     repair_argv = [uv, "tool", "uninstall", pkg]
-    retry_argv = [uv, "tool", "install", "--no-cache", "--force", "%s==%s" % (pkg, version)]
     install_cmd = " ".join(_quote_cmd_arg(arg) for arg in install_argv)
     repair_cmd = " ".join(_quote_cmd_arg(arg) for arg in repair_argv)
     retry_cmd = " ".join(_quote_cmd_arg(arg) for arg in retry_argv)
+    plain_cmd = " ".join(_quote_cmd_arg(arg) for arg in plain_argv)
     log_q = _quote_cmd_arg(log_path)
     lines = ["@echo off", "if not defined UV_HTTP_TIMEOUT set UV_HTTP_TIMEOUT=180"]
     for pid in pids:
@@ -350,6 +417,8 @@ def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str, retry_w
         lines.append('"%SystemRoot%\\System32\\PING.EXE" -n 2 127.0.0.1 >nul')
         lines.append("goto plwait_" + tag)
         lines.append(":pldone_" + tag)
+    lines.append("call :plquiet")
+    lines.append("if errorlevel 1 goto plnotquiet")
     lines.append("call " + install_cmd + " >> " + log_q + " 2>&1")
     lines.append("set PLRC=%errorlevel%")
     lines.append("if %PLRC% NEQ 0 goto plpyvenv")
@@ -359,6 +428,8 @@ def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str, retry_w
         '"%SystemRoot%\\System32\\findstr.exe" /c:"No pyvenv.cfg" '
         + log_q + " >nul")
     lines.append("if errorlevel 1 goto plretry")
+    lines.append("call :plquiet")
+    lines.append("if errorlevel 1 goto plstillrunning")
     lines.append("call " + repair_cmd + " >> " + log_q + " 2>&1")
     lines.append("call " + install_cmd + " >> " + log_q + " 2>&1")
     lines.append("set PLRC=%errorlevel%")
@@ -368,15 +439,35 @@ def handoff_script(uv: str, pkg: str, version: str, pids, log_path: str, retry_w
         ">> " + log_q + " echo retry: install failed, waiting "
         + ("%d" % int(retry_wait))
         + " s, then once more with --no-cache --force")
-    lines.append(
-        '"%SystemRoot%\\System32\\PING.EXE" -n '
-        + ("%d" % (int(retry_wait) + 1)) + " 127.0.0.1 >nul")
+    pause = ('"%SystemRoot%\\System32\\PING.EXE" -n '
+             + ("%d" % (int(retry_wait) + 1)) + " 127.0.0.1 >nul")
+    lines.append(pause)
+    lines.append("call :plquiet")
+    lines.append("if errorlevel 1 goto plstillrunning")
     lines.append("call " + retry_cmd + " >> " + log_q + " 2>&1")
     lines.append("set PLRC=%errorlevel%")
+    lines.append("if %PLRC% EQU 0 goto plinstalled")
+    lines.append(pause)
+    lines.append("call :plquiet")
+    lines.append("if errorlevel 1 goto plstillrunning")
+    lines.append("call " + plain_cmd + " >> " + log_q + " 2>&1")
+    lines.append("set PLRC=%errorlevel%")
+    lines.append("goto plinstalled")
+    running = " or ".join(exes) or "pl"
+    lines.append(":plnotquiet")
+    lines.append(">> " + log_q + " echo busy: " + running + " still running, nothing installed")
+    lines.append(">> " + log_q + " echo recover: pl upgrade install")
+    lines.append("set PLRC=1")
+    lines.append("goto plexit")
+    lines.append(":plstillrunning")
+    lines.append(">> " + log_q + " echo busy: " + running + " still running, giving up")
+    lines.append("set PLRC=1")
     lines.append(":plinstalled")
     lines.append("if %PLRC% NEQ 0 >> " + log_q + " echo recover: " + recover_command(pkg, version))
+    lines.append(":plexit")
     lines.append(">> " + log_q + " echo exit=%PLRC%")
-    lines.append(":plend")
+    lines.append("exit /b 0")
+    lines.extend(_quiet_lines(exes, quiet_polls))
     return "\r\n".join(lines) + "\r\n"
 
 

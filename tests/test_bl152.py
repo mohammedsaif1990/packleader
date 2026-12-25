@@ -81,7 +81,7 @@ class Bl152Test(unittest.TestCase):
             probe.wait(timeout=30)
             script = upgrade.handoff_script(
                 fail, "packleader", "9.9.9", [probe.pid], log,
-                retry_wait=0)
+                retry_wait=0, exes=())
             bat = os.path.join(tmp, "hand.cmd")
             with open(bat, "w", encoding="utf-8", newline="") as handle:
                 handle.write(script)
@@ -114,7 +114,7 @@ class Bl152Test(unittest.TestCase):
             probe2.wait(timeout=30)
             script2 = upgrade.handoff_script(
                 ok, "packleader", "9.9.9", [probe2.pid], log2,
-                retry_wait=0)
+                retry_wait=0, exes=())
             bat2 = os.path.join(tmp, "hand2.cmd")
             with open(bat2, "w", encoding="utf-8", newline="") as handle:
                 handle.write(script2)

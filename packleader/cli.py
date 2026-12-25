@@ -1603,6 +1603,7 @@ def main(argv=None) -> int:
                 print("packleader: error: uv not found", file=sys.stderr)
                 return 2
             _handoff = (os.name == "nt" and _tool == "packleader")
+            _python = _upgrade.tool_python(_pypi)
             if args.dry_run:
                 if _handoff:
                     _script_path, _log_path = _upgrade.handoff_paths()
@@ -1610,6 +1611,7 @@ def main(argv=None) -> int:
                         _text = _upgrade.handoff_script(
                             _uv, _pypi, _target,
                             sorted({os.getpid(), os.getppid()}), _log_path,
+                            python=_python,
                         )
                     except _upgrade.UpgradeError as exc:
                         print(
@@ -1618,8 +1620,7 @@ def main(argv=None) -> int:
                     print("would hand off: %s" % _script_path)
                     print(_text)
                     return 0
-                _argv = [_uv, "tool", "install", "--refresh",
-                         "%s==%s" % (_pypi, _target)]
+                _argv = _upgrade.install_argvs(_uv, _pypi, _target, _python)[0]
                 print("would run: %s" % " ".join(_argv))
                 return 0
             if _handoff:
@@ -1628,6 +1629,7 @@ def main(argv=None) -> int:
                     _text = _upgrade.handoff_script(
                         _uv, _pypi, _target,
                         sorted({os.getpid(), os.getppid()}), _log_path,
+                        python=_python,
                     )
                 except _upgrade.UpgradeError as exc:
                     print("packleader: error: %s" % exc, file=sys.stderr)
@@ -1642,7 +1644,7 @@ def main(argv=None) -> int:
                     % (_pypi, _target, _log_path)
                 )
                 return 0
-            _rc, _tail = _upgrade.install(_uv, _pypi, _target)
+            _rc, _tail = _upgrade.install(_uv, _pypi, _target, _python)
             for _line in _tail:
                 print(_line)
             if _rc == 0:

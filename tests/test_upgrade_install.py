@@ -206,12 +206,16 @@ class UpgradeInstallTest(unittest.TestCase):
             ])
         self.assertEqual(rc, 5)
         self.assertIn("packleader: error: install failed (exit 1)", err)
-        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_count, 3)
         self.assertEqual(run.call_args_list[0][0][0], install_argv)
         self.assertEqual(
             run.call_args_list[1][0][0],
             ["fake-uv", "tool", "install", "--no-cache", "--force",
              "radarhound==9.9.9"],
+        )
+        self.assertEqual(
+            run.call_args_list[2][0][0],
+            ["fake-uv", "tool", "install", "--force", "radarhound==9.9.9"],
         )
         self.assertEqual(sleep.call_count, 1)
         sleep.assert_called_once_with(30)
@@ -374,7 +378,7 @@ class UpgradeInstallTest(unittest.TestCase):
             line for line in text.splitlines()
             if '"C:\\tools\\uv.exe"' in line
         ]
-        self.assertEqual(len(uv_lines), 4)
+        self.assertEqual(len(uv_lines), 5)
         for line in uv_lines:
             self.assertTrue(line.startswith('call "'), line)
         with self.assertRaises(upgrade.UpgradeError):
@@ -410,7 +414,7 @@ class UpgradeInstallTest(unittest.TestCase):
             try:
                 self.assertIsNone(child.poll())
                 script = upgrade.handoff_script(
-                    fake, "packleader", "9.9.9", [child.pid], log)
+                    fake, "packleader", "9.9.9", [child.pid], log, exes=())
                 bat = os.path.join(tmp, "hand.cmd")
                 with open(bat, "w", encoding="utf-8", newline="") as handle:
                     handle.write(script)
@@ -454,7 +458,7 @@ class UpgradeInstallTest(unittest.TestCase):
             probe = subprocess.Popen([sys.executable, "-c", "pass"])
             probe.wait(timeout=30)
             script2 = upgrade.handoff_script(
-                fake2, "packleader", "9.9.9", [probe.pid], log2)
+                fake2, "packleader", "9.9.9", [probe.pid], log2, exes=())
             bat2 = os.path.join(tmp, "hand2.cmd")
             with open(bat2, "w", encoding="utf-8", newline="") as handle:
                 handle.write(script2)
@@ -493,7 +497,7 @@ class UpgradeInstallTest(unittest.TestCase):
             probe3.wait(timeout=30)
             script3 = upgrade.handoff_script(
                 fake3, "packleader", "9.9.9", [probe3.pid], log3,
-                retry_wait=0)
+                retry_wait=0, exes=())
             bat3 = os.path.join(tmp, "hand3.cmd")
             with open(bat3, "w", encoding="utf-8", newline="") as handle:
                 handle.write(script3)
@@ -511,6 +515,7 @@ class UpgradeInstallTest(unittest.TestCase):
             self.assertEqual(rows3, [
                 "tool install --refresh packleader==9.9.9",
                 "tool install --no-cache --force packleader==9.9.9",
+                "tool install --force packleader==9.9.9",
             ])
             with open(log3, encoding="utf-8") as handle:
                 log3_lines = [
