@@ -3,6 +3,20 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.30 (2026-12-25)
+
+- `pl nag` keeps a working session going: after a stop that follows tool use it asks whether something the agent waits on can be settled, whether other work can be taken, and whether to stop at all; a reply that uses no tool is let through (`PACKLEADER_NO_KEEP_GOING=1` turns it off)
+- With the model on, `pl nag` also reads whether a reply leaves work undone, and may send a reply back twice in a row although no tool was used; a question is sent back from 0.5 again
+- The reply footer is titled bullet lists, what needs the owner first; a block with nothing in it is left out
+- Stale lock files, caches, build output and temporary files are the session's to clear (rules block v12: run `pl rules install`)
+- `pl guard-ask` refuses a dialog that mixes owner questions with others, once, naming the others
+- `pl nag` sends back fewer questions that are the owner's (live systems, business records), shows each round in flight in the tracker, and names the `product.toml` that was read
+- `pl nag`: the built-in question check is wrong less often; the model's log names the session and the cause of an error
+- The brief gate skips fenced code, takes a partial path that fits one file, and notes Unicode escapes in code; `pl implement` says when the implementer has no shell
+- `pl rebase --onto COMMIT` moves a round whose base is not in the new history
+- `pl worktree add` copies submodules from a shallow checkout or a sibling worktree, and worktrees that hold submodules can be removed
+- A job counts as silent only when the jobs it started and their files are silent too
+
 ## 0.0.29 (2026-12-24)
 
 - A job gets 60 seconds to start instead of 10, so a busy machine no longer ends a gate, a build or an agent run with "job did not start"; when its process has already ended, the start fails at once and names the exit code
