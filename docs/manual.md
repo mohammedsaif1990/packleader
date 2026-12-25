@@ -253,7 +253,7 @@ requests, so it cannot enforce it.
 | `pl config show`, `pl config get` | List every setting with its value and default, or print one value (`--json` for scripts). Read-only |
 | `pl config set` | Change one setting in `product.toml` (`pl config set judge.max_items 3`), or remove it so the default applies (`--unset`). Other lines and comments stay; a comment at the end of the changed line is dropped. A list takes comma-separated items. A setting that fails the checks of `pl config check` is refused and the file stays as it was |
 | `pl plan new`, `pl plan split-check` | Create an audit folder; check that child plans cover a parent plan |
-| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone. `pl judge run` takes `--cite-root DIR` to resolve cites in DIR, a checkout of another member (repeatable); `gate` and `cites` take it too |
+| `pl judge run`, `prompt`, `score`, `gate`, `cites` | Judge a document, or run one part of the judging alone. `pl judge run` takes `--cite-root DIR` to resolve cites in DIR, a checkout of another member (repeatable); `gate` and `cites` take it too. `run` and `gate` also take `--cite-member ID[@REF]`, which reads member ID at REF (repeatable) |
 | `pl worktree add`, `list`, `remove` | Manage task worktrees |
 | `pl put`, `pl implement` | Open a round with a judged brief; run the implementer |
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
