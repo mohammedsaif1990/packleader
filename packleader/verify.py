@@ -927,6 +927,9 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
         for keyword in flag_keywords:
             if any(keyword.lower() in text for text in texts):
                 flags.append("%s: %s" % (path, keyword))
+        # The implementer's tool can blank a token-shaped literal that the brief gives (BL-210).
+        if "[redacted]" not in brief_text.lower() and any("[redacted]" in text for text in texts):
+            flags.append("%s: holds [REDACTED] that the brief does not: a token-shaped literal may be blanked" % path)
     if scope == "flag":
         flags.extend(_scope_flags(brief_text, changed, hunks))
         flags.extend(verify_given.flags(
