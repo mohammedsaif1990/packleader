@@ -19,9 +19,9 @@ PARALLEL_LINE = "- Parallel by default: whatever can run side by side should. Wh
 
 class Bl93NagParallelTest(unittest.TestCase):
     def test_bl93_t1_rules_v9_parallel_line(self):
-        self.assertEqual(rules.RULES_VERSION, 11)
+        self.assertEqual(rules.RULES_VERSION, 12)
         block = rules.render()
-        self.assertTrue(block.startswith("<!-- packleader:rules begin v11 -->"))
+        self.assertTrue(block.startswith("<!-- packleader:rules begin v12 -->"))
         lines = block.split("\n")
         self.assertEqual(lines.count(PARALLEL_LINE), 1)
         self.assertEqual(

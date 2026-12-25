@@ -17,6 +17,8 @@ from . import blocks, config, nag_model, offer, policy, status
 
 
 NAG_LIMIT = 2
+# Send-backs in a row that the model may make although the session used no tool after the one before.
+IDLE_LIMIT = 2
 BUSY_MAX_S = 6 * 3600
 _QUESTION_MARKS = ("?", "\u061f", "\uff1f")
 _QUESTION_TRAIL = "*_`\"')]> \t"
@@ -33,6 +35,18 @@ _BLOCK = 4 * 1024 * 1024
 _BACK_MAX = 256 * 1024 * 1024
 _TOLD = b"Packleader: your reply "
 _TOLD_RE = re.compile(r"Packleader: your reply (?:asks the owner something|ends by asking the owner)")
+_FEEDBACK = "Stop hook feedback"
+_KEEP_GOING = "\n".join(
+    [
+        "Packleader: before you stop, check three things and act on them.",
+        "1. Are you waiting on the owner for something you can settle yourself? Settle it: take the option you would"
+        " recommend and write `Decided: <what>, because <why>`. " + policy.LEFTOVERS,
+        "2. Is there other work you can do now: an open backlog item or board card, something in your Left: line,"
+        " a check not run yet? Start it.",
+        "3. Should you really stop? Only when every open item waits on the owner or on running work, or the owner"
+        " told you to: then say that in one line, use no tool, and stop.",
+    ]
+)
 _ALL_WAIT_RE = re.compile(
     r"(?<!not )\b(?:every|all|each)\b[^.\n]{0,40}\bopen\b[^.\n]{0,80}\b(?:depend|wait)", re.IGNORECASE
 )
@@ -281,6 +295,63 @@ def _owner_wrote(record) -> bool:
     return isinstance(origin, dict) and origin.get("kind") == "human"
 
 
+def _used_tool(record) -> bool:
+    """True for an assistant record of the session itself that calls a tool."""
+    message = record.get("message")
+    if record.get("type") != "assistant" or record.get("isSidechain") is True or not isinstance(message, dict):
+        return False
+    content = message.get("content")
+    return isinstance(content, list) and any(
+        isinstance(block, dict) and block.get("type") == "tool_use" for block in content
+    )
+
+
+def _is_feedback(record) -> bool:
+    """True for the record of a reply that a Stop hook sent back."""
+    message = record.get("message")
+    if record.get("isMeta") is not True or not isinstance(message, dict):
+        return False
+    return (_notice_text(message.get("content")) or "").startswith(_FEEDBACK)
+
+
+def _since(transcript_path) -> tuple[bool, int] | None:
+    """(worked, idle) for the stretch of the transcript that ends now.
+
+    worked: a tool was used after the later of the last send-back and the
+    owner's last message. idle: the send-backs since the last tool use or owner
+    message, so 0 when worked. None when this hook must not keep the session
+    going: the transcript cannot be read, or the session runs headless
+    (`claude -p`).
+    """
+    if not isinstance(transcript_path, str) or transcript_path == "":
+        return None
+    try:
+        seen = 0
+        idle = 0
+        entry = None
+        with contextlib.closing(_lines_back(transcript_path)) as lines:
+            for line in lines:
+                seen += len(line)
+                if seen > _BACK_MAX:
+                    break
+                if entry is None and b'"entrypoint"' in line:
+                    entry = _record(line).get("entrypoint")
+                    if str(entry).startswith("sdk"):
+                        return None
+                if b'"tool_use"' not in line and b'"human"' not in line and _FEEDBACK.encode() not in line:
+                    continue
+                record = _record(line)
+                if _used_tool(record):
+                    return (idle == 0, idle)
+                if _is_feedback(record):
+                    idle += 1
+                elif _owner_wrote(record):
+                    break
+        return (False, idle)
+    except Exception:
+        return None
+
+
 def _questions(text) -> list:
     """The word sets of the lines of a reply that end with a question mark."""
     found = []
@@ -445,7 +516,7 @@ def _decide_reason(question) -> str:
     lines = [
         'Packleader: your reply ends by asking the owner: "%s"' % shown,
         "Decide it yourself: take the option you would recommend, write one line `Decided: <what>, because <why>`, and carry on with the work.",
-        "Ask the owner only for what is theirs: a push, merge, release, tag or deploy that `pl policy show` does not already allow; deleting or overwriting what you did not create; spending money; installing or downloading a tool; a secret or access you lack; every `stop_for` item.",
+        "Ask the owner only for what is theirs: a push, merge, release, tag or deploy that `pl policy show` does not already allow; deleting or overwriting what you did not create; spending money; installing or downloading a tool; a secret or access you lack; every `stop_for` item. " + policy.LEFTOVERS,
         "If this question is one of those, if the work cannot go on without the answer, or if the owner told you to ask first: finish every part that does not depend on the answer, then ask it once more as the last paragraph of your reply and stop.",
         "If it was not a question to the owner and nothing is left to do, say so in one line and stop.",
     ]
@@ -458,6 +529,13 @@ def _model_reason(p) -> str:
             "Packleader: your reply asks the owner something you can decide yourself (read by %s, p=%.2f)." % (nag_model.MODEL, p)
         ]
         + _decide_reason("").splitlines()[1:]
+    )
+
+
+def _work_reason(p) -> str:
+    return "\n".join(
+        ["Packleader: your reply leaves work you can do now (read by %s, p=%.2f). Do it now." % (nag_model.MODEL, p)]
+        + _KEEP_GOING.split("\n")[1:]
     )
 
 
@@ -491,6 +569,7 @@ def _log_model(home, root, p, detail, sent_back, session_id) -> None:
                 "root": os.path.normcase(os.path.abspath(root)),
                 "session": session_id,
                 "p": p,
+                "p_work": detail.get("work"),
                 "reason": detail.get("reason", "unknown"),
                 "cause": detail.get("cause"),
                 "ms": detail.get("ms"),
@@ -516,7 +595,13 @@ def _run_block(stream, home=None, out=None) -> int:
             return 0
         if os.environ.get("PACKLEADER_NO_NAG") == "1":
             return 0
-        if data.get("stop_hook_active") is True:
+        since = None
+        if os.environ.get("PACKLEADER_NO_KEEP_GOING") != "1":
+            since = _since(data.get("transcript_path"))
+        worked, idle = since or (False, 0)
+        # This stop answered a send-back and used no tool: only the model may send it back again.
+        answered = data.get("stop_hook_active") is True and not worked
+        if answered and (since is None or idle >= IDLE_LIMIT):
             return 0
         cwd = data.get("cwd")
         if isinstance(cwd, str) and cwd != "":
@@ -528,36 +613,58 @@ def _run_block(stream, home=None, out=None) -> int:
             backlog_path = backlog_env
         else:
             backlog_path = os.path.join(root, "BACKLOG.md")
+        more = ""
+        if worked and (
+            os.path.exists(backlog_path)
+            or os.path.isfile(os.path.join(root, ".packleader", "product.toml"))
+        ):
+            more = _KEEP_GOING
+
+        def _send(reason):
+            text = reason if not more or reason == more else reason + "\n" + more
+            out.write(json.dumps({"decision": "block", "reason": text}) + "\n")
+            return 0
+
         if os.environ.get("PACKLEADER_NO_DECIDE") != "1" and (
             os.path.exists(backlog_path)
             or os.path.isfile(os.path.join(root, ".packleader", "product.toml"))
-        ) and not _already_told(data.get("transcript_path"), data.get("last_assistant_message")):
-            merge_ok, push_ok = _auto_flags(root)
+        ):
             message = data.get("last_assistant_message")
-            p = None
-            detail: dict = {}
+            transcript_path = data.get("transcript_path")
             model_on = nag_model.enabled(root)
-            if model_on:
-                p = nag_model.ask(message, root, merge_ok, push_ok, detail=detail)
-            if p is not None:
-                if p >= nag_model.THRESHOLD:
-                    _log_model(home, root, p, detail, True, _session_id(data))
-                    out.write(
-                        json.dumps({"decision": "block", "reason": _model_reason(p)})
-                        + "\n"
-                    )
-                    return 0
-                _log_model(home, root, p, detail, False, _session_id(data))
-            else:
-                question = _open_question(message, merge_ok, push_ok, _extra_stops(root))
+            if answered and not model_on:
+                return 0
+            # A question sent back once is not asked about again until the session has worked.
+            told = _already_told(transcript_path, message) and (not worked or bool(_questions(message or "")))
+            if model_on or not told:
+                merge_ok, push_ok = _auto_flags(root)
+                p = None
+                detail: dict = {}
                 if model_on:
-                    _log_model(home, root, p, detail, question != "", _session_id(data))
-                if question != "":
-                    out.write(
-                        json.dumps({"decision": "block", "reason": _decide_reason(question)})
-                        + "\n"
-                    )
+                    p = nag_model.ask(message, root, merge_ok, push_ok, detail=detail)
+                reason = ""
+                if p is not None:
+                    p_work = detail.get("work")
+                    if not told and p >= nag_model.THRESHOLD:
+                        reason = _model_reason(p)
+                    elif (
+                        since is not None
+                        and p_work is not None
+                        and p_work >= nag_model.WORK_THRESHOLD
+                        and not (_ALL_WAIT_RE.search(message) and _pending_tasks(transcript_path) > 0)
+                    ):
+                        reason = _work_reason(p_work)
+                elif not told and not answered:
+                    question = _open_question(message, merge_ok, push_ok, _extra_stops(root))
+                    if question != "":
+                        reason = _decide_reason(question)
+                if model_on:
+                    _log_model(home, root, p, detail, reason != "", _session_id(data))
+                if reason:
+                    out.write(json.dumps({"decision": "block", "reason": reason}) + "\n")
                     return 0
+        if answered:
+            return 0
         message = data.get("last_assistant_message")
         if (
             os.environ.get("PACKLEADER_NO_FOOTER") != "1"
@@ -568,16 +675,7 @@ def _run_block(stream, home=None, out=None) -> int:
             and isinstance(message, str)
             and footer_gap(message)
         ):
-            out.write(
-                json.dumps(
-                    {
-                        "decision": "block",
-                        "reason": _footer_reason(footer_gap(message)),
-                    }
-                )
-                + "\n"
-            )
-            return 0
+            return _send(_footer_reason(footer_gap(message)))
         if (
             os.environ.get("PACKLEADER_NO_BLOCK_CHECK") != "1"
             and (
@@ -588,15 +686,13 @@ def _run_block(stream, home=None, out=None) -> int:
         ):
             kind, line = blocks.handoff(message, owner=_owner_line)
             if kind != "":
-                out.write(
-                    json.dumps({"decision": "block", "reason": _block_reason(kind, line)})
-                    + "\n"
-                )
-                return 0
-        if not os.path.exists(backlog_path):
-            return 0
-        left = status.read_left(backlog_path, by_priority=True)
-        if not left or left[0].startswith("left: cannot read"):
+                return _send(_block_reason(kind, line))
+        left = []
+        if os.path.exists(backlog_path):
+            left = status.read_left(backlog_path, by_priority=True)
+            if left and left[0].startswith("left: cannot read"):
+                left = []
+        if not left and not more:
             return 0
         try:
             has_jobs = (Path(root) / ".packleader" / "jobs").is_dir()
@@ -622,9 +718,11 @@ def _run_block(stream, home=None, out=None) -> int:
             return 0
         if running and isinstance(message, str) and _ALL_WAIT_RE.search(message):
             return 0
+        if not left:
+            return _send(more)
         session_id = _session_id(data)
         if session_id is None:
-            return 0
+            return _send(more) if more else 0
         key = hashlib.sha256((("parallel\n" if running else "") + "\n".join(left)).encode("utf-8")).hexdigest()
         base = Path.home() if home is None else Path(home)
         state_path = base / ".packleader" / "nag" / (session_id + ".json")
@@ -646,7 +744,9 @@ def _run_block(stream, home=None, out=None) -> int:
             ):
                 stored = found["count"]
         if stored is not None and stored >= NAG_LIMIT:
-            return 0
+            if not more:
+                return 0
+            stored = None
         count = stored + 1 if stored is not None else 1
         try:
             state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -655,11 +755,7 @@ def _run_block(stream, home=None, out=None) -> int:
             )
         except OSError:
             pass
-        out.write(
-            json.dumps({"decision": "block", "reason": _parallel_reason(backlog_path, left) if running else _reason(backlog_path, left, stalled)})
-            + "\n"
-        )
-        return 0
+        return _send(_parallel_reason(backlog_path, left) if running else _reason(backlog_path, left, stalled))
     except Exception:
         return 0
 

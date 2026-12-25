@@ -9,6 +9,11 @@ from pathlib import Path
 
 from . import config
 
+LEFTOVERS = (
+    "Leftovers your tools rebuild are yours to clear: a lock file no running process holds, a cache,"
+    " build output, temporary files."
+)
+
 STOP_FOR = (
     "a database schema change or migration",
     "a database write",

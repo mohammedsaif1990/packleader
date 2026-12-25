@@ -46,7 +46,8 @@ class OwnerOnlyTest(unittest.TestCase):
             asks,
         )
         self.assertIn("correcting business records or customer data", asks)
-        self.assertEqual(nag_model.THRESHOLD, 0.7)
+        # 0.5 again (BL-204): the owner wants at least 80 percent of the replies that should go on to be sent back.
+        self.assertEqual(nag_model.THRESHOLD, 0.5)
 
 
 if __name__ == "__main__":

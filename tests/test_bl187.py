@@ -96,10 +96,11 @@ class RepeatTest(Case):
         again = "The survey still runs." + END
         reason2 = self.stop([_owner(), _reply(ASK), _told(), _reply("I need it."), _reply(again)], again)
         self.assertEqual(reason2, "")
-        self.assertEqual(self.asked, 0)
+        # The model is asked again (BL-204: it also reads whether work is left), but the question is not sent back.
+        self.assertEqual(self.asked, 1)
         with open(os.path.join(self.home, ".packleader", "nag", "decisions.jsonl"), encoding="utf-8") as handle:
             lines = handle.read().splitlines()
-        self.assertEqual(len(lines), 1)
+        self.assertEqual(len(lines), 2)
 
     def test_bl187_t2_the_owner_wrote_again(self):
         self.toml('[nag]\nmodel = "gemini"\n')

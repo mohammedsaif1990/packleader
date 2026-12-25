@@ -11,57 +11,58 @@ import time
 from pathlib import Path
 
 from . import nag as _nag
+from . import policy as _policy
 
 ASK_LIMIT = 2
 ASK_WINDOW_S = 600
 _SHOWN = 200
 _SESSION_RE = re.compile(r"[A-Za-z0-9_-]{1,100}")
 _DECIDE_LINE = "Decide it yourself: take the option you would recommend, write one line `Decided: <what>, because <why>`, and carry on with the work."
-_OWNER_LINE = "Ask the owner only for what is theirs: a push, merge, release, tag or deploy that `pl policy show` does not already allow; deleting or overwriting what you did not create; spending money; installing or downloading a tool; a secret or access you lack; every `stop_for` item."
+_OWNER_LINE = "Ask the owner only for what is theirs: a push, merge, release, tag or deploy that `pl policy show` does not already allow; deleting or overwriting what you did not create; spending money; installing or downloading a tool; a secret or access you lack; every `stop_for` item. " + _policy.LEFTOVERS
+_REST_LINE = "The other questions of that dialog are the owner's: ask those alone, without the ones above."
 _AGAIN_LINE = "If this question is one of those, if the work cannot go on without the answer, or if the owner told you to ask first: finish every part that does not depend on the answer, then ask the same question again with the same wording; it is shown the second time."
 
 
-def _texts(tool_input):
-    """Return the questions of an ask, and the short texts that name its subject.
+def _split(tool_input):
+    """Return the questions of an ask, and those of them that no owner word marks.
 
-    The short texts are each question, its header and its option labels. The
+    A question is judged by itself, its header and its option labels. The
     option descriptions are left out: they are long, and a chance word in
     them would let every ask through.
     """
     questions = []
-    texts = []
+    yours = []
     items = tool_input.get("questions")
     if not isinstance(items, list):
-        return questions, texts
+        return questions, yours
     for item in items:
         if not isinstance(item, dict):
             continue
         question = item.get("question")
-        if isinstance(question, str) and question.strip() != "":
-            questions.append(question.strip())
-            texts.append(question)
-        header = item.get("header")
-        if isinstance(header, str):
-            texts.append(header)
-        options = item.get("options")
-        if not isinstance(options, list):
+        if not isinstance(question, str) or question.strip() == "":
             continue
-        for option in options:
-            if isinstance(option, dict) and isinstance(option.get("label"), str):
-                texts.append(option["label"])
-    return questions, texts
+        questions.append(question.strip())
+        texts = [question, item.get("header")]
+        options = item.get("options")
+        if isinstance(options, list):
+            texts += [option.get("label") for option in options if isinstance(option, dict)]
+        if not any(isinstance(text, str) and _nag._OWNER_RE.search(text) for text in texts):
+            yours.append(question.strip())
+    return questions, yours
 
 
-def _reason(question) -> str:
-    shown = question
-    if len(shown) > _SHOWN:
-        shown = shown[:_SHOWN] + "..."
-    lines = [
-        'Packleader: this question to the owner was not shown: "%s"' % shown,
-        _DECIDE_LINE,
-        _OWNER_LINE,
-        _AGAIN_LINE,
-    ]
+def _cut(question) -> str:
+    return question if len(question) <= _SHOWN else question[:_SHOWN] + "..."
+
+
+def _reason(yours, mixed=False) -> str:
+    lines = ['Packleader: this question to the owner was not shown: "%s"' % _cut(yours[0])]
+    if mixed:
+        lines += ['Also yours to decide: "%s"' % _cut(question) for question in yours[1:]]
+    lines += [_DECIDE_LINE, _OWNER_LINE]
+    if mixed:
+        lines.append(_REST_LINE)
+    lines.append(_AGAIN_LINE)
     return "\n".join(lines)
 
 
@@ -86,10 +87,8 @@ def run(stream, home=None, out=None, now=None) -> int:
         tool_input = data.get("tool_input")
         if not isinstance(tool_input, dict):
             return 0
-        questions, texts = _texts(tool_input)
-        if not questions:
-            return 0
-        if any(_nag._OWNER_RE.search(text) for text in texts):
+        questions, yours = _split(tool_input)
+        if not yours:
             return 0
         cwd = data.get("cwd")
         if isinstance(cwd, str) and cwd != "":
@@ -153,7 +152,7 @@ def run(stream, home=None, out=None, now=None) -> int:
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
                         "permissionDecision": "deny",
-                        "permissionDecisionReason": _reason(questions[0]),
+                        "permissionDecisionReason": _reason(yours, len(yours) < len(questions)),
                     }
                 }
             )

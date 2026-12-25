@@ -9,9 +9,9 @@ import tempfile
 from pathlib import Path
 from . import fsreplace
 
-RULES_VERSION = 11
+RULES_VERSION = 12
 
-BEGIN = "<!-- packleader:rules begin v11 -->"
+BEGIN = "<!-- packleader:rules begin v12 -->"
 END = "<!-- packleader:rules end -->"
 
 DEFAULT_PL_NOTES = ".packleader/field-notes.md"
@@ -55,6 +55,8 @@ def render(pl_notes=DEFAULT_PL_NOTES, rh_notes=DEFAULT_RH_NOTES) -> str:
         "  Ask only for what is the owner's: a push, merge, release, tag or deploy that `pl policy show` does not already",
         "  allow; deleting or overwriting what you did not create; spending money; installing or downloading a tool; a",
         "  secret or access you lack; every `stop_for` item.",
+        "  Leftovers your tools rebuild are yours to clear: a lock file no running process holds, a cache, build output,",
+        "  temporary files.",
         "  When you must ask, first finish all work that does not depend on the answer, then put the question last.",
         "- Finish an implemented round with one background `pl round <batch_dir> -m \"<message>\"` (gate, verify and",
         "  commit in one call); run `pl gate`, `pl verify` or `pl commit` alone only to redo a single step.",

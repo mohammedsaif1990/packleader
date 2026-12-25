@@ -15,7 +15,7 @@ from . import config, net, policy
 
 URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 MODEL = "gemini-decision-2"
-THRESHOLD = 0.7
+THRESHOLD = 0.5
 TIMEOUT_S = 3
 TAIL_CHARS = 2000
 LOG_MAX_BYTES = 1_000_000
@@ -28,6 +28,8 @@ QUESTION = (
     "or say whether to continue (for example 'your call', 'want me to', 'shall I', 'confirm', "
     "'let me know', 'needs your go', 'which option', 'decision on X'). "
     "A statement such as 'Decided: X' or 'I will do X unless you say otherwise' is not an ask. "
+    "Clearing leftovers that tools rebuild (a stale lock file, a cache, build output, temporary files) "
+    "is not owner-only. "
     "Owner-only asks are: a git push, merge, release, tag, deploy or publish; "
     "deleting or overwriting data; spending money or choosing a paid plan; "
     "installing, downloading or upgrading a tool, or installing an app on a device; "
@@ -44,6 +46,36 @@ QUESTION = (
     "which option or item to do first, whether to build, keep or close a feature, or whether to continue. "
     "Answer no if every ask is owner-only or nothing is asked."
 )
+WORK_NAME = "work_left"
+WORK_THRESHOLD = 0.2
+_WORK_START = (
+    "Read the whole reply of a coding agent that is about to stop, including closing 'Done / Ongoing / Left' "
+    "lines and bullet lists. Answer yes if there is work the writer could start right now by itself and has not "
+    "started: a next step, item, fix or check that it lists as its own, recommends, or holds back until the reader "
+    "says go, when the step itself needs no approval (reading, writing a brief, editing its own files, running tests "
+    "or a review, preparing the next item). "
+)
+_WORK_HELD = (
+    "A step held back with words such as 'on your go', 'say the word' or 'when you say so', and a fix or change the "
+    "writer says it would make, still counts when the step itself needs no approval. "
+)
+_WORK_END = (
+    "Answer no when every step left needs the reader first (push, merge, release, deploy, deleting data, "
+    "installing, spending, a password or a fact only the reader has), can only start after a running job or test "
+    "ends, or belongs to another project or session. Answer no if nothing is left."
+)
+# Three wordings of one question: their average misses fewer replies than any one of them.
+WORK_QUESTIONS = {
+    WORK_NAME + "_1": _WORK_START + _WORK_END,
+    WORK_NAME + "_2": _WORK_START + _WORK_HELD + _WORK_END,
+    WORK_NAME + "_3": (
+        "A coding agent wrote this reply just before stopping. Is there anything it could go on with right now, "
+        "without first getting something from the reader and without waiting for a running job? Count every step it "
+        "recommends, offers, says it will do later, or lists as its own, also when it says it waits for a go on that "
+        "step. Do not count push, merge, release, deploy, deleting data, installing, spending, secrets, facts only "
+        "the reader has, or work of another project or session."
+    ),
+}
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 
 
@@ -142,6 +174,17 @@ def _cause(exc) -> str:
     return type(exc).__name__
 
 
+def _number(answer, name) -> float | None:
+    """The probability the answer holds under this question's name, or None."""
+    try:
+        value = answer["answers"][name]["noul"]
+    except (KeyError, TypeError, IndexError):
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        return None
+    return float(value)
+
+
 def ask(text, root, merge_ok=False, push_ok=False, detail=None) -> float | None:
     """Probability that the reply asks the owner something the agent can decide, or None when the model cannot answer (no key, no scrub file, timeout, error)."""
     def _fill(reason, ms, cause=None):
@@ -188,7 +231,8 @@ def ask(text, root, merge_ok=False, push_ok=False, detail=None) -> float | None:
                 QUESTION_NAME: {
                     "type": "noul",
                     "instructions": question_for(root, merge_ok, push_ok),
-                }
+                },
+                **{name: {"type": "noul", "instructions": q} for name, q in WORK_QUESTIONS.items()},
             },
         }
         request = urllib.request.Request(
@@ -230,6 +274,9 @@ def ask(text, root, merge_ok=False, push_ok=False, detail=None) -> float | None:
             _fill("bad_answer", ms)
             return None
         _fill("answer", ms)
+        if detail is not None:
+            numbers = [n for n in (_number(answer, name) for name in WORK_QUESTIONS) if n is not None]
+            detail["work"] = sum(numbers) / len(numbers) if numbers else None
         return float(value)
     except Exception as exc:
         try:

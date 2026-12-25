@@ -68,8 +68,8 @@ class Bl148fDriveCommandTest(unittest.TestCase):
             self.assertIn("/pl-drive", help_out.getvalue())
 
     def test_t4_rules_version_11(self):
-        self.assertEqual(rules.RULES_VERSION, 11)
-        self.assertTrue(rules.render().startswith("<!-- packleader:rules begin v11 -->"))
+        self.assertEqual(rules.RULES_VERSION, 12)
+        self.assertTrue(rules.render().startswith("<!-- packleader:rules begin v12 -->"))
 
     def test_t5_drive_rule_insert(self):
         lines = rules.render().splitlines()
@@ -92,7 +92,7 @@ class Bl148fDriveCommandTest(unittest.TestCase):
         with open(path, "r", encoding="utf-8", newline="") as handle:
             text = handle.read()
         self.assertIn("/pl-drive audit/01-add-discount", text)
-        self.assertIn("The rules block (v11) tells a session to drive every card this way", text)
+        self.assertIn("The rules block (v12) tells a session to drive every card this way", text)
         self.assertIn("/pl-drive audit/01-add-discount audit/02-fix-login` drives both side by side", text)
         self.assertIn("cards that do not depend on each other side by side", text)
         for line in text.splitlines():

@@ -83,7 +83,7 @@ class T2AskTest(unittest.TestCase):
             self.assertEqual(body["model"], "gemini-decision-2")
             self.assertLessEqual(len(body["input"]), 2000)
             self.assertTrue(body["input"].endswith(" about [x]"))
-            self.assertEqual(list(body["questions"]), ["self_ask"])
+            self.assertEqual(list(body["questions"]), ["self_ask", "work_left_1", "work_left_2", "work_left_3"])
             self.assertEqual(
                 body["questions"]["self_ask"]["type"], "noul"
             )

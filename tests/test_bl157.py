@@ -71,12 +71,12 @@ class RulesCheckVersionsTest(unittest.TestCase):
                         (Path(tmp) / "CLAUDE.md").write_text(_v8_block() + "\n", encoding="utf-8")
                         code, out, err = _check(["rules", "check", "--root", tmp])
                         self.assertEqual(code, 1)
-                        self.assertIn("(v8, current v11; run pl rules install)", err)
+                        self.assertIn("(v8, current v12; run pl rules install)", err)
                         install_code = cli.main(["rules", "install", "--root", tmp])
                         self.assertEqual(install_code, 0)
                         code, out, err = _check(["rules", "check", "--root", tmp])
                         self.assertEqual(code, 0)
-                        self.assertIn("(v11)", out)
+                        self.assertIn("(v12)", out)
 
     def test_bl157_t3_same_version_other_text(self):
         with mock.patch.dict(os.environ):
@@ -91,7 +91,7 @@ class RulesCheckVersionsTest(unittest.TestCase):
                         )
                         code, out, err = _check(["rules", "check", "--root", tmp])
                         self.assertEqual(code, 1)
-                        self.assertIn("(v11, current v11, other text; run pl rules install)", err)
+                        self.assertIn("(v12, current v12, other text; run pl rules install)", err)
 
     def test_bl157_t4_missing_in_product_folder_and_user(self):
         with mock.patch.dict(os.environ):

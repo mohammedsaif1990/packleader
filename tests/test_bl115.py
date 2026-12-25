@@ -73,9 +73,9 @@ def _dirs():
 
 class Bl115Test(unittest.TestCase):
     def test_bl115_t1_rules_v10_decide_rule(self):
-        self.assertEqual(rules.RULES_VERSION, 11)
+        self.assertEqual(rules.RULES_VERSION, 12)
         block = rules.render()
-        self.assertTrue(block.startswith("<!-- packleader:rules begin v11 -->"))
+        self.assertTrue(block.startswith("<!-- packleader:rules begin v12 -->"))
         lines = block.split("\n")
         i = lines.index(
             "- When nothing is running, take the next open task from the backlog instead of waiting."
@@ -86,12 +86,14 @@ class Bl115Test(unittest.TestCase):
             "  Ask only for what is the owner's: a push, merge, release, tag or deploy that `pl policy show` does not already",
             "  allow; deleting or overwriting what you did not create; spending money; installing or downloading a tool; a",
             "  secret or access you lack; every `stop_for` item.",
+            "  Leftovers your tools rebuild are yours to clear: a lock file no running process holds, a cache, build output,",
+            "  temporary files.",
             "  When you must ask, first finish all work that does not depend on the answer, then put the question last.",
         ]
-        self.assertEqual(lines[i + 1 : i + 7], want)
+        self.assertEqual(lines[i + 1 : i + 9], want)
         for line in want:
             self.assertLessEqual(len(line), 120)
-        self.assertTrue(lines[i + 7].startswith("- Finish an implemented round"))
+        self.assertTrue(lines[i + 9].startswith("- Finish an implemented round"))
 
     def test_bl115_t2_open_question_table(self):
         for text, want in CASES:
