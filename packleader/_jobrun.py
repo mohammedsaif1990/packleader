@@ -34,6 +34,7 @@ def main(argv=None) -> int:
             "stdin": subprocess.DEVNULL,
             "stdout": out,
             "stderr": subprocess.STDOUT,
+            "env": dict(os.environ, **{jobs.JOB_ENV: job_id}),
         }
         if os.name == "nt":
             run_kwargs["creationflags"] = getattr(

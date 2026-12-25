@@ -159,6 +159,9 @@ def collect(root, peek=False, backlog=None) -> dict:
         }
         if name == "RUNNING" and host is None:
             quiet_min = _quiet_min(jobs_dir, job_id, started, time.time())
+            if quiet_min >= STALL_MIN:
+                for _name, _size, changed in jobs.inner_activity(root, job_id):
+                    quiet_min = min(quiet_min, max(0, int((time.time() - changed) // 60)))
             item["quiet_min"] = quiet_min
             item["stalled"] = quiet_min >= STALL_MIN
         elif name == "RUNNING":

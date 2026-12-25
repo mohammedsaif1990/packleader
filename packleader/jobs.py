@@ -60,6 +60,11 @@ _TAG_RE = re.compile(r"[A-Za-z0-9_.-]{1,40}\Z")
 
 _STARTING_WINDOW_S = 30.0
 
+# set for the command of a job, so that a job it starts can name it as its parent
+JOB_ENV = "PACKLEADER_JOB"
+# the length of "jYYYYMMDD-HHMMSS" at the start of an id
+_STAMP_LEN = 16
+
 
 def _jobs_dir(root) -> Path:
     path = Path(os.path.abspath(str(root))) / ".packleader" / "jobs"
@@ -86,6 +91,12 @@ def _new_id(jobs_dir: Path, tag: str) -> str:
         suffix += 1
         candidate = "%s-%d" % (stamp, suffix)
     return candidate
+
+
+def _outer_job(jobs_dir: Path) -> str | None:
+    """The job of this folder that the current process runs in, or None (BL-198)."""
+    name = os.environ.get(JOB_ENV, "")
+    return name if name != "" and (jobs_dir / (name + ".json")).is_file() else None
 
 
 def _resolve_bare(prog, path):
@@ -176,6 +187,9 @@ def _start_host(root, argv, cwd, tag, host, env, host_dir=None, host_os=None) ->
         "host_dir": host_dir,
         "host_os": host_os,
     }
+    outer = _outer_job(jobs_dir)
+    if outer is not None:
+        payload["parent"] = outer
     base_id = _new_id(jobs_dir, tag)
     job_id = base_id
     for attempt in range(100):
@@ -293,6 +307,9 @@ def start(root, argv, cwd=None, tag="job", grace_s=60.0, env=None, host=None, ho
     }
     if expect is not None:
         payload["expect"] = [str(p) for p in expect]
+    outer = _outer_job(jobs_dir)
+    if outer is not None:
+        payload["parent"] = outer
     job_id = base_id
     for attempt in range(100):
         candidate = base_id if attempt == 0 else "%s-%d" % (base_id, attempt + 1)
@@ -1001,6 +1018,84 @@ def _signature(root_path: Path, out_size: int, report, activity):
     return (parts[0], tuple(parts[1:]))
 
 
+def _inner_jobs(jobs_dir: Path, job_id: str) -> dict:
+    """{id: record} of the jobs that job_id started, and of those that they started."""
+    family = {job_id}
+    found = {}
+    for path in sorted(jobs_dir.glob("*.json")):
+        # an id starts with its start time, so an older job is not read
+        if path.stem[:_STAMP_LEN] < job_id[:_STAMP_LEN]:
+            continue
+        data = _read_json(jobs_dir, path.stem)
+        parent = data.get("parent")
+        if isinstance(parent, str) and parent in family:
+            family.add(path.stem)
+            found[path.stem] = data
+    return found
+
+
+def _tree_of(folder) -> str | None:
+    """The top folder of the git worktree that folder is in, or None."""
+    path = Path(os.path.realpath(str(folder)))
+    return next((os.path.normcase(str(p)) for p in (path, *path.parents) if (p / ".git").exists()), None)
+
+
+def _changed_files(tree: str) -> list:
+    """(path, size, time) of each file that git calls changed or new in a worktree; [] when git cannot tell."""
+    extra: dict = {}
+    if os.name == "nt":
+        extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        proc = subprocess.run(
+            ["git", "--no-optional-locks", "-C", tree, "status", "--porcelain", "-z",
+             "--no-renames", "--untracked-files=all", "--ignore-submodules"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=20,
+            **extra,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if proc.returncode != 0:
+        return []
+    found = []
+    for item in filter(None, proc.stdout.decode("utf-8", errors="replace").split("\0")):
+        path = os.path.join(tree, item[3:])
+        try:
+            info = os.stat(path)
+        except (OSError, ValueError):
+            continue
+        found.append((path, info.st_size, info.st_mtime))
+    return found
+
+
+def inner_activity(root, job_id: str) -> list:
+    """(name, size, time) of each log of the jobs that job_id started and of each file they or job_id changed (BL-198).
+
+    An implementer writes to its log only at its start and its end, so its files are what shows that it works.
+    """
+    jobs_dir = _jobs_dir(root)
+    parts: list = []
+    # others work in the project folder too, so a change there says nothing about this job
+    seen = {None, _tree_of(root)}
+    family = {job_id: _read_json(jobs_dir, job_id), **_inner_jobs(jobs_dir, job_id)}
+    for name, data in family.items():
+        if name != job_id:
+            try:
+                info = (jobs_dir / (name + ".out")).stat()
+                parts.append((name, info.st_size, info.st_mtime))
+            except OSError:
+                parts.append((name, 0, 0.0))
+        cwd = data.get("cwd")
+        if data.get("host") is None and isinstance(cwd, str):
+            tree = _tree_of(cwd)
+            if tree not in seen:
+                seen.add(tree)
+                parts.extend(_changed_files(tree))
+    return parts
+
+
 def _now_hhmm() -> str:
     return time.strftime("%H:%M", time.localtime())
 
@@ -1127,7 +1222,8 @@ def watch(
                     return
             yield Event("DIED", "DIED %s %s" % (_now_hhmm(), current.detail))
             return
-        sig = _signature(root_path, size, report, activity or ())
+        inner = inner_activity(root, job_id) if finite else []
+        sig = (_signature(root_path, size, report, activity or ()), inner)
         if prev_sig is not None:
             if sig == prev_sig:
                 streak += 1
@@ -1135,6 +1231,8 @@ def watch(
                 streak = 0
         if finite and window is not None and prev_sig is not None and streak >= window:
             detail = "nothing changed for %s min" % silent_min
+            if inner:
+                detail += " in its log and its files, those of the jobs it started included"
             yield Event("SILENT", "SILENT %s %s" % (_now_hhmm(), detail))
             return
         prev_sig = sig

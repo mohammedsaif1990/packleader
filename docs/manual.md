@@ -206,7 +206,7 @@ folder, so you can read later why a change was made.
 
 ```sh
 pl job start --tag build ./gradlew assemble      # start in the background
-pl wait <job id>                                 # ends when the job ends; with --silent-min 15 also when its output has not grown for 15 minutes (exit code 3, the job goes on)
+pl wait <job id>                                 # ends when the job ends; with --silent-min 15 also when for 15 minutes neither its output, nor that of a job it started, nor a file they change in a worktree has changed (exit code 3, the job goes on)
 pl job list --running                            # every job that still runs, one line each
 pl job stop <job id>                             # ends the job and every process it started (on a remote Windows host one whose parent has ended may stay); a pl job started inside it goes on
 pl waitfor --pid 1234                            # the same for any process; a PID that was already gone gets a note on stderr
@@ -216,7 +216,7 @@ pl status                                        # running, done and stalled job
 ```
 
 The rule for the session is: start it in the background, start the next independent task, and
-let the notice wake you. A job that produces no output for a long time is marked as stalled.
+let the notice wake you. A job that produces no output for a long time is marked as stalled, unless a job it started or a file they change in a worktree is newer.
 
 pl job list and pl status ask each host once, for about 15 seconds. pl job list prints the jobs of this machine first; when a host gives no answer, its jobs are UNKNOWN (also shown with --running) and one line on stderr names the host and the reason.
 
