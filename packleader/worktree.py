@@ -62,12 +62,37 @@ def _submodule_values(git, tree, field, *where):
     return {key[len("submodule."):]: value for key, _sep, value in pairs if key.startswith("submodule.")}
 
 
-def _near_submodules(git, tree, modules):
-    """Fill the submodules of tree from the copies that the main checkout holds in modules.
+def _copied_from(git, tree, path, url, held, others):
+    """Copy a submodule of tree from held or from a worktree in others; return the folder it came from, or None.
+
+    git takes no shallow folder as a --reference, and another worktree may be removed, so this copies all. The address
+    stays url: only this call reads the folder in its place. A worktree without the commit is taken out of others.
+    """
+    commit, _err = git(tree, "rev-parse", "HEAD:" + path)
+    if commit is None:
+        return None
+    for source, other in [(held, None)] + [(other / path, other) for other in others]:
+        there, _err = git(source, "cat-file", "-e", commit)
+        if there is None:
+            if other is not None:
+                others.remove(other)
+            continue
+        done, _err = git(
+            tree, "-c", "protocol.file.allow=always", "-c", "url.%s.insteadOf=%s" % (source.as_posix(), url),
+            "submodule", "update", "--", path,
+        )
+        if done is not None:
+            return source
+    return None
+
+
+def _near_submodules(git, tree, modules, others):
+    """Fill the submodules of tree from the copies in modules (the main checkout's) or in others (all worktrees).
 
     git(repo, *args) runs git where the tree is: here, or on a member's host. The caller still runs
     the plain update, which does what is left. Prints one line for each submodule.
     """
+    others = list(others)
     paths = _submodule_values(git, tree, "path", "--file", ".gitmodules")
     if not paths:
         return
@@ -79,12 +104,50 @@ def _near_submodules(git, tree, modules):
         held = modules / name
         done, _err = git(tree, "submodule", "update", "--reference", str(held), "--", path)
         if done is None:
+            held = _copied_from(git, tree, path, urls[name], held, others)
+        if held is None:
             print("submodule %s: no copy to take it from, git fetches it from %s" % (path, urls[name]), flush=True)
             continue
         prefix, _err = git(tree / path, "rev-parse", "--show-prefix")
         if prefix == "":
             print("submodule %s: taken from %s" % (path, held), flush=True)
-            _near_submodules(git, tree / path, held / "modules")
+            _near_submodules(git, tree / path, held / "modules", [other / path for other in others])
+
+
+def _only_here(git, tree):
+    """The submodules of tree that hold a stash, or a commit that was made there and that no remote has."""
+    found = []
+    for path in _submodule_values(git, tree, "path", "--file", ".gitmodules").values():
+        sub = tree / path
+        prefix, _err = git(sub, "rev-parse", "--show-prefix")
+        if prefix:
+            continue
+        stash, _err = git(sub, "stash", "list")
+        new, _err = git(sub, "rev-list", "HEAD", "--branches", "--not", "--remotes")
+        # a commit that a shallow copy fetched by its id is on no remote branch either; the log of HEAD tells them apart
+        log, _err = git(sub, "log", "-g", "--format=%H %gs", "HEAD")
+        moves = [line.partition(" ") for line in (log or "").splitlines()]
+        made = {sha for sha, _sep, why in moves if not why.startswith(("checkout: ", "clone: ", "reset: "))}
+        if stash is None or new is None or stash or (made.intersection(new.split()) if moves else new):
+            found.append(path)
+        found.extend("%s/%s" % (path, inner) for inner in _only_here(git, sub))
+    return found
+
+
+def _remove_tree(git, repo_dir, wt_path):
+    """Remove a clean worktree; return git's (output, "") or (None, message).
+
+    git refuses each worktree with a submodule, so that one goes with --force, after a look into its submodules:
+    their commits and stashes lie in the worktree's own folder and go with it.
+    """
+    gone, err = git(repo_dir, "worktree", "remove", str(wt_path))
+    if gone is not None or not _submodule_values(git, wt_path, "path", "--file", ".gitmodules"):
+        return (gone, err)
+    kept = _only_here(git, wt_path)
+    if kept:
+        return (None, "submodule %s of %s holds a stash or a commit that no remote has, and it would go with the worktree; "
+                "push it, or give it up with git worktree remove --force" % (", ".join(kept), wt_path))
+    return git(repo_dir, "worktree", "remove", "--force", str(wt_path))
 
 
 def _norm_path(path):
@@ -462,7 +525,8 @@ def add(root, slug, member=None, base=None) -> int:
         if common:
             common = common.splitlines()[-1]
             git_dir = common if remote_git.is_abs(common) else remote_git.join(repo_dir, common)
-            _near_submodules(partial(remote_git.run_git, host), PurePosixPath(wt_path), PurePosixPath(git_dir) / "modules")
+            _near_submodules(partial(remote_git.run_git, host), PurePosixPath(wt_path), PurePosixPath(git_dir) / "modules",
+                             [PurePosixPath(p.replace("\\", "/")) for p, _head, _branch in _porcelain_entries(text)])
         subs, sub_err = remote_git.run_git(host, wt_path, "submodule", "update", "--init", "--recursive")
         if subs is None:
             print("packleader: warning: submodule init failed on host %s: %s; run git submodule update --init --recursive in %s there" % (entry.host, sub_err, wt_path), file=sys.stderr)
@@ -506,7 +570,9 @@ def add(root, slug, member=None, base=None) -> int:
     if (wt_path / ".gitmodules").is_file():
         common, _err = _git(repo_dir, "rev-parse", "--git-common-dir")
         if common is not None:
-            _near_submodules(_git, wt_path, Path(repo_dir) / common / "modules")
+            text, _err = _git(repo_dir, "worktree", "list", "--porcelain")
+            _near_submodules(_git, wt_path, Path(repo_dir) / common / "modules",
+                             [Path(p) for p, _head, _branch in _porcelain_entries(text or "")])
         done, sub_err = _git(wt_path, "submodule", "update", "--init", "--recursive")
         if done is None:
             print("packleader: warning: submodule init failed: %s; run git submodule update --init --recursive in %s" % (sub_err, wt_path), file=sys.stderr)
@@ -643,7 +709,7 @@ def remove(root, slug, member=None) -> int:
             _error("no worktree %s under %s" % (slug, wt_root))
             return 2
         status, status_err = remote_git.run_git(
-            host, wt_path, "status", "--porcelain"
+            host, wt_path, "status", "--porcelain", "--ignore-submodules=none"
         )
         if status is None:
             _error(status_err)
@@ -653,9 +719,7 @@ def remove(root, slug, member=None) -> int:
                 "worktree %s has changes; commit or discard them first" % slug
             )
             return 2
-        gone, remove_err = remote_git.run_git(
-            host, repo_dir, "worktree", "remove", wt_path
-        )
+        gone, remove_err = _remove_tree(partial(remote_git.run_git, host), repo_dir, PurePosixPath(wt_path))
         if gone is None:
             _error(remove_err)
             return 1
@@ -676,7 +740,7 @@ def remove(root, slug, member=None) -> int:
     if not found:
         _error("no worktree %s under %s" % (slug, wt_root))
         return 2
-    status, status_err = _git(str(wt_path), "status", "--porcelain")
+    status, status_err = _git(str(wt_path), "status", "--porcelain", "--ignore-submodules=none")
     if status is None:
         _error(status_err)
         return 1
@@ -685,7 +749,7 @@ def remove(root, slug, member=None) -> int:
             "worktree %s has changes; commit or discard them first" % slug
         )
         return 2
-    gone, remove_err = _git(repo_dir, "worktree", "remove", str(wt_path))
+    gone, remove_err = _remove_tree(_git, repo_dir, wt_path)
     if gone is None:
         _error(remove_err)
         return 1
