@@ -243,30 +243,8 @@ def _to_lf(loaded, rnd):
         print("line endings: CRLF rewritten with LF in %s" % names)
 
 
-def _ended_try(root, earlier):
-    """Return the detail for an implement step still RUNNING whose job has ended, else None.
-
-    The job ends by recording DONE or FAILED. A job that ended without
-    recording (killed, restarted machine) leaves the step RUNNING for ever.
-    A job that is alive, unknown or not recorded counts as not ended.
-    """
-    if not isinstance(earlier, dict) or earlier.get("outcome") != "RUNNING":
-        return None
-    job = earlier.get("job")
-    if not isinstance(job, str) or job == "":
-        return None
-    try:
-        current = jobs.state(root, job)
-    except (jobs.JobError, OSError):
-        return None
-    if current.name == "DIED":
-        return "job %s died before it finished (%s)" % (job, current.detail)
-    if current.name == "DONE":
-        return (
-            "job %s ended (exit code %s) without recording its result"
-            % (job, current.rc)
-        )
-    return None
+# The name older callers and tests use.
+_ended_try = rounds.ended_try
 
 
 def start(root, batch_dir, member=None, round_n=None) -> int:
@@ -301,7 +279,7 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
     earlier = None
     if "implement" in steps:
         earlier = steps["implement"]
-        ended = _ended_try(root, earlier)
+        ended = rounds.ended_try(root, earlier)
         if ended is not None:
             earlier = dict(earlier, outcome="FAILED", detail=ended)
         if not isinstance(earlier, dict) or earlier.get("outcome") != "FAILED":
@@ -448,7 +426,7 @@ def accept(root, batch_dir, member=None, round_n=None) -> int:
     current = steps.get("implement")
     if not isinstance(current, dict):
         current = {}
-    ended = _ended_try(root, current)
+    ended = rounds.ended_try(root, current)
     if ended is not None:
         current = dict(current, outcome="FAILED", detail=ended)
     outcome = "FAILED" if outside else current.get("outcome")

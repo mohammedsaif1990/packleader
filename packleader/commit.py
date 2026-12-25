@@ -73,7 +73,7 @@ def run(root, batch_dir, message, member=None, round_n=None, push=False) -> int:
     steps = rnd.get("steps")
     if not isinstance(steps, dict):
         steps = {}
-    refusal = rounds.implement_refusal(steps, n, member)
+    refusal = rounds.implement_refusal(steps, n, member, root)
     if refusal is not None:
         _error(refusal)
         return 2

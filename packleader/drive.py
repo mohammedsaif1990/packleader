@@ -77,10 +77,14 @@ def next_step(batch, member, n, rnd, stopped, root):
             "command": None,
             "why": "committed, reviewed and triaged",
         }
-    text = rounds.implement_refusal(steps, n, member)
+    text = rounds.implement_refusal(steps, n, member, root)
     if text is not None:
         current = steps.get("implement")
-        if isinstance(current, dict) and current.get("outcome") == "RUNNING":
+        if (
+            isinstance(current, dict)
+            and current.get("outcome") == "RUNNING"
+            and rounds.ended_try(root, current) is None
+        ):
             job = current.get("job")
             if isinstance(job, str) and job != "":
                 command = "pl wait " + job

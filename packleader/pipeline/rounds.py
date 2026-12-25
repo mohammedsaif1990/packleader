@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .. import jobs
 from .state import last_round
 
 
@@ -84,12 +85,39 @@ def unproven_before(data, member, n):
     return found
 
 
-def implement_refusal(steps, n, member):
+def ended_try(root, earlier):
+    """Return the detail for an implement step still RUNNING whose job has ended, else None.
+
+    The job ends by recording DONE or FAILED. A job that ended without
+    recording (stopped, killed, restarted machine) leaves the step RUNNING.
+    A job that is alive, unknown or not recorded counts as not ended.
+    """
+    if not isinstance(earlier, dict) or earlier.get("outcome") != "RUNNING":
+        return None
+    job = earlier.get("job")
+    if not isinstance(job, str) or job == "":
+        return None
+    try:
+        current = jobs.state(root, job)
+    except (jobs.JobError, OSError):
+        return None
+    if current.name == "DIED":
+        return "job %s died before it finished (%s)" % (job, current.detail)
+    if current.name == "DONE":
+        return (
+            "job %s ended (exit code %s) without recording its result"
+            % (job, current.rc)
+        )
+    return None
+
+
+def implement_refusal(steps, n, member, root=None):
     """Return the text that refuses a round whose implement step is not done, else None.
 
     `steps` is the round's `steps` dict. A missing step, an outcome of FAILED
     and an outcome of RUNNING refuse; every other step (no outcome, DONE)
-    passes, as it did before.
+    passes, as it did before. With `root`, a RUNNING step whose job has ended
+    is named as FAILED, with what to run instead of waiting.
     """
     if "implement" not in steps:
         return (
@@ -98,6 +126,13 @@ def implement_refusal(steps, n, member):
         )
     current = steps["implement"]
     outcome = current.get("outcome") if isinstance(current, dict) else None
+    ended = ended_try(root, current) if root is not None else None
+    if ended is not None:
+        return (
+            "round %s of %s: the implement step FAILED (%s); "
+            "run pl implement again to retry it, or pl implement "
+            "--accept to keep work you have checked" % (n, member, ended)
+        )
     if outcome == "FAILED":
         return (
             "round %s of %s: the implement step FAILED; "
