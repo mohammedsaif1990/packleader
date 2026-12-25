@@ -61,6 +61,10 @@ _CHOICE_RE = re.compile(
 _ALL_WAIT_RE = re.compile(
     r"(?<!not )\b(?:every|all|each)\b[^.\n]{0,40}\bopen\b[^.\n]{0,80}\b(?:depend|wait)", re.IGNORECASE
 )
+# The footer of a session that waits: running work, an owner item, and no other Left block (BL-214).
+_LEFT_RE = re.compile(r"^\W*Left" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
+_NEEDS_RE = re.compile(r"^\W*Left\W*\(needs you[^()\n]*\)\W*:", re.IGNORECASE | re.MULTILINE)
+_ONGOING_RE = re.compile(r"^\W*Ongoing" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
 _LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 _ASK_RE = re.compile(
     r"\b(?:let me know|tell me which|your call|up to you|go-ahead|your go|your approval)\b"
@@ -545,6 +549,12 @@ def footer_gap(text) -> list:
     return ["Done", "Left"]
 
 
+def _waits_on_owner(text) -> bool:
+    """True when the footer lists running work and an owner item, and nothing else that is left."""
+    left = len(_LEFT_RE.findall(text))
+    return left > 0 and left == len(_NEEDS_RE.findall(text)) and _ONGOING_RE.search(text) is not None
+
+
 def _decide_reason(question) -> str:
     shown = question
     if len(shown) > _QUESTION_SHOWN:
@@ -681,12 +691,20 @@ def _run_block(stream, home=None, out=None) -> int:
                 reason = ""
                 if p is not None:
                     p_work = detail.get("work")
-                    if not told and p >= nag_model.THRESHOLD and not _asked_for_choice(transcript_path):
+                    waits = _waits_on_owner(message) and _pending_tasks(transcript_path) > 0
+                    # While such a session waits, only a question the word list also reads as its own is sent back.
+                    if (
+                        not told
+                        and p >= nag_model.THRESHOLD
+                        and not _asked_for_choice(transcript_path)
+                        and not (waits and _open_question(message, merge_ok, push_ok, _extra_stops(root)) == "")
+                    ):
                         reason = _model_reason(p)
                     elif (
                         since is not None
                         and p_work is not None
                         and p_work >= nag_model.WORK_THRESHOLD
+                        and not waits
                         and not (_ALL_WAIT_RE.search(message) and _pending_tasks(transcript_path) > 0)
                     ):
                         reason = _work_reason(p_work)
@@ -755,6 +773,8 @@ def _run_block(stream, home=None, out=None) -> int:
         if running and isinstance(message, str) and _ALL_WAIT_RE.search(message):
             return 0
         if not left:
+            if running and isinstance(message, str) and _waits_on_owner(message):
+                return 0
             return _send(more)
         session_id = _session_id(data)
         if session_id is None:
