@@ -3,6 +3,11 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.31 (2026-12-25)
+
+- `pl upgrade install` no longer leaves the tool half-removed: it gives uv the Python the tool runs on, on Windows waits until no `pl` runs before each step, and ends with a plain `--force`. The fix applies to upgrades started by 0.0.31 and later
+- A closing question the owner asked for ("let me choose", "show me options") is not sent back, and `pl guard-ask` shows the dialog then
+
 ## 0.0.30 (2026-12-25)
 
 - `pl nag` keeps a working session going: after a stop that follows tool use it asks whether something the agent waits on can be settled, whether other work can be taken, and whether to stop at all; a reply that uses no tool is let through (`PACKLEADER_NO_KEEP_GOING=1` turns it off)
