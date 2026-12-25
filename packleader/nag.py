@@ -45,7 +45,7 @@ _KEEP_GOING = "\n".join(
         "2. Is there other work you can do now: an open backlog item or board card, something under Left (mine),"
         " a check not run yet? Start it.",
         "3. Should you really stop? Only when every open item waits on the owner or on running work, or the owner"
-        " told you to: then say that in one line, use no tool, and stop.",
+        " told you to: then say that in one line above your footer, use no tool, and stop.",
     ]
 )
 _FOOTER_REASON = (
