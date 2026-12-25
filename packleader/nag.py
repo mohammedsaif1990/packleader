@@ -53,6 +53,11 @@ _FOOTER_REASON = (
     " line, one item per bullet, a block with nothing in it left out: **Left (needs you):**, **Left (mine):**,"
     " **Ongoing:**, **Done:**, **Decided:** (what, and why). Do not repeat the reply; send only the footer."
 )
+# The owner asked to be offered the choice, so a closing question is wanted (BL-206).
+_CHOICE_RE = re.compile(
+    r"\blet me (?:choose|chose|pick|decide)\b|\b(?:show|give) me (?:some |the |a few |\d+ |two |three )?(?:options|choices)\b",
+    re.IGNORECASE,
+)
 _ALL_WAIT_RE = re.compile(
     r"(?<!not )\b(?:every|all|each)\b[^.\n]{0,40}\bopen\b[^.\n]{0,80}\b(?:depend|wait)", re.IGNORECASE
 )
@@ -299,6 +304,32 @@ def _owner_wrote(record) -> bool:
         return False
     origin = record.get("origin")
     return isinstance(origin, dict) and origin.get("kind") == "human"
+
+
+def _asked_for_choice(transcript_path) -> bool:
+    """True when the owner's last message asks to be offered a choice."""
+    if not isinstance(transcript_path, str) or transcript_path == "":
+        return False
+    try:
+        seen = 0
+        with contextlib.closing(_lines_back(transcript_path)) as lines:
+            for line in lines:
+                seen += len(line)
+                if seen > _BACK_MAX:
+                    break
+                if b'"human"' not in line:
+                    continue
+                record = _record(line)
+                if not _owner_wrote(record):
+                    continue
+                if record.get("type") == "attachment":
+                    content = record["attachment"].get("prompt")
+                else:
+                    content = (record.get("message") or {}).get("content")
+                return _CHOICE_RE.search(_notice_text(content) or "") is not None
+    except Exception:
+        return False
+    return False
 
 
 def _used_tool(record) -> bool:
@@ -650,7 +681,7 @@ def _run_block(stream, home=None, out=None) -> int:
                 reason = ""
                 if p is not None:
                     p_work = detail.get("work")
-                    if not told and p >= nag_model.THRESHOLD:
+                    if not told and p >= nag_model.THRESHOLD and not _asked_for_choice(transcript_path):
                         reason = _model_reason(p)
                     elif (
                         since is not None
@@ -661,7 +692,7 @@ def _run_block(stream, home=None, out=None) -> int:
                         reason = _work_reason(p_work)
                 elif not told and not answered:
                     question = _open_question(message, merge_ok, push_ok, _extra_stops(root))
-                    if question != "":
+                    if question != "" and not _asked_for_choice(transcript_path):
                         reason = _decide_reason(question)
                 if model_on:
                     _log_model(home, root, p, detail, reason != "", _session_id(data))

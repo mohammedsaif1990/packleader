@@ -88,7 +88,7 @@ def run(stream, home=None, out=None, now=None) -> int:
         if not isinstance(tool_input, dict):
             return 0
         questions, yours = _split(tool_input)
-        if not yours:
+        if not yours or _nag._asked_for_choice(data.get("transcript_path")):
             return 0
         cwd = data.get("cwd")
         if isinstance(cwd, str) and cwd != "":
