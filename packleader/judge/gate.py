@@ -159,7 +159,7 @@ def _is_test_file(token):
     return False
 
 
-def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=()):
+def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=(), own=()):
     """Return one plain-text problem per failed gate check, in order."""
     problems = []
     lines = doc.splitlines()
@@ -270,7 +270,7 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=()):
                 'line %d: open question "%s" (TB-D / find out / if none-style wording): settle it before judging'
                 % (num, hit.group(0).strip())
             )
-    cite_problems, _ = _cites.scan(doc, roots, disk_roots)
+    cite_problems, _ = _cites.scan(doc, roots, disk_roots, own)
     for item in cite_problems:
         problems.append("cite: " + item)
     return problems

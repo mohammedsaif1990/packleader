@@ -526,6 +526,7 @@ def judge(
         _gate.document(doc_text), [str(wt_dir)] + list(cite_roots),
         max_items=config.judge_max_items(loaded.data),
         disk_roots=list(cite_roots),
+        own=[repo_dir],
     )
     problems.extend(
         _gate.run_modules(

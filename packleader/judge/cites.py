@@ -197,14 +197,14 @@ def fenced_lines(lines):
     return inside
 
 
-def repository(root):
-    """The git folder that all worktrees of root's repository share, or None outside git."""
+def _rev_parse(root, what):
+    """The folder that git rev-parse *what* names for root, in one spelling, or None outside git."""
     extra = {}
     if os.name == "nt":
         extra["creationflags"] = subprocess.CREATE_NO_WINDOW
     try:
         proc = subprocess.run(
-            ["git", "-C", root, "rev-parse", "--git-common-dir"],
+            ["git", "-C", root, "rev-parse", what],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -220,17 +220,28 @@ def repository(root):
     return os.path.normcase(os.path.realpath(os.path.join(root, proc.stdout.strip())))
 
 
-def _read_order(roots, disk):
-    """The roots with those of *disk* first that are worktrees of the same repository as another root."""
+def repository(root):
+    """The git folder that all worktrees of root's repository share, or None outside git."""
+    return _rev_parse(root, "--git-common-dir")
+
+
+def _read_order(roots, disk, own=()):
+    """The roots with those of *disk* first that are worktrees of the same repository as another root.
+
+    A folder in the checkout of one of *own*, where a ref is taken from, stays in its place: it can be behind the ref.
+    """
     given = [root for root in roots if os.path.abspath(root) in disk]
     if not given:
         return list(roots)
-    own = {repository(root) for root in roots if root not in given}
-    first = [root for root in given if repository(root) in own - {None}]
+    others = {repository(root) for root in roots if root not in given}
+    first = [root for root in given if repository(root) in others - {None}]
+    if own and first:
+        tops = {_rev_parse(folder, "--show-toplevel") for folder in own} - {None}
+        first = [root for root in first if _rev_parse(root, "--show-toplevel") not in tops]
     return first + [root for root in roots if root not in first]
 
 
-def scan(doc, roots, disk_roots=()):
+def scan(doc, roots, disk_roots=(), own=()):
     """Check every file:line cite; return (problems, report)."""
     parts = doc.split("\n")
     fenced = fenced_lines(parts)
@@ -242,7 +253,7 @@ def scan(doc, roots, disk_roots=()):
     tracked_cache = {}
     by_base = {}
     if matches:
-        roots = _read_order(roots, disk)
+        roots = _read_order(roots, disk, own)
         _, by_base = _index(roots)
     problems = []
     report = []
