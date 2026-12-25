@@ -45,6 +45,10 @@ def main(argv=None) -> int:
         except OSError as exc:
             out.write(("cannot run: %s\n" % type(exc).__name__).encode("utf-8"))
             rc = 127
+        except BaseException as exc:
+            # Without this the job ends with no exit code and no word of why.
+            out.write(("\njob runner stopped by %s\n" % type(exc).__name__).encode("utf-8"))
+            rc = 130 if isinstance(exc, KeyboardInterrupt) else 1
         else:
             rc = proc.returncode
     if (jobs_dir / (job_id + ".stopped")).exists():

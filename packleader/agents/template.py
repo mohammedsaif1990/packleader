@@ -377,6 +377,7 @@ class RunResult:
     elapsed_s: float
     timed_out: bool
     stopped_by: str | None = None
+    detail: str = ""
 
 
 def run_and_wait(
@@ -426,7 +427,8 @@ def run_and_wait(
         current = jobs.state(root, job_id)
         if current.name != "RUNNING":
             return RunResult(
-                job_id, current.name, current.rc, clock() - t0, False
+                job_id, current.name, current.rc, clock() - t0, False,
+                detail=current.detail,
             )
         if clock() - t0 >= limit:
             try:

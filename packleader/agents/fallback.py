@@ -224,6 +224,10 @@ def run_role(
             attempts.append(Attempt(name, model, "failed", res.job_id))
             count = transport_stall(out)
             detail = "%s failed (state %s, rc %s)" % (name, res.state, res.rc)
+            if res.state == "DIED":
+                detail += ": the job ended with no exit code (%s)" % (res.detail or "no reason known")
+                if host is None:
+                    detail += ", see .packleader/jobs/%s.out in the project" % res.job_id
             if count:
                 detail += "; its last %d model turns failed with a transport error: the model endpoint looks unreachable" % count
             return RoleResult(
