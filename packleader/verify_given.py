@@ -48,11 +48,50 @@ def _blocks(lines) -> list:
     return blocks
 
 
+def _hunks(block) -> list:
+    """The new side of each hunk of a diff, from its first changed line to its last (BL-215).
+
+    The lines kept between two changes belong to it: a copy that drops one of them is a slip too.
+    """
+    column = min(len(line) - len(line.lstrip()) for _, line in block if line.lstrip().startswith("@@ "))
+    hunks = []
+    hunk = None
+    for at, (number, line) in enumerate(block):
+        body = line[column:]
+        header = body.startswith("--- ") and at + 1 < len(block) and block[at + 1][1][column:].startswith("+++ ")
+        if body.startswith("\\"):  # "\\ No newline at end of file"
+            continue
+        if body.startswith("@@ "):
+            hunk = []
+            hunks.append(hunk)
+        elif header or body[:1] not in ("", " ", "+", "-"):
+            hunk = None
+        elif hunk is not None:
+            hunk.append((number, body[:1], body[1:].strip()))
+    runs = []
+    for hunk in hunks:
+        changes = [at for at, (_, mark, _) in enumerate(hunk) if mark in ("+", "-")]
+        if not changes:
+            continue
+        runs.append([])
+        for number, mark, text in hunk[changes[0]:changes[-1] + 1]:
+            if _LEFT_OUT_RE.search(text):
+                runs.append([])
+            elif mark != "-":
+                runs[-1].append((number, text))
+    return runs
+
+
 def _runs(language, block) -> list:
-    """The parts of a block that stand in one piece: a diff gives its added lines only."""
+    """The parts of a block that stand in one piece.
+
+    A diff with hunk headers gives each hunk's new side, one without them its added lines only.
+    """
     is_diff = language in ("diff", "patch") or any(
         line.strip().startswith(("@@ ", "+++ ")) for _, line in block
     )
+    if is_diff and any(line.lstrip().startswith("@@ ") for _, line in block):
+        return _hunks(block)
     runs = [[]]
     for number, line in block:
         text = line.strip()
