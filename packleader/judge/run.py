@@ -321,6 +321,57 @@ def _product_root(root):
     return (str(main), "no .packleader/product.toml in %s; using the product root %s, the main checkout of this worktree" % (os.path.abspath(str(root)), main))
 
 
+def _member_repo(product, root, member_id):
+    """Return (folder, where it came from, "") for the member's repository, or (None, None, what is wrong)."""
+    entry = product.members[member_id]
+    if entry.judge_path:
+        candidate, repo_from = Path(entry.judge_path), "judge_path"
+    elif entry.host != "local":
+        return (
+            None,
+            None,
+            "member %s is on host %s: set members.%s.judge_path to a clone "
+            "of its repository on this machine" % (member_id, entry.host, member_id),
+        )
+    elif entry.path:
+        candidate, repo_from = Path(entry.path), "path"
+    else:
+        if entry.remote:
+            urls, _urls_err = _git(
+                str(root), "config", "--get-regexp", r"^remote\..*\.url$"
+            )
+            known = []
+            for line in (urls or "").splitlines():
+                pair = line.split(None, 1)
+                if len(pair) == 2:
+                    known.append(pair[1].strip())
+            if entry.remote not in known:
+                return (
+                    None,
+                    None,
+                    "member %s has no path and its remote is not a remote of "
+                    "%s: set members.%s.path or members.%s.judge_path to its "
+                    "clone on this machine"
+                    % (member_id, os.path.abspath(str(root)), member_id, member_id),
+                )
+        return (str(root), "the product root", "")
+    return (str(candidate if candidate.is_absolute() else Path(root) / candidate), repo_from, "")
+
+
+def _sha_at(repo_dir, ref):
+    """Return (the commit of ref in repo_dir, "") with one fetch if it is missing, or (None, what is wrong)."""
+    sha, _err = _git(repo_dir, "rev-parse", "--verify", ref + "^{commit}")
+    if sha:
+        return (sha, "")
+    fetched, fetch_err = _git(repo_dir, "fetch", "--quiet")
+    if fetched is not None:
+        sha, _err = _git(repo_dir, "rev-parse", "--verify", ref + "^{commit}")
+        if sha:
+            return (sha, "")
+        return (None, "ref %s is not in %s, even after git fetch there" % (ref, os.path.abspath(str(repo_dir))))
+    return (None, "ref %s is not in %s, and git fetch there failed: %s" % (ref, os.path.abspath(str(repo_dir)), fetch_err))
+
+
 def judge(
     document,
     source,
@@ -333,6 +384,7 @@ def judge(
     cite_roots=None,
     worktree=None,
     gate_only=False,
+    cite_members=None,
 ):
     """Run one judged try, or with gate_only just its gate; return the process exit code.
 
@@ -393,53 +445,21 @@ def judge(
             return 2
         abs_roots.append(os.path.abspath(d))
     cite_roots = abs_roots
-    entry = product.members[member_id]
-    if entry.judge_path:
-        candidate = Path(entry.judge_path)
-        if candidate.is_absolute():
-            repo_dir = str(candidate)
-        else:
-            repo_dir = str(Path(root) / candidate)
-        repo_from = "judge_path"
-    elif entry.host != "local":
-        _error(
-            "member %s is on host %s: set members.%s.judge_path to a clone "
-            "of its repository on this machine"
-            % (member_id, entry.host, member_id)
-        )
+    repo_dir, repo_from, repo_err = _member_repo(product, root, member_id)
+    if repo_err:
+        _error(repo_err)
         return 2
-    elif entry.path:
-        candidate = Path(entry.path)
-        if candidate.is_absolute():
-            repo_dir = str(candidate)
-        else:
-            repo_dir = str(Path(root) / candidate)
-        repo_from = "path"
-    else:
-        if entry.remote:
-            urls, _urls_err = _git(
-                str(root), "config", "--get-regexp", r"^remote\..*\.url$"
-            )
-            known = []
-            for line in (urls or "").splitlines():
-                pair = line.split(None, 1)
-                if len(pair) == 2:
-                    known.append(pair[1].strip())
-            if entry.remote not in known:
-                _error(
-                    "member %s has no path and its remote is not a remote of "
-                    "%s: set members.%s.path or members.%s.judge_path to its "
-                    "clone on this machine"
-                    % (
-                        member_id,
-                        os.path.abspath(str(root)),
-                        member_id,
-                        member_id,
-                    )
-                )
-                return 2
-        repo_dir = str(root)
-        repo_from = "the product root"
+    cite_specs = []
+    for spec in cite_members or []:
+        name, _, at = spec.partition("@")
+        if name not in product.members:
+            _error("--cite-member %s: unknown member %s" % (spec, name))
+            return 2
+        other_dir, _from, other_err = _member_repo(product, root, name)
+        if other_err:
+            _error(other_err)
+            return 2
+        cite_specs.append((name, other_dir, at or "HEAD"))
     try:
         doc_text = Path(document).read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
@@ -456,17 +476,17 @@ def judge(
         if ref is None:
             _error("--worktree %s: %s" % (worktree, snap_err))
             return 2
-    sha, sha_err = _git(repo_dir, "rev-parse", "--verify", ref + "^{commit}")
-    if not sha:
-        fetched, fetch_err = _git(repo_dir, "fetch", "--quiet")
-        if fetched is not None:
-            sha, sha_err = _git(repo_dir, "rev-parse", "--verify", ref + "^{commit}")
-        if not sha:
-            if fetched is None:
-                _error("ref %s is not in %s, and git fetch there failed: %s" % (ref, os.path.abspath(str(repo_dir)), fetch_err))
-            else:
-                _error("ref %s is not in %s, even after git fetch there" % (ref, os.path.abspath(str(repo_dir))))
+    sha, sha_err = _sha_at(repo_dir, ref)
+    if sha_err:
+        _error(sha_err)
+        return 2
+    found = []
+    for name, other_dir, at in cite_specs:
+        other_sha, sha_err = _sha_at(other_dir, at)
+        if sha_err:
+            _error(sha_err)
             return 2
+        found.append((name, other_dir, at, other_sha))
     short = sha[:12]
     if worktree is not None:
         ref = "%s as on disk" % os.path.realpath(worktree)
@@ -499,6 +519,15 @@ def judge(
     code = _ensure_worktree(co_dir, repo_dir, wt_dir, sha, short)
     if code:
         return code
+    member_wts = []
+    for name, other_dir, at, other_sha in found:
+        other_wt = co_dir / "wt" / ("%s-%s" % (name, other_sha[:12]))
+        _mark_used(co_dir, other_wt)
+        code = _ensure_worktree(co_dir, other_dir, other_wt, other_sha, other_sha[:12])
+        if code:
+            return code
+        print("cites also read: member %s at %s (%s)" % (name, at, other_sha[:12]), flush=True)
+        member_wts.append(str(other_wt))
     pruned = _prune_worktrees(co_dir, wt_dir)
     try:
         others = sorted(co_dir.parent.iterdir())
@@ -523,10 +552,10 @@ def judge(
     else:
         module_paths = []
     problems = _gate.check(
-        _gate.document(doc_text), [str(wt_dir)] + list(cite_roots),
+        _gate.document(doc_text), [str(wt_dir)] + member_wts + list(cite_roots),
         max_items=config.judge_max_items(loaded.data),
         disk_roots=list(cite_roots),
-        own=[repo_dir],
+        own=[repo_dir] + [other_dir for _name, other_dir, _at, _sha in found],
     )
     problems.extend(
         _gate.run_modules(
@@ -541,6 +570,8 @@ def judge(
             print(hint)
         if any(isinstance(problem, str) and problem.startswith("cite: ") for problem in problems):
             line = "cites read from: %s (%s at %s)" % (os.path.realpath(str(wt_dir)), ref, short)
+            for other_wt, (name, _dir, at, other_sha) in zip(member_wts, found):
+                line += ", %s (member %s at %s, %s)" % (os.path.realpath(other_wt), name, at, other_sha[:12])
             if cite_roots:
                 line += ", " + ", ".join(os.path.realpath(r) for r in cite_roots) + " (as on disk)"
             print(line)
