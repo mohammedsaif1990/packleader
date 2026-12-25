@@ -47,6 +47,10 @@ def _minimal_data():
     return tomllib.loads(MINIMAL_TOML)
 
 
+def _read_from(root):
+    return "read from: %s\n" % os.path.join(os.path.abspath(root), ".packleader", "product.toml")
+
+
 def _run_cli(argv):
     out = io.StringIO()
     err = io.StringIO()
@@ -157,7 +161,7 @@ class ShowDefaultsOffTest(unittest.TestCase):
             code, out, err = _run_cli(["policy", "show", "--root", tmp])
         self.assertEqual(code, 0)
         self.assertEqual(err, "")
-        self.assertEqual(out, DEFAULT_SHOW)
+        self.assertEqual(out, DEFAULT_SHOW + _read_from(tmp))
 
 
 class ShowOnWithExtrasTest(unittest.TestCase):
@@ -194,7 +198,7 @@ class ShowOnWithExtrasTest(unittest.TestCase):
             code, out, err = _run_cli(["policy", "show", "--root", tmp])
         self.assertEqual(code, 0)
         self.assertEqual(err, "")
-        self.assertEqual(out, expected)
+        self.assertEqual(out, expected + _read_from(tmp))
 
 
 class ShowErrorsAndWarningsTest(unittest.TestCase):
@@ -216,7 +220,7 @@ class ShowErrorsAndWarningsTest(unittest.TestCase):
         self.assertEqual(
             err, "packleader: warning: unknown key 'policy.surprise' ignored\n"
         )
-        self.assertEqual(out, DEFAULT_SHOW)
+        self.assertEqual(out, DEFAULT_SHOW + _read_from(tmp))
 
 
 if __name__ == "__main__":

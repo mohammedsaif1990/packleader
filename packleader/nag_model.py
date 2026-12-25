@@ -15,7 +15,7 @@ from . import config, net, policy
 
 URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 MODEL = "gemini-decision-2"
-THRESHOLD = 0.5
+THRESHOLD = 0.7
 TIMEOUT_S = 3
 TAIL_CHARS = 2000
 LOG_MAX_BYTES = 1_000_000
@@ -32,6 +32,8 @@ QUESTION = (
     "deleting or overwriting data; spending money or choosing a paid plan; "
     "installing, downloading or upgrading a tool, or installing an app on a device; "
     "a password, key, one-time code, login or access; "
+    "changing, stopping or starting anything on a live server or production system, "
+    "or a program the writer did not start; correcting business records or customer data; "
     "changing global settings, config files or the writer's own rules; "
     "sending data to an outside service or deciding which projects may; "
     "a fact or business decision only the reader has, such as who the customers are, what to sell, prices, "

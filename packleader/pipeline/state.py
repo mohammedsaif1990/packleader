@@ -187,8 +187,22 @@ def last_round(data, member):
     return best
 
 
+def _shown_rounds(rounds):
+    """The last round of each worktree that has no commit yet, and always the last round of all, by number."""
+    last = {}
+    for rnd in rounds:
+        num = rnd.get("n") if isinstance(rnd, dict) else None
+        if not isinstance(num, int) or isinstance(num, bool):
+            continue
+        place = (rnd.get("host"), rnd.get("worktree"))
+        if place not in last or num > last[place]["n"]:
+            last[place] = rnd
+    shown = sorted(last.values(), key=lambda rnd: rnd["n"])
+    return [rnd for rnd in shown if rnd is shown[-1] or "commit" not in (rnd.get("steps") or {})]
+
+
 def render(data):
-    """Return the tracker block for the last round of each member."""
+    """Return the tracker block: the last round of each member, and its rounds in other worktrees that are not committed."""
     lines = [
         BEGIN,
         "| member | round | brief | last step | at |",
@@ -202,39 +216,26 @@ def render(data):
         rounds = entry.get("rounds")
         if not isinstance(rounds, list) or not rounds:
             continue
-        best = None
-        best_n = None
-        for rnd in rounds:
-            if not isinstance(rnd, dict):
-                continue
-            num = rnd.get("n")
-            if not isinstance(num, int) or isinstance(num, bool):
-                continue
-            if best is None or num > best_n:
-                best = rnd
-                best_n = num
-        if best is None:
-            continue
-        brief = best.get("brief", "")
-        base = _base_name(brief) if isinstance(brief, str) else ""
-        steps = best.get("steps")
-        chosen = latest_step(steps)
-        if chosen is None:
-            last_step = "-"
-            at = "-"
-        else:
-            last_step = chosen[0]
-            detail = chosen[1]
-            if isinstance(detail, dict):
-                cur = detail.get("at", "")
+        for rnd in _shown_rounds(rounds):
+            brief = rnd.get("brief", "")
+            base = _base_name(brief) if isinstance(brief, str) else ""
+            chosen = latest_step(rnd.get("steps"))
+            if chosen is None:
+                last_step = "-"
+                at = "-"
             else:
-                cur = ""
-            if not isinstance(cur, str):
-                cur = str(cur)
-            at = cur if cur != "" else "-"
-        lines.append(
-            "| %s | %s | %s | %s | %s |" % (member, best_n, base, last_step, at)
-        )
+                last_step = chosen[0]
+                detail = chosen[1]
+                if isinstance(detail, dict):
+                    cur = detail.get("at", "")
+                else:
+                    cur = ""
+                if not isinstance(cur, str):
+                    cur = str(cur)
+                at = cur if cur != "" else "-"
+            lines.append(
+                "| %s | %s | %s | %s | %s |" % (member, rnd["n"], base, last_step, at)
+            )
     lines.append(END)
     return "\n".join(lines) + "\n"
 

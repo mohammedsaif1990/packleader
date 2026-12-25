@@ -144,6 +144,7 @@ def show(root=".") -> int:
         )
     else:
         lines.append("action: ask the owner before opening or merging an MR")
+    lines.append("read from: %s" % os.path.abspath(loaded.path))
     print("\n".join(lines))
     return 0
 

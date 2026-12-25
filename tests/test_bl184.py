@@ -49,9 +49,9 @@ class DeclinedFindingTest(unittest.TestCase):
             with self.subTest(table=table):
                 lines = self._show_lines(table)
                 self.assertGreaterEqual(len(lines), 3)
-                heads = [line.split(":")[0] for line in lines[-3:]]
+                heads = [line.split(":")[0] for line in lines[-4:-1]]
                 self.assertEqual(heads, ["clean", "declined", "action"])
-                declined = lines[-2]
+                declined = lines[-3]
                 self.assertIn(
                     "still counts, until a new review lists it under `suppressed`",
                     declined,
