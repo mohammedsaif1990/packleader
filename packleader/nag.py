@@ -404,7 +404,37 @@ def _questions(text) -> list:
     return found
 
 
-def _already_told(transcript_path, reply) -> bool:
+def _needs(text) -> list:
+    """The word sets of the list lines under a Left (needs you) title."""
+    found = []
+    inside = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if _LIST_RE.match(line):
+            words = set(re.findall(r"\w{4,}", line.lower()))
+            if inside and words:
+                found.append(words)
+        elif line:
+            inside = _NEEDS_RE.match(line) is not None
+    return found
+
+
+def _asks(text) -> list:
+    """The word sets of the question lines and of the Left (needs you) lines."""
+    return _questions(text) + _needs(text)
+
+
+def _only_listed(transcript_path, reply) -> bool:
+    """True when a question was sent back and all this reply asks is Left (needs you) lines an earlier reply held."""
+    if not isinstance(reply, str) or not _needs(reply):
+        return False
+    # Every line of the text is read, not only the last ones.
+    if any(asks for _line, asks, _asked in _question_tail(reply, len(reply))):
+        return False
+    return _already_told(transcript_path, reply, _asks)
+
+
+def _already_told(transcript_path, reply, asks=_questions) -> bool:
     """True when a question was sent back since the owner last wrote and this reply asks nothing new.
 
     A question is new when no single earlier question of the same stretch holds
@@ -435,10 +465,10 @@ def _already_told(transcript_path, reply) -> bool:
             return False
         if texts and texts[0].strip() == reply.strip():
             texts.pop(0)
-        earlier = [words for text in texts for words in _questions(text)]
+        earlier = [words for text in texts for words in asks(text)]
         return all(
             any(2 * len(words & old) >= len(words) for old in earlier)
-            for words in _questions(reply)
+            for words in asks(reply)
         )
     except Exception:
         return False
@@ -513,7 +543,7 @@ def _asks_owner_item(tail, merge_ok=False, push_ok=False, extra=()) -> bool:
     )
 
 
-def _question_tail(text) -> list:
+def _question_tail(text, count=_QUESTION_TAIL) -> list:
     """The last lines of a reply that may ask, without code and footer: (line, asks, asked)."""
     if not isinstance(text, str):
         return []
@@ -543,7 +573,7 @@ def _question_tail(text) -> list:
         elif _DECIDED_RE.match(line) is None and _ASK_RE.search(line):
             asks = asked = True
         kept.append((line, asks, asked))
-    return kept[-_QUESTION_TAIL:]
+    return kept[-count:]
 
 
 def footer_gap(text) -> list:
@@ -696,7 +726,9 @@ def _run_block(stream, home=None, out=None) -> int:
             if answered and not model_on:
                 return 0
             # A question sent back once is not asked about again until the session has worked.
-            told = _already_told(transcript_path, message) and (not worked or bool(_questions(message or "")))
+            told = _already_told(transcript_path, message) and (
+                not worked or bool(_questions(message or "")) or _only_listed(transcript_path, message)
+            )
             if model_on or not told:
                 merge_ok, push_ok = _auto_flags(root)
                 p = None
