@@ -497,8 +497,26 @@ def _open_question(text, merge_ok=False, push_ok=False, extra=()) -> str:
     the owner's to answer and returns "", and so does any question beside it. A
     line that states a decision asks only when it ends with a question mark.
     """
-    if not isinstance(text, str):
+    tail = _question_tail(text)
+    asking = [line for line, asks, _asked in tail if asks]
+    if not asking or _asks_owner_item(tail, merge_ok, push_ok, extra):
         return ""
+    return asking[-1]
+
+
+def _asks_owner_item(tail, merge_ok=False, push_ok=False, extra=()) -> bool:
+    """True when a line of the tail asks about an item that is the owner's to answer."""
+    return any(
+        _owner_line(line, merge_ok, push_ok) or any(_names_item(line, item) for item in extra)
+        for line, _asks, asked in tail
+        if asked
+    )
+
+
+def _question_tail(text) -> list:
+    """The last lines of a reply that may ask, without code and footer: (line, asks, asked)."""
+    if not isinstance(text, str):
+        return []
     kept = []
     fenced = False
     footer = False
@@ -525,15 +543,7 @@ def _open_question(text, merge_ok=False, push_ok=False, extra=()) -> str:
         elif _DECIDED_RE.match(line) is None and _ASK_RE.search(line):
             asks = asked = True
         kept.append((line, asks, asked))
-    tail = kept[-_QUESTION_TAIL:]
-    asking = [line for line, asks, _asked in tail if asks]
-    if not asking or any(
-        _owner_line(line, merge_ok, push_ok) or any(_names_item(line, item) for item in extra)
-        for line, _asks, asked in tail
-        if asked
-    ):
-        return ""
-    return asking[-1]
+    return kept[-_QUESTION_TAIL:]
 
 
 def footer_gap(text) -> list:
@@ -697,6 +707,7 @@ def _run_block(stream, home=None, out=None) -> int:
                         not told
                         and p >= nag_model.THRESHOLD
                         and not _asked_for_choice(transcript_path)
+                        and not _asks_owner_item(_question_tail(message), merge_ok, push_ok, _extra_stops(root))
                         and not (waits and _open_question(message, merge_ok, push_ok, _extra_stops(root)) == "")
                     ):
                         reason = _model_reason(p)
