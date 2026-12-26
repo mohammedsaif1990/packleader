@@ -667,6 +667,25 @@ def cr_precheck(loaded, rnd):
     return _cr_fail_paths(changed, worktree, base_sha)
 
 
+def _recorded_evidence(steps, tree):
+    """The evidence file the round's last verify accepted, while it and the worktree are unchanged."""
+    step = steps.get("verify")
+    if not tree or not isinstance(step, dict) or step.get("tree") != tree:
+        return None
+    red = step.get("red_on_base")
+    if not isinstance(red, dict) or red.get("ok") is not True:
+        return None
+    path = red.get("evidence")
+    if not isinstance(path, str):
+        return None
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return None
+    return path if hashlib.sha256(data).hexdigest() == red.get("sha256") else None
+
+
 def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=None) -> int:
     """Check the round diff for report/test and line-ending rules."""
     return _check(root, batch_dir, member, round_n, no_red, red_evidence, False)
@@ -982,6 +1001,10 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
     red_on_base = None
     red_tail = []
     red_fail = None
+    kept = False
+    if red_evidence is None and not no_red:
+        red_evidence = _recorded_evidence(steps, tree)
+        kept = red_evidence is not None
     if no_red and has_bullets and not all_not_red:
         red_fail = "--no-red refused: the brief has test bullets; pass --red-evidence FILE when the tests run outside test_cmd"
         fails.append(red_fail)
@@ -1002,6 +1025,8 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
     elif not new_tests:
         red_on_base = {"skipped": "no test files changed"}
     elif red_evidence is not None:
+        if kept:
+            hints.append("red evidence kept from the round's last pl verify: %s" % red_evidence)
         ev_data = None
         try:
             with open(red_evidence, "rb") as handle:
