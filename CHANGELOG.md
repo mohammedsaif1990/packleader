@@ -3,6 +3,14 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.33 (2026-12-26)
+
+- With the yes/no model on: on Windows the key is read from the user variable when a process has none, so a background session started before the key was set reaches the model
+- A send-back by the model says its score, the scale and the bar it passed
+- A recorded `--red-evidence` file stands for the next verify of the same tree, so `pl round` no longer fails over a pass
+- `pl policy show` says when the main checkout gives another policy than the file read
+- The review step of `pl drive next` names the command that records it
+
 ## 0.0.32 (2026-12-26)
 
 - With the yes/no model on, `pl nag` no longer sends back a closing question about a release, a delete or another owner item
