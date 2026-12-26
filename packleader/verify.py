@@ -225,7 +225,8 @@ _ECHO_PREFIXES = ("+ ", "> ", "$ ")
 _RESULT_RE = re.compile(
     r"^\s*(?:FAIL\b|not ok\b)"
     r"|\b[1-9]\d* (?:tests? )?(?:failed|FAILED|failures?)\b"
-    r"|\b\w+Error\b|\bERR_[A-Z_]+",
+    r"|\b\w+Error\b|\bERR_[A-Z_]+"
+    r"|^\d+:\d\d(?: [+~]\d+)* -[1-9]\d*: ",
     re.MULTILINE,
 )
 
@@ -252,6 +253,18 @@ def _red_shown(text, new_tests):
         if _names_test(rest, name):
             return True
     return False
+
+
+def _keep_red(batch_dir, member, n, out, red_on_base, hints):
+    """Save the whole output of a red run that showed no failed test, and name the file."""
+    if not red_on_base.get("not_shown"):
+        return
+    path = Path(batch_dir) / ("red_%s_r%s.out" % (member, n))
+    try:
+        path.write_bytes(out or b"")
+    except OSError:
+        return
+    hints.append("the red run's whole output is in %s" % path)
 
 
 def _red_result(rc, out, timed_out, timeout_s, busy_rc, new_tests):
@@ -1019,8 +1032,9 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                 if not _names_test(text, name):
                     missing.append(name)
             if missing:
-                red_fail = "red evidence %s does not name %s" % (
-                    red_evidence, ", ".join(missing),
+                red_fail = (
+                    "red evidence %s does not name %s (its text must hold each of these words: "
+                    "a test file's name without folder and ending)" % (red_evidence, ", ".join(missing))
                 )
                 fails.append(red_fail)
                 red_on_base = {
@@ -1069,6 +1083,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                     )
                     if red_fail:
                         fails.append(red_fail)
+                        _keep_red(batch_dir, member, n, out, red_on_base, hints)
             else:
                 norm_wt = os.path.normpath(worktree)
                 red_path = os.path.join(
@@ -1101,6 +1116,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                         )
                         if red_fail:
                             fails.append(red_fail)
+                            _keep_red(batch_dir, member, n, out, red_on_base, hints)
                     finally:
                         _clear_redbase(worktree, red_path)
     if early and not fails:
