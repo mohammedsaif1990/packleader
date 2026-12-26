@@ -21,6 +21,7 @@ TAIL_CHARS = 2000
 LOG_MAX_BYTES = 1_000_000
 KEY_ENV = "GEMINI_API_KEY"
 MODEL_ENV = "PACKLEADER_NAG_MODEL"
+_USER_VARIABLES = "Environment"
 QUESTION_NAME = "self_ask"
 QUESTION = (
     "Read the whole reply, including closing 'Done / Ongoing / Left' lines and bullet lists. "
@@ -121,13 +122,35 @@ def enabled(root) -> bool:
         return False
 
 
+def api_key() -> str:
+    """The model key: this process's KEY_ENV, else on Windows the user's variable of that name.
+
+    A process started before the variable was set does not have it, and neither does any process it starts.
+    """
+    return os.environ.get(KEY_ENV, "").strip() or _user_variable(KEY_ENV)
+
+
+def _user_variable(name) -> str:
+    """A variable of the Windows user environment as the registry holds it now, else ""."""
+    if os.name != "nt":
+        return ""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _USER_VARIABLES) as handle:
+            value = winreg.QueryValueEx(handle, name)[0]
+    except OSError:
+        return ""
+    return value.strip() if isinstance(value, str) else ""
+
+
 def missing_key_note(root) -> str | None:
     """A line for a session that should ask the model but has no key, else None."""
-    if not enabled(root) or os.environ.get(KEY_ENV, "").strip() != "":
+    if not enabled(root) or api_key() != "":
         return None
     return (
         "Packleader: the yes/no model is switched on here, but this session has no %s, "
-        "so the built-in question check is used; start Claude Code from a terminal that has the key."
+        "so the built-in question check is used; on Windows set it as a user variable, elsewhere start Claude Code from a terminal that has it."
         % KEY_ENV
     )
 
@@ -208,7 +231,7 @@ def ask(text, root, merge_ok=False, push_ok=False, detail=None) -> float | None:
         if not isinstance(text, str) or text.strip() == "":
             _fill("no_text", None)
             return None
-        key = os.environ.get(KEY_ENV, "").strip()
+        key = api_key()
         if key == "":
             _fill("no_key", None)
             return None

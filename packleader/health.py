@@ -322,15 +322,15 @@ def _check_nag_model(root, findings: list, ok: list) -> None:
 
         if not _nag_model.enabled(root):
             return
-        if os.environ.get(_nag_model.KEY_ENV, "").strip() != "":
+        if _nag_model.api_key() != "":
             ok.append("nag-model-key")
             return
         findings.append(
             {
                 "id": "nag-model-key",
                 "level": "warn",
-                "what": "nag.model is gemini but GEMINI_API_KEY is not set in this environment, so pl nag uses the built-in check.",
-                "fix": "Set GEMINI_API_KEY; if you set it after Claude Code started, restart Claude Code: its hooks do not see it until then.",
+                "what": "nag.model is gemini but GEMINI_API_KEY is not set, so pl nag uses the built-in check.",
+                "fix": "Set GEMINI_API_KEY. On Windows set it as a user variable; elsewhere restart Claude Code after setting it.",
             }
         )
     except Exception:
