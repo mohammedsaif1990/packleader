@@ -259,7 +259,7 @@ class T4ModelRouteTest(unittest.TestCase):
                     lines = payload["reason"].splitlines()
                     self.assertEqual(
                         lines[0],
-                        "Packleader: your reply asks the owner something you can decide yourself (read by gemini-decision-2, p=0.90).",
+                        "Packleader: your reply asks the owner something you can decide yourself (gemini-decision-2 scores this 0.90 on 0 to 1; 0.50 or more sends a reply back).",
                     )
                     self.assertEqual(
                         lines[1:],

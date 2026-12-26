@@ -579,10 +579,15 @@ def _decide_reason(question) -> str:
     return "\n".join(lines)
 
 
+def _score(p, bar) -> str:
+    """The yes/no model's score in plain words: what it is out of, and the bar it passed."""
+    return "%s scores this %.2f on 0 to 1; %.2f or more sends a reply back" % (nag_model.MODEL, p, bar)
+
+
 def _model_reason(p) -> str:
     return "\n".join(
         [
-            "Packleader: your reply asks the owner something you can decide yourself (read by %s, p=%.2f)." % (nag_model.MODEL, p)
+            "Packleader: your reply asks the owner something you can decide yourself (%s)." % _score(p, nag_model.THRESHOLD)
         ]
         + _decide_reason("").splitlines()[1:]
     )
@@ -590,7 +595,7 @@ def _model_reason(p) -> str:
 
 def _work_reason(p) -> str:
     return "\n".join(
-        ["Packleader: your reply leaves work you can do now (read by %s, p=%.2f). Do it now." % (nag_model.MODEL, p)]
+        ["Packleader: your reply leaves work you can do now (%s). Do it now." % _score(p, nag_model.WORK_THRESHOLD)]
         + _KEEP_GOING.split("\n")[1:]
     )
 
