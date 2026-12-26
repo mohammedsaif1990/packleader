@@ -3,6 +3,18 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.32 (2026-12-26)
+
+- With the yes/no model on, `pl nag` no longer sends back a closing question about a release, a delete or another owner item
+- `pl nag` leaves a session to wait when it waits on running work and a question already asked of you, and its third stop check asks for one line above the footer
+- `pl verify`: Flutter failures count in the red run, the output of a red run it cannot read is kept, and the evidence message says what the file must hold
+- `pl verify` flags a `[REDACTED]` that the brief does not hold, and checks a briefed diff hunk by hunk
+- `pl judge run` and `pl judge gate` read another member at its own ref with `--cite-member ID[@REF]`; the ref is read before a folder of the same checkout, and quoted code is no longer read as a file cite
+- After `pl job stop`, a round is no longer left RUNNING
+- A failed implementer says why and names its output file
+- `pl guard-ask` shows a refused question when it is asked again, however much later
+- Clearer messages: a refused member path, a switched-on yes/no model without a key (`pl rules show`), and a failed install that was repaired since
+
 ## 0.0.31 (2026-12-25)
 
 - `pl upgrade install` no longer leaves the tool half-removed: it gives uv the Python the tool runs on, on Windows waits until no `pl` runs before each step, and ends with a plain `--force`. The fix applies to upgrades started by 0.0.31 and later
