@@ -87,6 +87,25 @@ def effective(data, user_auto=None) -> dict:
     }
 
 
+def _other_checkout(root, user_auto, policy) -> str:
+    """A note when the main checkout's product.toml gives another policy than this worktree's, else ""."""
+    from . import worktree
+    here = os.path.abspath(str(root))
+    main = worktree.main_folder(here)
+    if os.path.normcase(main) == os.path.normcase(here):
+        return ""
+    loaded = config.load(main)
+    if loaded.errors:
+        return ""
+    there = effective(loaded.data, user_auto)
+    differing = [key for key in policy if policy[key] != there[key]]
+    if not differing:
+        return ""
+    return "note: the main checkout's %s differs in %s; this worktree's file was read" % (
+        os.path.abspath(loaded.path), ", ".join(differing),
+    )
+
+
 def show(root=".") -> int:
     """Print the effective policy for the pack at ``root``."""
     loaded = config.load(root)
@@ -149,6 +168,9 @@ def show(root=".") -> int:
         )
     else:
         lines.append("action: ask the owner before opening or merging an MR")
+    note = _other_checkout(root, user_auto, policy)
+    if note:
+        lines.append(note)
     lines.append("read from: %s" % os.path.abspath(loaded.path))
     print("\n".join(lines))
     return 0
