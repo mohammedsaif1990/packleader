@@ -55,7 +55,8 @@ def next_step(batch, member, n, rnd, stopped, root):
             return {
                 "action": "review",
                 "command": None,
-                "why": "round committed; run the review of the commit",
+                "why": "round committed; run the review of the commit, then record it with "
+                "pl drive review %s --from FILE (the review JSON; without one, --real COUNT)" % where,
             }
         review = steps.get("review")
         if isinstance(review, dict) and review.get("decision") in ("fix", "stall"):

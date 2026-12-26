@@ -259,7 +259,7 @@ requests, so it cannot enforce it.
 | `pl gate`, `pl verify`, `pl commit`, `pl round` | Prove and commit a round |
 | `pl left` | Every batch still open: a planned batch with no round, a round not committed. Add a line `Closed: <why>` to a plan.md to close a batch that will get no round. Exit 1 while any remain. |
 | `pl rebase` | Record a round's new base after you rebase its worktree. When you moved the worktree to a newer base and did not run it, `pl verify` stops and `pl commit` refuses, and both name the `pl rebase` line to run. When the old base is not in the new history, for example a scratch commit, name the new one with `--onto COMMIT`; HEAD of the worktree must be that commit. |
-| `pl drive next`, `stop`, `resume`, `judge`, `review`, `log`, `blocked` | Name the next step of a round from its `state.json` (put, implement, wait, fix, round, review, triage, done); `stop` writes a marker that makes it say `stopped` until `resume`; judge, review and log decide and record the two loops; blocked waits for a machine block to clear |
+| `pl drive next`, `stop`, `resume`, `judge`, `review`, `log`, `blocked` | Name the next step of a round from its `state.json` (put, implement, wait, fix, round, review, triage, done); `stop` writes a marker that makes it say `stopped` until `resume`; judge, review and log decide and record the two loops; blocked waits for a machine block to clear; the why line of the review step names the pl drive review command that records it |
 | `pl job start`, `state`, `stop`, `list`; `pl watch`, `pl wait`, `pl waitfor`, `pl status` | Background jobs |
 | `pl policy show`, `verdict` | The merge policy |
 | `pl rules show`, `install`, `check` | The rules block in `CLAUDE.md` |
