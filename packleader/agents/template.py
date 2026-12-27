@@ -380,6 +380,9 @@ class RunResult:
     detail: str = ""
 
 
+_SLEPT_S = 300.0  # a poll that comes this late means the machine was suspended
+
+
 def run_and_wait(
     root,
     tpl,
@@ -400,7 +403,7 @@ def run_and_wait(
     watch=None,
     watch_every_s=30.0,
 ) -> RunResult:
-    """Render ``tpl``, start it and poll until it ends or ``timeout_s`` kills it. ``watch(job_id)``, when given, runs every ``watch_every_s`` seconds; a non-empty reason stops the job."""
+    """Render ``tpl``, start it and poll until it ends or ``timeout_s`` kills it. ``watch(job_id)``, when given, runs every ``watch_every_s`` seconds; a non-empty reason stops the job. Time the machine was suspended does not count."""
     limit = tpl.timeout_s if timeout_s is None else timeout_s
     if limit <= 0:
         raise AgentError("timeout must be positive")
@@ -422,7 +425,7 @@ def run_and_wait(
     )
     if on_start is not None:
         on_start(job_id)
-    last_watch = t0
+    last_watch = last = t0
     while True:
         current = jobs.state(root, job_id)
         if current.name != "RUNNING":
@@ -430,7 +433,13 @@ def run_and_wait(
                 job_id, current.name, current.rc, clock() - t0, False,
                 detail=current.detail,
             )
-        if clock() - t0 >= limit:
+        now = clock()
+        if now - last > poll_s + _SLEPT_S:
+            # The machine was suspended: Windows counts that in the monotonic clock.
+            t0 += now - last - poll_s
+            last_watch += now - last - poll_s
+        last = now
+        if now - t0 >= limit:
             try:
                 jobs.stop(root, job_id)
             except jobs.JobError:

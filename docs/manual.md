@@ -224,6 +224,8 @@ pl job list and pl status ask each host once, for about 15 seconds. pl job list 
 
 When the host of a remote job gives no answer for 15 minutes, pl wait and pl watch end with a LOST line and exit code 6. The job may still run there: run the same pl wait again.
 
+A judge or implementer run is stopped when its time limit is up (the agent's `timeout_s`, or `pl judge run --timeout`). Time the machine was asleep does not count.
+
 ## Policy
 
 ```sh

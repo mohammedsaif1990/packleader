@@ -733,7 +733,8 @@ def judge(
         _error(exc)
         return 2
     if result.state != "DONE":
-        print("RESULT: fail job %s" % result.state)
+        why = "timed out" if result.timed_out else result.detail
+        print("RESULT: fail job %s%s" % (result.state, " (%s)" % why if why else ""))
         print(VOID_NOTE)
         history.append(
             {

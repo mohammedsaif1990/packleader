@@ -234,12 +234,18 @@ def start(alias, job_id, argv, cwd, host_dir=None) -> int:
         cd_line = 'cd /d "%USERPROFILE%"'
     else:
         cd_line = 'cd /d "%s"' % cwd
+    # The command runs in a cmd of its own: a .cmd or .bat named without `call` never gives
+    # control back, and neither does `exit`, so the exit code would never be written.
     body_lines = [
         "@echo off",
-        cd_line,
-        '%s > "%%~dp0%s.out" 2>&1' % (cmdline, job_id),
+        'if "%~1"=="run" goto run',
+        'cmd /d /v:off /s /c ""%%~f0" run" > "%%~dp0%s.out" 2>&1' % job_id,
         '> "%%~dp0%s.rc" echo %%ERRORLEVEL%%' % job_id,
         '> "%%~dp0%s.done" echo done' % job_id,
+        "exit /b",
+        ":run",
+        cd_line,
+        cmdline,
     ]
     script_lines = [
         "New-Item -ItemType Directory -Force -Path $d | Out-Null",

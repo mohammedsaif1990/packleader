@@ -595,6 +595,8 @@ def state(root, job_id: str) -> JobState:
         if present and value is not None:
             return JobState("DONE", value, "")
         return JobState("DIED", None, "bad rc file")
+    if (jobs_dir / (job_id + ".stopped")).exists():
+        return JobState("DIED", None, "stopped by pl")
     if pid_alive(pid):
         return JobState("DIED", None, "pid reused")
     return JobState("DIED", None, "no process")
