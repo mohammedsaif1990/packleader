@@ -169,6 +169,7 @@ is called, a program (`pl judge gate`) checks the form of the brief and refuses 
   clause that says why the test fails on the code as it is today;
   a test that passes on the base on purpose says "Regression guard (passes on base)" or "Red on base: none" instead.
 - a list line under `## Tests` names a Do item, as in `(Do 1)`, but does not start like a test bullet: it is not read as a test, and the problem names the line.
+- a `## Do` item is named by no test bullet and by no "No test: Do N because ..." line; a range such as `(Do 1-3)` or `Do 2 to 4` names every item in it.
 - every file the `## Do` list names in backticks is a test file (a path with a `tests`, `test`, `__tests__` or `spec` folder, a name that starts with `test_`, or one that ends `_test`, `.test` or `.spec` before its extension) and the brief does not say "test-only round" or "tests only"; an implementation brief must name the production file it changes.
 - a phrase points at another rule instead of stating it (for example "mirrors"); the problem names the line and the phrase, and lines in a fenced block, such as a quoted diff, are skipped;
 - a `file:line` cite does not resolve in the repository (`pl judge cites` runs this check alone). A cite may leave out the first folders of a path when only one file ends with the rest; when several do, the problem lists them.

@@ -34,6 +34,10 @@ INVENTORY_NAMES = (
 BULLET_START = re.compile(r"^- (?:\*\*)?(T\d+[a-z]?)\b")
 LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s")
 DO_MENTION = re.compile(r"\(Do\s+\d")
+# "Do" and the numbers after it: "Do 1", "Do 1, 3", "Do 1-3", "Do 1 to Do 3".
+_DO_LIST = re.compile(r"\bDo\s+\d+(?:(?:\s*(?:,|-)\s*|\s+(?:and|to)\s+)(?:Do\s+)?\d+)*\b")
+_DO_RANGE = re.compile(r"\b(\d+)(?:\s*-\s*|\s+to\s+)(?:Do\s+)?(\d+)\b")
+_DO_RANGE_MAX = 50
 
 POINTER_RE = re.compile(
     r"\b(same\s+(rule|way|check|logic|handling)\s+as"
@@ -65,6 +69,18 @@ def document(text):
                 out += "\n"
             return out
     return text
+
+
+def _numbers(hit):
+    first, last = int(hit.group(1)), int(hit.group(2))
+    if not first < last <= first + _DO_RANGE_MAX:
+        return hit.group(0)
+    return ", ".join(str(num) for num in range(first, last + 1))
+
+
+def spread_do(text):
+    """The text with each range of Do numbers written out, so "Do 1-3" names 1, 2 and 3."""
+    return _DO_LIST.sub(lambda hit: _DO_RANGE.sub(_numbers, hit.group(0)), text)
 
 
 def _section(lines, head_re):
@@ -235,12 +251,12 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=(), own=()):
                 steps.append(hit.group(1))
         for num in steps:
             cover = re.compile(r"\(Do[^)]*\b" + num + r"\b[^)]*\)")
-            seen = any(cover.search(btext) for _, btext in bullets)
+            seen = any(cover.search(spread_do(btext)) for _, btext in bullets)
             if not seen:
                 note = re.compile(
                     r"^\s*(?:[-*]\s+)?(?:UNVERIFIED|No test)\s*:?\s*Do\b.*\b" + num + r"\b"
                 )
-                seen = any(note.search(line) for line in lines)
+                seen = any(note.search(spread_do(line)) for line in lines)
             if not seen:
                 problems.append(
                     'Do %s has no test: name it "(Do %s)" in a test bullet, '

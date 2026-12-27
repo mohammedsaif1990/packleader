@@ -410,7 +410,7 @@ def _evidence_files(brief_text, new_tests):
             steps.setdefault(num, []).append(line)
     waived = set()
     for line in lines:
-        hit = _NO_TEST_RE.match(line)
+        hit = _NO_TEST_RE.match(_judge_gate.spread_do(line))
         if hit:
             waived.update(re.findall(r"\b\d+\b", hit.group(1)))
     bullets = "\n".join(text for _, text in _judge_gate._bullets(lines))
