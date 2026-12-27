@@ -68,6 +68,8 @@ _LEFT_RE = re.compile(r"^\W*Left" + blocks.LABEL_END, re.IGNORECASE | re.MULTILI
 _NEEDS_RE = re.compile(r"^\W*Left\W*\(needs you[^()\n]*\)\W*:", re.IGNORECASE | re.MULTILINE)
 _ONGOING_RE = re.compile(r"^\W*Ongoing" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
 _LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+# The id a backlog item starts with, as BL-12 (BL-237).
+_ITEM_ID_RE = re.compile(r"\W*([A-Z][A-Za-z0-9]*-\d+)\b")
 _ASK_RE = re.compile(
     r"\b(?:let me know|tell me which|your call|up to you|go-ahead|your go|your approval)\b"
     r"|(?:^\W*|[.!?:;,]\W+|\bplease )tell me (?:if|whether|what|how)\b",
@@ -597,6 +599,33 @@ def _waits_on_owner(text) -> bool:
     return left > 0 and left == len(_NEEDS_RE.findall(text)) and _ONGOING_RE.search(text) is not None
 
 
+def _under_way(message) -> str:
+    """The text of the reply's Ongoing blocks: each title line and the list under it."""
+    taken: list = []
+    inside = listed = False
+    for line in message.splitlines():
+        if _ONGOING_RE.match(line):
+            inside, listed = True, False
+            taken.append(line)
+        elif inside and line.strip() and (line[0].isspace() or _LIST_RE.match(line)):
+            listed = True
+            taken.append(line)
+        elif line.strip() or listed:
+            inside = False
+    return "\n".join(taken)
+
+
+def _not_under_way(items, message) -> list:
+    """The open items whose id the reply does not list under Ongoing."""
+    busy = _under_way(message)
+    kept = []
+    for item in items:
+        found = _ITEM_ID_RE.match(item)
+        if found is None or not re.search(r"\b%s\b" % found.group(1), busy):
+            kept.append(item)
+    return kept
+
+
 def _decide_reason(question) -> str:
     shown = question
     if len(shown) > _QUESTION_SHOWN:
@@ -824,6 +853,8 @@ def _run_block(stream, home=None, out=None) -> int:
             return 0
         if running and isinstance(message, str) and _ALL_WAIT_RE.search(message):
             return 0
+        if running and isinstance(message, str):
+            left = _not_under_way(left, message)
         if running and no_work:
             more = ""  # nothing to start while the work runs: no three things, no fresh count
         if not left:
