@@ -167,6 +167,15 @@ def run_role(
             if res.state == "RUNNING":
                 detail += " (job %s could not be stopped)" % res.job_id
             return RoleResult("FAILED", name, model, detail, tuple(attempts))
+        if res.state == "LOST":
+            # No next agent: it would edit the same files as the job that may still run.
+            attempts.append(Attempt(name, model, "lost", res.job_id))
+            detail = (
+                "%s: lost the connection to the host (%s); job %s may still be running there: "
+                "wait for it with `pl wait %s` or stop it with `pl job stop %s` before another round"
+                % (name, res.detail, res.job_id, res.job_id, res.job_id)
+            )
+            return RoleResult("FAILED", name, model, detail, tuple(attempts))
         if res.timed_out:
             attempts.append(Attempt(name, model, "timeout", res.job_id))
             if res.state == "RUNNING":

@@ -381,6 +381,8 @@ class RunResult:
 
 
 _SLEPT_S = 300.0  # a poll that comes this late means the machine was suspended
+_LOST_S = 600.0  # a host job that cannot be read for this long is given up as LOST (BL-239)
+_LOST_POLL_S = 15.0
 
 
 def run_and_wait(
@@ -426,9 +428,16 @@ def run_and_wait(
     if on_start is not None:
         on_start(job_id)
     last_watch = last = t0
+    lost_at = None
+    lost = ""
     while True:
-        current = jobs.state(root, job_id)
-        if current.name != "RUNNING":
+        try:
+            current = jobs.state(root, job_id)
+        except jobs.JobError as exc:
+            if host is None:
+                raise
+            current, lost = None, str(exc)
+        if current is not None and current.name != "RUNNING":
             return RunResult(
                 job_id, current.name, current.rc, clock() - t0, False,
                 detail=current.detail,
@@ -438,7 +447,18 @@ def run_and_wait(
             # The machine was suspended: Windows counts that in the monotonic clock.
             t0 += now - last - poll_s
             last_watch += now - last - poll_s
+            if lost_at is not None:
+                lost_at += now - last - poll_s
         last = now
+        if current is None:
+            # The job on the host goes on without the connection, so one failed read ends nothing.
+            if lost_at is None:
+                lost_at = now
+            if now - lost_at >= _LOST_S or now - t0 >= limit:
+                return RunResult(job_id, "LOST", None, now - t0, False, detail=lost)
+            sleep(max(poll_s, _LOST_POLL_S))
+            continue
+        lost_at = None
         if now - t0 >= limit:
             try:
                 jobs.stop(root, job_id)

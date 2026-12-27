@@ -247,6 +247,28 @@ def _to_lf(loaded, rnd):
 _ended_try = rounds.ended_try
 
 
+def _live_job(root, earlier):
+    """The job of the failed try that is still running, or may be; else None (BL-239)."""
+    attempts = earlier.get("attempts") if isinstance(earlier, dict) else None
+    last = attempts[-1] if isinstance(attempts, list) and attempts else None
+    if not isinstance(last, dict) or not last.get("job"):
+        return None
+    job = last["job"]
+    try:
+        return job if jobs.state(root, job).name == "RUNNING" else None
+    except (jobs.JobError, OSError) as exc:
+        # A job that cannot be read is not known to have ended.
+        return None if str(exc).startswith("unknown job") else job
+
+
+def _live_error(member, n, job) -> None:
+    _error(
+        "round %s of %s: job %s of the failed try may still be running; wait for it (pl wait %s) "
+        "or stop it (pl job stop %s), then run this again; with its host gone for good, put the brief "
+        "again for a new round" % (n, member, job, job, job)
+    )
+
+
 def start(root, batch_dir, member=None, round_n=None) -> int:
     """Start a detached implementer run on a put round; return exit code."""
     loaded = config.load(root)
@@ -293,6 +315,10 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
                 "round %s of %s is already committed; "
                 "put the brief again for a new round" % (n, member)
             )
+            return 2
+        live = _live_job(root, earlier)
+        if live is not None:
+            _live_error(member, n, live)
             return 2
     root_abs = os.path.abspath(str(root))
     batch_abs = os.path.abspath(batch)
@@ -448,6 +474,10 @@ def accept(root, batch_dir, member=None, round_n=None) -> int:
             "round %s of %s: the implement step is %s, not FAILED; "
             "nothing to accept" % (n, member, outcome)
         )
+        return 2
+    live = _live_job(root, current)
+    if live is not None:
+        _live_error(member, n, live)
         return 2
     host_name = rnd.get("host")
     if host_name:
