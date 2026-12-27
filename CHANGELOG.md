@@ -3,6 +3,16 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.34 (2026-12-27)
+
+- A `.cmd` or `.bat` implementer on a remote Windows host is no longer reported DIED: the host wrapper waits for it and records its exit code
+- A judge or implement job is no longer timed out by time the machine slept, and a failed or stopped job says why
+- A range of Do numbers, such as `Do 2-4`, covers every step inside it
+- The accept refusal names the implementer report that `--accept` needs
+- With the yes/no model on, an owner item that stays listed is not sent back again after more work
+- With the yes/no model on, while a task or job runs and the model reads no work left, `pl nag` drops its three-things reminder
+- While work runs, `pl nag` does not offer an item the reply lists under Ongoing as the next one to start, and reads "nothing else can start until ..." as waiting
+
 ## 0.0.33 (2026-12-26)
 
 - With the yes/no model on: on Windows the key is read from the user variable when a process has none, so a background session started before the key was set reaches the model
