@@ -436,6 +436,13 @@ def accept(root, batch_dir, member=None, round_n=None) -> int:
             "wait for it to end" % (n, member, current.get("job"))
         )
         return 2
+    if outcome == "DONE":
+        # A round script may accept every round; on a good one there is nothing to say sorry for (BL-240).
+        print(
+            "round %s of %s: the implement step is already DONE; "
+            "nothing to accept" % (n, member)
+        )
+        return 0
     if outcome != "FAILED":
         _error(
             "round %s of %s: the implement step is %s, not FAILED; "

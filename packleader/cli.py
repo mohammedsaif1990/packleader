@@ -618,6 +618,17 @@ def _print_tail(root, job_id) -> None:
         print(line, file=sys.stderr)
 
 
+def _line_buffered() -> None:
+    """Write stdout a line at a time, so output sent to a file or a pipe shows while a command runs."""
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is None:
+        return
+    try:
+        reconfigure(line_buffering=True)
+    except (OSError, ValueError):
+        pass
+
+
 def _utf8_streams() -> None:
     """Read stdin and write stdout and stderr as UTF-8, replacing what cannot be coded.
 
@@ -638,6 +649,7 @@ def _utf8_streams() -> None:
 def entry(argv=None) -> int:
     """Console entry point: register the hook, then run the CLI."""
     _utf8_streams()
+    _line_buffered()
     try:
         if os.environ.get("PACKLEADER_NO_HOOK") != "1" and install_check.status() == "release":
             from . import rules as _rules_hook

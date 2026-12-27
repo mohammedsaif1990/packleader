@@ -51,7 +51,8 @@ _KEEP_GOING = "\n".join(
 _FOOTER_REASON = (
     "Packleader: your reply has no footer. End it with titled bullet lists in this order: each title alone on its"
     " line, one item per bullet, a block with nothing in it left out: **Left (needs you):**, **Left (mine):**,"
-    " **Ongoing:**, **Done:**, **Decided:** (what, and why). Do not repeat the reply; send only the footer."
+    " **Ongoing:**, **Done:**, **Decided:** (what, and why). Do not repeat the reply; send only the footer, with"
+    " nothing above it but a line asked for here."
 )
 # The owner asked to be offered the choice, so a closing question is wanted (BL-206).
 _CHOICE_RE = re.compile(
@@ -735,6 +736,13 @@ def _run_block(stream, home=None, out=None) -> int:
             backlog_path = backlog_env
         else:
             backlog_path = os.path.join(root, "BACKLOG.md")
+        message = data.get("last_assistant_message")
+        if (
+            isinstance(message, str)
+            and re.search(r"\w", message) is None
+            and _pending_tasks(data.get("transcript_path")) > 0
+        ):
+            return 0  # a reply without a word while work runs: the answer to a check (BL-240)
         more = ""
         if worked and (
             os.path.exists(backlog_path)

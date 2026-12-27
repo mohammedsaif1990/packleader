@@ -140,15 +140,16 @@ class AcceptTest(unittest.TestCase):
                 outcome="DONE", job="j-1",
             )
             state.save(batch, data)
-            code, _, err = _run_cli(
+            code, out, err = _run_cli(
                 ["implement", batch, "--root", root, "--accept"]
             )
-            self.assertEqual(code, 2)
+            self.assertEqual(code, 0)
             self.assertIn(
-                "the implement step is DONE, not FAILED; "
+                "the implement step is already DONE; "
                 "nothing to accept",
-                err,
+                out,
             )
+            self.assertEqual(err, "")
             data = state.load(batch)
             for rnd in data["members"]["app"]["rounds"]:
                 if rnd["n"] == 1:
