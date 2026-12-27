@@ -452,10 +452,9 @@ def accept(root, batch_dir, member=None, round_n=None) -> int:
     workdir = rnd.get("worktree") or root
     report_rel = ".packleader/run/report_%s_r%s.md" % (member, n)
     if _report_text(workdir, host, report_rel) is None:
-        if outside:
-            advice = "write the report there first, or run pl implement"
-        else:
-            advice = "run pl implement again to retry it"
+        advice = "write the report there first, or run pl implement"
+        if not outside:
+            advice += " again to retry it"
         _error(
             "round %s of %s: no implementer report at %s in %s; %s"
             % (n, member, report_rel, workdir, advice)

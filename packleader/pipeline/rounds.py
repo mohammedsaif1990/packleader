@@ -111,6 +111,13 @@ def ended_try(root, earlier):
     return None
 
 
+def _accept_note(n, member) -> str:
+    """What `--accept` needs, said wherever it is offered."""
+    return " (--accept needs the report .packleader/run/report_%s_r%s.md; write it first if there is none)" % (
+        member, n
+    )
+
+
 def implement_refusal(steps, n, member, root=None):
     """Return the text that refuses a round whose implement step is not done, else None.
 
@@ -132,13 +139,13 @@ def implement_refusal(steps, n, member, root=None):
             "round %s of %s: the implement step FAILED (%s); "
             "run pl implement again to retry it, or pl implement "
             "--accept to keep work you have checked" % (n, member, ended)
-        )
+        ) + _accept_note(n, member)
     if outcome == "FAILED":
         return (
             "round %s of %s: the implement step FAILED; "
             "run pl implement again to retry it, or pl implement "
             "--accept to keep work you have checked" % (n, member)
-        )
+        ) + _accept_note(n, member)
     if outcome == "RUNNING":
         job = current.get("job")
         tail = " (job %s)" % job if isinstance(job, str) and job != "" else ""

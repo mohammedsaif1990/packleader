@@ -33,7 +33,8 @@ class RefusalTest(unittest.TestCase):
         self.assertEqual(
             text,
             "round 1 of app: the implement step FAILED (job j-1 died before it finished (no process)); "
-            "run pl implement again to retry it, or pl implement --accept to keep work you have checked",
+            "run pl implement again to retry it, or pl implement --accept to keep work you have checked "
+            "(--accept needs the report .packleader/run/report_app_r1.md; write it first if there is none)",
         )
 
     def test_bl209_t2_a_live_job_and_a_call_without_root_still_wait(self):
