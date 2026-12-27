@@ -59,7 +59,9 @@ _CHOICE_RE = re.compile(
     re.IGNORECASE,
 )
 _ALL_WAIT_RE = re.compile(
-    r"(?<!not )\b(?:every|all|each)\b[^.\n]{0,40}\bopen\b[^.\n]{0,80}\b(?:depend|wait)", re.IGNORECASE
+    r"(?<!not )\b(?:every|all|each)\b[^.\n]{0,40}\bopen\b[^.\n]{0,80}\b(?:depend|wait)"
+    r"|\bnothing (?:else |more )?can (?:start|run|go on|be done) (?:until|before)\b",
+    re.IGNORECASE,
 )
 # The footer of a session that waits: running work, an owner item, and no other Left block (BL-214).
 _LEFT_RE = re.compile(r"^\W*Left" + blocks.LABEL_END, re.IGNORECASE | re.MULTILINE)
@@ -716,6 +718,7 @@ def _run_block(stream, home=None, out=None) -> int:
             out.write(json.dumps({"decision": "block", "reason": text}) + "\n")
             return 0
 
+        no_work = False  # the model read the reply and found nothing the session could start
         if os.environ.get("PACKLEADER_NO_DECIDE") != "1" and (
             os.path.exists(backlog_path)
             or os.path.isfile(os.path.join(root, ".packleader", "product.toml"))
@@ -738,6 +741,7 @@ def _run_block(stream, home=None, out=None) -> int:
                 reason = ""
                 if p is not None:
                     p_work = detail.get("work")
+                    no_work = p_work is not None and p_work < nag_model.WORK_THRESHOLD
                     waits = _waits_on_owner(message) and _pending_tasks(transcript_path) > 0
                     # While such a session waits, only a question the word list also reads as its own is sent back.
                     if (
@@ -820,8 +824,10 @@ def _run_block(stream, home=None, out=None) -> int:
             return 0
         if running and isinstance(message, str) and _ALL_WAIT_RE.search(message):
             return 0
+        if running and no_work:
+            more = ""  # nothing to start while the work runs: no three things, no fresh count
         if not left:
-            if running and isinstance(message, str) and _waits_on_owner(message):
+            if not more or (running and isinstance(message, str) and _waits_on_owner(message)):
                 return 0
             return _send(more)
         session_id = _session_id(data)
