@@ -983,6 +983,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
             lambda path: _text_at(None, path),
             lambda path: _text_at(base_sha, path),
         ))
+        flags.extend(verify_given.beside(brief_text, changed, hunks, lambda path: _text_at(base_sha, path)))
         flags.extend(verify_tests.lost_flags(
             brief_text,
             {

@@ -11,6 +11,10 @@ NEAR = 0.7
 SHOWN = 3
 _FENCE_RE = re.compile(r"^\s*(?:[-*+]\s+)?(`{3,}|~{3,})\s*([\w+-]*)")
 _LEFT_OUT_RE = re.compile(r"\u2026|(?:^|\s)[+]?\.\.\.(?:\s|$)")
+# A file name, or a line of the file named last: ":12", ":12-14", "line 12", "lines 12-14", "lines 12 to 14".
+_SPOT_RE = re.compile(
+    r"([\w./-]+\.[a-z]\w*)|(?::|\blines?\s+)(\d+)(?:\s*(?:-|to\b)\s*(\d+))?", re.IGNORECASE
+)
 
 
 def _blocks(lines) -> list:
@@ -180,4 +184,58 @@ def flags(brief_text, paths, now, base) -> list:
             "%s: not as the brief gives it: %d of %d lines of the block at brief line %d differ: %s"
             % (path, len(missing), len(texts), block[0][0], shown)
         )
+    return found
+
+
+def _spots(text) -> list:
+    """Return (file, first, last) for every line or range of lines that a brief names."""
+    found = []
+    name = None
+    for match in _SPOT_RE.finditer(text):
+        if match.group(1):
+            name = match.group(1)
+            while name.startswith("./"):
+                name = name[2:]
+        elif name:
+            first = int(match.group(2))
+            last = int(match.group(3) or first)
+            found.append((name, min(first, last), max(first, last)))
+    return found
+
+
+def beside(brief_text, changed, hunks, base) -> list:
+    """One flag for each change that takes a line away next to the lines the brief names (BL-250).
+
+    `changed` and `hunks` are what verify read from the diff; `base(path)` gives a file's text before
+    the round, or None. A line that the change writes again, or that the brief quotes, is no slip.
+    """
+    text = brief_text.replace("\\", "/")
+    spots = _spots(text)
+    found = []
+    for path in sorted(hunks):
+        entry = changed.get(path)
+        if entry is None or entry["binary"]:
+            continue
+        named = set()
+        for name, first, last in spots:
+            if path == name or path.endswith("/" + name):
+                named.update(range(first, min(last, first + 5000) + 1))
+        old = None
+        for start, count in hunks[path]:
+            gone = range(start, start + count)
+            extra = [number for number in gone if number not in named]
+            if not extra or len(extra) == len(gone):
+                continue
+            if old is None:
+                old = (base(path) or "").split("\n")
+                kept = {line.decode("utf-8", errors="replace").strip() for line in entry["added_lines"]}
+            if len(gone) >= len(old) - 1:  # the whole file went
+                continue
+            lines = [(number, old[number - 1].strip()) for number in extra if number <= len(old)]
+            lines = [(number, line) for number, line in lines if line and line not in kept and line not in brief_text]
+            if lines:
+                shown = "; ".join("line %d `%s`" % (number, line[:80]) for number, line in lines[:SHOWN])
+                if len(lines) > SHOWN:
+                    shown += " and %d more" % (len(lines) - SHOWN)
+                found.append("%s: removed next to the lines the brief names, and not quoted there: %s" % (path, shown))
     return found
