@@ -464,7 +464,7 @@ class T11WindowsScheduleTest(unittest.TestCase):
                     ],
                 )
                 self.assertEqual(argv[8], "/TR")
-                self.assertIn(sys.executable, argv[9])
+                self.assertIn(str(Path(sys.executable).parent), argv[9])
                 self.assertTrue(argv[9].endswith("-m packleader nag scan --notify"))
                 self.assertEqual(argv[10], "/F")
                 first = out.getvalue().splitlines()[0]

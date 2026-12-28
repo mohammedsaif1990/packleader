@@ -629,6 +629,13 @@ def _line_buffered() -> None:
         pass
 
 
+def _missing_streams() -> None:
+    """Give stdout and stderr a sink when there is none, as under `pythonw.exe`."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
+
 def _utf8_streams() -> None:
     """Read stdin and write stdout and stderr as UTF-8, replacing what cannot be coded.
 
@@ -648,6 +655,7 @@ def _utf8_streams() -> None:
 
 def entry(argv=None) -> int:
     """Console entry point: register the hook, then run the CLI."""
+    _missing_streams()
     _utf8_streams()
     _line_buffered()
     try:

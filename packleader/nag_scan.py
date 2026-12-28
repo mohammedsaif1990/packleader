@@ -207,6 +207,7 @@ def notify(title, text):
                 text=True,
                 check=False,
                 timeout=30,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         elif platform == "darwin":
             result = subprocess.run(
@@ -325,7 +326,13 @@ def run_scan(home=None, idle_minutes=IDLE_DEFAULT, max_age_hours=MAX_AGE_DEFAULT
 
 
 def _scheduled_cmd():
-    return [sys.executable, "-m", "packleader", "nag", "scan", "--notify"]
+    """The command the OS runs; on Windows with `pythonw.exe` when it is there, so no window opens."""
+    python = sys.executable
+    if _platform() == "win32":
+        windowless = Path(python).with_name("pythonw.exe")
+        if windowless.is_file():
+            python = str(windowless)
+    return [python, "-m", "packleader", "nag", "scan", "--notify"]
 
 
 def _run_os(argv, stdin_text=None):
