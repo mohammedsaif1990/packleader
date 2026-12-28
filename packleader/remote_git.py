@@ -45,12 +45,16 @@ def join(parent, *parts):
     return base
 
 
+# PowerShell reads and writes text in the console's code page, where most letters outside English become "?".
+_UTF8 = "try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}\n"
+
+
 def _remote(host, text):
     """Run *text* on *host*; the only place reaching the runners."""
     if host.os == "windows":
         from . import remote_win
 
-        return remote_win.run_ps(host.ssh, text)
+        return remote_win.run_ps(host.ssh, _UTF8 + text)
     from . import remote_posix
 
     return remote_posix.run_sh(host.ssh, text)
