@@ -291,6 +291,12 @@ def _prune_worktrees(judge_dir, keep, now=None, most=WT_LAST):
     return count
 
 
+def _last_line(text):
+    """The last line of `text` that holds something, cut to 200 characters; "" when there is none."""
+    lines = _score._ANSI_RE.sub("", text).split("\n")
+    return next((line.strip()[:200] for line in reversed(lines) if line.strip()), "")
+
+
 def _utc_now():
     return (
         datetime.now(timezone.utc)
@@ -767,6 +773,7 @@ def judge(
     except _score.ScoreError as exc:
         _error(exc)
         print("RESULT: fail unscorable (%s)" % raw_path)
+        print("NOTE the judge agent's reply ends: %s" % (_last_line(raw_text) or "(it is empty)"))
         print(VOID_NOTE)
         history.append(
             {

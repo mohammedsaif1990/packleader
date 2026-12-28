@@ -1085,6 +1085,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                 % (member, member)
             )
             fails.append(red_fail)
+            hints.append("a runner that takes class names, such as Gradle, needs {test_classes:--tests} in place of {tests}")
             red_on_base = {"rc": None, "ok": False}
         elif cmd is None:
             red_fail = "no test class name in the changed test files"

@@ -295,11 +295,16 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=(), own=()):
 def notes(doc):
     """Return the lines to print beside a passed gate: things to know that are no problems."""
     lines = doc.splitlines()
-    found = [
-        str(idx + 1)
-        for idx in sorted(_cites.fenced_lines(lines))
-        if UNICODE_ESCAPE_RE.search(lines[idx])
-    ]
+    found = []
+    in_hunk = False
+    for idx in sorted(_cites.fenced_lines(lines)):
+        text = lines[idx]
+        if text.lstrip().startswith(("```", "~~~")):
+            in_hunk = False
+        elif text.startswith("@@ "):
+            in_hunk = True
+        if UNICODE_ESCAPE_RE.search(text) and not (in_hunk and text[:1] in (" ", "-")):
+            found.append(str(idx + 1))
     if not found:
         return []
     where = ", ".join(found[:NOTE_LINES_MAX])

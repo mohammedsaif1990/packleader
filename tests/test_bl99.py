@@ -51,7 +51,7 @@ class Bl99Test(unittest.TestCase):
             lines = out.splitlines()
             self.assertIn(TEST_CMD_FAIL, lines)
             self.assertIn(RED_TEST_CMD_FAIL, lines)
-            self.assertNotIn("HINT", out)
+            self.assertNotIn("HINT added lines", out)
 
     def test_bl99_t2_cr_hint_once(self):
         with temp_dir(prefix="pl-test-bl99-t2-") as tmp:
