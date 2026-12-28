@@ -52,7 +52,7 @@ _SCOPE_REMOVED_FLOOR = 10
 _SCOPE_SHOWN = 5
 _SCOPE_FILES_MAX = 10
 
-_RED_TIMEOUT_S = 1800
+_RED_TIMEOUT_S = config.RED_TIMEOUT_S_DEFAULT
 _KILL_WAIT_S = 10
 
 
@@ -231,6 +231,18 @@ _RESULT_RE = re.compile(
 )
 
 
+_COMPILE_RE = re.compile(
+    r"^e: |: error: |\berror (?:TS|CS)\d+|\berror\[E\d+\]|\bcould not compile\b"
+    r"|\bCompilation (?:error|failed)\b|\bCOMPILATION ERROR\b|:compile\w+ FAILED\b|\[build failed\]",
+    re.MULTILINE,
+)
+
+
+def _says_no_compile(bullet_text):
+    """True when the "Red on base:" clause of a test bullet says that the base does not compile."""
+    return "compil" in " ".join(bullet_text.split()).lower().partition("red on base:")[2]
+
+
 def _names_test(text, name):
     return re.search(
         r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])",
@@ -238,13 +250,13 @@ def _names_test(text, name):
     ) is not None
 
 
-def _red_shown(text, new_tests):
+def _red_shown(text, new_tests, no_compile=False):
     lines = [
         line for line in text.splitlines()
         if not line.lstrip().startswith(_ECHO_PREFIXES)
     ]
     rest = "\n".join(lines)
-    if _RESULT_RE.search(rest) is not None:
+    if _RESULT_RE.search(rest) is not None or (no_compile and _COMPILE_RE.search(rest)):
         return True
     for path in new_tests:
         name = _test_name(path)
@@ -267,12 +279,13 @@ def _keep_red(batch_dir, member, n, out, red_on_base, hints):
     hints.append("the red run's whole output is in %s" % path)
 
 
-def _red_result(rc, out, timed_out, timeout_s, busy_rc, new_tests):
+def _red_result(rc, out, timed_out, timeout_s, busy_rc, new_tests, no_compile=False):
     text = (out or b"").decode("utf-8", errors="replace")
     tail = ["  | %s" % line for line in text.splitlines()[-20:]]
     if timed_out:
         return (
-            "red-on-base timed out after %s s" % timeout_s,
+            "red-on-base timed out after %s s, waiting for a busy host included; "
+            "pl config set verify.red_timeout_s SECONDS changes the limit" % timeout_s,
             {"rc": None, "ok": False},
             tail,
         )
@@ -299,7 +312,7 @@ def _red_result(rc, out, timed_out, timeout_s, busy_rc, new_tests):
             {"rc": rc, "ok": False, "busy": True},
             tail,
         )
-    if not _red_shown(text, new_tests):
+    if not _red_shown(text, new_tests, no_compile):
         return (
             "red-on-base not shown: test_cmd exited %s, but its output shows "
             "no failed test and names no new test file; if it could not run, "
@@ -981,6 +994,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
             lambda path: _text_at(None, path),
         ))
     has_bullets = bool(_brief_bullets)
+    no_compile = any(_says_no_compile(text) for _, text in _brief_bullets)
     if host_name:
         new_tests = sorted(
             path for path, entry in changed.items()
@@ -1093,7 +1107,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
             red_on_base = {"rc": None, "ok": False}
         elif not early:
             if host_name:
-                timeout_s = _RED_TIMEOUT_S
+                timeout_s = verify_cfg.get("red_timeout_s", _RED_TIMEOUT_S)
                 try:
                     rc, out, timed_out = verify_remote.red_run(
                         root, host, worktree, base_sha, n, tree,
@@ -1105,7 +1119,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                     red_on_base = {"rc": None, "ok": False}
                 else:
                     red_fail, red_on_base, red_tail = _red_result(
-                        rc, out, timed_out, timeout_s, busy_rc, new_tests
+                        rc, out, timed_out, timeout_s, busy_rc, new_tests, no_compile
                     )
                     if red_fail:
                         fails.append(red_fail)
@@ -1135,10 +1149,10 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                             dest.write_bytes(
                                 wt_path.joinpath(*rel.split("/")).read_bytes()
                             )
-                        timeout_s = _RED_TIMEOUT_S
+                        timeout_s = verify_cfg.get("red_timeout_s", _RED_TIMEOUT_S)
                         rc, out, timed_out = _run_red(cmd, red_path, timeout_s)
                         red_fail, red_on_base, red_tail = _red_result(
-                            rc, out, timed_out, timeout_s, busy_rc, new_tests
+                            rc, out, timed_out, timeout_s, busy_rc, new_tests, no_compile
                         )
                         if red_fail:
                             fails.append(red_fail)

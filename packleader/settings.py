@@ -28,6 +28,7 @@ SETTINGS = (
     Setting("verify.eol", "choice", "lf", "line endings pl verify checks: lf or off"),
     Setting("verify.scope", "choice", "flag", "how pl verify treats files outside the brief: flag or off"),
     Setting("verify.flag_keywords", "list", [], "words that make pl verify flag a changed line"),
+    Setting("verify.red_timeout_s", "int", config.RED_TIMEOUT_S_DEFAULT, "seconds the red run of pl verify may take, waiting for a busy host included (1 or more)"),
     Setting("policy.auto_merge_when_clean", "bool", False, "merge a clean round without asking the owner"),
     Setting("policy.auto_push_when_clean", "bool", False, "push a clean item to origin without asking the owner"),
     Setting("policy.min_judge_score", "int", 8, "lowest judge score that passes (1 to 10)"),

@@ -12,6 +12,7 @@ PACK_FILE = "product.toml"
 SCHEMA = 1
 JUDGE_MAX_ITEMS_DEFAULT = 5
 JUDGE_EDIT_LINES_DEFAULT = 0
+RED_TIMEOUT_S_DEFAULT = 1800
 
 _PRODUCT_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
@@ -676,7 +677,7 @@ def validate(data) -> tuple[list[str], list[str]]:
             )
         else:
             for _verify_key in _verify_table:
-                if _verify_key not in ("eol", "flag_keywords", "scope"):
+                if _verify_key not in ("eol", "flag_keywords", "scope", "red_timeout_s"):
                     warnings.append(
                         "unknown key 'verify.%s' ignored" % _verify_key
                     )
@@ -689,6 +690,10 @@ def validate(data) -> tuple[list[str], list[str]]:
                     _verify_table["scope"], "verify.scope",
                     ("flag", "off"), errors,
                 )
+            if "red_timeout_s" in _verify_table:
+                _red_timeout = _verify_table["red_timeout_s"]
+                if isinstance(_red_timeout, bool) or not isinstance(_red_timeout, int) or _red_timeout < 1:
+                    errors.append("verify.red_timeout_s: expected integer 1 or more")
             if "flag_keywords" in _verify_table:
                 _flag_keywords = _verify_table["flag_keywords"]
                 if not isinstance(_flag_keywords, list) or any(
