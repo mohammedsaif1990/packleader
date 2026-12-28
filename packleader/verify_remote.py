@@ -73,11 +73,61 @@ def _cleanup(host, wt, red) -> None:
     remote_git.run_git(host, wt, "worktree", "prune")
 
 
+def host_run(root, host, cwd, cmd, timeout_s, tag, clock=time.monotonic, sleep=time.sleep, poll_s=1.0):
+    """Run *cmd* in *cwd* on the host and wait for it; return (rc, out, timed_out)."""
+    from . import gate
+
+    argv = gate._remote_argv(host, cmd)
+    try:
+        job_id = jobs.start(
+            root, argv, cwd=cwd, tag=tag, host=host.ssh,
+            host_os=(
+                "windows" if host.os == "windows" else "posix"
+            ),
+        )
+    except JobError as exc:
+        raise VerifyRemoteError(str(exc))
+    t0 = clock()
+    lost = None
+    while True:
+        try:
+            current = jobs.state(root, job_id)
+            if current.name != "RUNNING":
+                if current.name == "DIED" or current.rc is None:
+                    raise VerifyRemoteError(
+                        "host job died: %s" % current.detail
+                    )
+                return (
+                    current.rc,
+                    jobs.output(root, job_id).encode("utf-8"),
+                    False,
+                )
+        except JobError as exc:
+            now = clock()
+            if lost is None:
+                lost = now
+            if now - lost >= HOST_LOST_S or now - t0 >= timeout_s:
+                raise VerifyRemoteError("%s; job %s may still run on the host, run pl verify again when the host answers" % (exc, job_id))
+            sleep(poll_s)
+            continue
+        if current.name == "RUNNING":
+            lost = None
+        if clock() - t0 >= timeout_s:
+            try:
+                text = jobs.output(root, job_id)
+            except JobError:
+                text = ""
+            try:
+                jobs.stop(root, job_id)
+            except JobError:
+                pass
+            return (None, (text or "").encode("utf-8"), True)
+        sleep(poll_s)
+
+
 def red_run(root, host, wt, base_sha, n, tree, new_tests, cmd, timeout_s,
             clock=time.monotonic, sleep=time.sleep, poll_s=1.0):
     """Run *cmd* on a remote base checkout; return (rc, out, timed_out)."""
-    from . import gate
-
     norm = str(wt).replace("\\", "/").rstrip("/")
     parent, _, last = norm.rpartition("/")
     if not parent:
@@ -96,51 +146,6 @@ def red_run(root, host, wt, base_sha, n, tree, new_tests, cmd, timeout_s,
         )
         if checked is None:
             raise VerifyRemoteError(check_err)
-        argv = gate._remote_argv(host, cmd)
-        try:
-            job_id = jobs.start(
-                root, argv, cwd=red, tag="verify-red", host=host.ssh,
-                host_os=(
-                    "windows" if host.os == "windows" else "posix"
-                ),
-            )
-        except JobError as exc:
-            raise VerifyRemoteError(str(exc))
-        t0 = clock()
-        lost = None
-        while True:
-            try:
-                current = jobs.state(root, job_id)
-                if current.name != "RUNNING":
-                    if current.name == "DIED" or current.rc is None:
-                        raise VerifyRemoteError(
-                            "host job died: %s" % current.detail
-                        )
-                    return (
-                        current.rc,
-                        jobs.output(root, job_id).encode("utf-8"),
-                        False,
-                    )
-            except JobError as exc:
-                now = clock()
-                if lost is None:
-                    lost = now
-                if now - lost >= HOST_LOST_S or now - t0 >= timeout_s:
-                    raise VerifyRemoteError("%s; job %s may still run on the host, run pl verify again when the host answers" % (exc, job_id))
-                sleep(poll_s)
-                continue
-            if current.name == "RUNNING":
-                lost = None
-            if clock() - t0 >= timeout_s:
-                try:
-                    text = jobs.output(root, job_id)
-                except JobError:
-                    text = ""
-                try:
-                    jobs.stop(root, job_id)
-                except JobError:
-                    pass
-                return (None, (text or "").encode("utf-8"), True)
-            sleep(poll_s)
+        return host_run(root, host, red, cmd, timeout_s, "verify-red", clock, sleep, poll_s)
     finally:
         _cleanup(host, wt, red)

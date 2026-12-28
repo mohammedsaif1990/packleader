@@ -709,6 +709,27 @@ def precheck(root, batch_dir, member=None, round_n=None, no_red=False, red_evide
     return _check(root, batch_dir, member, round_n, no_red, red_evidence, True)
 
 
+def _head_run(root, host, worktree, cmd, timeout_s, busy_rc):
+    """Run the round's new tests on its own code; return (failure or None, exit code, last lines)."""
+    try:
+        if host is not None:
+            rc, out, timed_out = verify_remote.host_run(root, host, worktree, cmd, timeout_s, "verify-head")
+        else:
+            rc, out, timed_out = _run_red(cmd, worktree, timeout_s)
+    except verify_remote.VerifyRemoteError as exc:
+        return ("new tests on the round's code: %s" % exc, None, [])
+    if not timed_out and rc == 0:
+        return (None, rc, [])
+    tail = ["  | %s" % line for line in (out or b"").decode("utf-8", errors="replace").splitlines()[-20:]]
+    if timed_out:
+        why = "timed out after %s s (verify.red_timeout_s)" % timeout_s
+    elif rc == busy_rc:
+        why = "test_cmd could not run (rc %s, busy_rc)" % rc
+    else:
+        why = "test_cmd exited %s" % rc
+    return ("new tests on the round's code: %s" % why, None if timed_out else rc, tail)
+
+
 def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int:
     loaded = config.load(root)
     if loaded.errors:
@@ -1162,6 +1183,18 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                         _clear_redbase(worktree, red_path)
     if early and not fails:
         return 0
+    head_test = None
+    if cfg_entry.get("head_test") is True and new_tests and not fails and not no_red and red_evidence is None:
+        head_cmd = cfg_entry.get("test_cmd")
+        head_cmd = _expand_test_cmd(head_cmd, new_tests) if isinstance(head_cmd, str) else None
+        if head_cmd:
+            head_fail, head_rc, red_tail = _head_run(
+                root, host, worktree, head_cmd,
+                verify_cfg.get("red_timeout_s", _RED_TIMEOUT_S), cfg_entry.get("busy_rc"),
+            )
+            head_test = {"rc": head_rc, "ok": head_fail is None}
+            if head_fail:
+                fails.append(head_fail)
     if earlier and all_not_red and "skipped" not in red_on_base:
         hints.append("the red run is for %s: not committed yet, and its tests must be red on base" % ", ".join(earlier))
     total_added = sum(entry["added"] for entry in changed.values())
@@ -1197,6 +1230,8 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
         print("red-on-base: not shown (rc %s)" % red_on_base["rc"])
     else:
         print("red-on-base: FAIL %s" % red_fail)
+    if head_test and head_test["ok"]:
+        print("new tests on the round's code: ok (rc 0)")
     print("verify: %s" % outcome)
     try:
         fresh = state.load(batch)
@@ -1215,6 +1250,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
             },
             red_on_base=red_on_base,
             tree=tree,
+            **({"head_test": head_test} if head_test else {}),
         )
         state.save(batch, fresh)
         state.write_tracker(batch, fresh)

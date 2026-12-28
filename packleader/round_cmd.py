@@ -164,6 +164,11 @@ def _run(root, batch_dir, message, member, round_n, poll_s,
     declared = list(gates_cfg) if serial else sorted(gates_cfg)
     if not declared:
         print("round: gates none")
+        if cfg_entry.get("head_test") is not True:
+            print(
+                "HINT nothing runs the new tests on the round's own code: "
+                "set members.%s.gates, or members.%s.head_test = true" % (member, member)
+            )
     else:
         try:
             taken = gate.take_up(root, batch, declared, member, n)
