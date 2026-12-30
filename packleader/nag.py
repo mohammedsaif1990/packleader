@@ -71,6 +71,12 @@ _ONGOING_RE = re.compile(r"^\W*Ongoing" + blocks.LABEL_END, re.IGNORECASE | re.M
 _LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 # The id a backlog item starts with, as BL-12 (BL-237).
 _ITEM_ID_RE = re.compile(r"\W*([A-Z][A-Za-z0-9]*-\d+)\b")
+# Several ids written as one: "BL-12 to BL-14", "BL-12-14", "BL-12..14", or "BL-12/13" (BL-269).
+_ID_RANGE_RE = re.compile(
+    r"\b([A-Z][A-Za-z0-9]*-)(\d+)(?:\s+(?:to|through|until)\s+|\s*(?:\.{2,3}|[\u2013\u2014\u2026])\s*|\s+-\s+(?=[A-Z])|-)(?:\1)?(\d+)\b"
+)
+_ID_SLASH_RE = re.compile(r"\b([A-Z][A-Za-z0-9]*-)\d+((?:/\d+)+)\b")
+_ID_RANGE_MAX = 50
 _ASK_RE = re.compile(
     r"\b(?:let me know|tell me which|your call|up to you|go-ahead|your go|your approval)\b"
     r"|(?:^\W*|[.!?:;,]\W+|\bplease )tell me (?:if|whether|what|how)\b",
@@ -616,9 +622,21 @@ def _under_way(message) -> str:
     return "\n".join(taken)
 
 
+def _spelled_out(text) -> str:
+    """The text without bold and code marks, and with every id of a range or a slash list added at its end."""
+    text = text.replace("*", "").replace("`", "")
+    more = []
+    for prefix, first, last in _ID_RANGE_RE.findall(text):
+        if int(first) < int(last) <= int(first) + _ID_RANGE_MAX:
+            more += ["%s%d" % (prefix, number) for number in range(int(first), int(last) + 1)]
+    for prefix, rest in _ID_SLASH_RE.findall(text):
+        more += [prefix + number for number in rest[1:].split("/")]
+    return "\n".join([text] + more)
+
+
 def _not_under_way(items, message) -> list:
     """The open items whose id the reply does not list under Ongoing."""
-    busy = _under_way(message)
+    busy = _spelled_out(_under_way(message))
     kept = []
     for item in items:
         found = _ITEM_ID_RE.match(item)
