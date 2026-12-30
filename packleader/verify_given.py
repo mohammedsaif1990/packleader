@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 import re
 
+from .judge import gate as _gate
 
 MIN_LINES = 5
 NEAR = 0.7
@@ -185,6 +186,24 @@ def flags(brief_text, paths, now, base) -> list:
             % (path, len(missing), len(texts), block[0][0], shown)
         )
     return found
+
+
+def lost_escapes(brief_text, paths, now) -> list:
+    """One flag for each Unicode escape in the brief's code that no changed file holds (BL-255).
+
+    `now(path)` gives a file's text after the round, or None.
+    """
+    wanted = {}
+    for number, found in _gate.escapes(brief_text):
+        for escape in found:
+            wanted.setdefault(escape.lower(), (number, escape))
+    if not wanted:
+        return []
+    written = "\n".join(now(path) or "" for path in paths).lower()
+    return [
+        "brief line %d: no changed file holds the escape %s; the implementer may have written another character in its place"
+        % wanted[key] for key in wanted if key not in written
+    ]
 
 
 def _spots(text) -> list:

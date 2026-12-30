@@ -1011,6 +1011,11 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
             lambda path: _text_at(None, path),
             lambda path: _text_at(base_sha, path),
         ))
+        flags.extend(verify_given.lost_escapes(
+            brief_text,
+            [path for path in sorted(changed) if not changed[path]["binary"]],
+            lambda path: _text_at(None, path),
+        ))
         flags.extend(verify_given.beside(brief_text, changed, hunks, lambda path: _text_at(base_sha, path)))
         flags.extend(verify_tests.lost_flags(
             brief_text,
@@ -1105,6 +1110,10 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                     "a test file's name without folder and ending)" % (red_evidence, ", ".join(missing))
                 )
                 fails.append(red_fail)
+                hints.append(
+                    "one evidence file may hold the output of several runs: add what the test's own runner prints on the base; "
+                    "for a test that nothing can run, the brief needs a line: No test: Do N because ..."
+                )
                 red_on_base = {
                     "evidence": os.path.abspath(red_evidence), "ok": False,
                 }

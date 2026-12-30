@@ -303,8 +303,8 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=(), own=()):
     return problems
 
 
-def notes(doc):
-    """Return the lines to print beside a passed gate: things to know that are no problems."""
+def escapes(doc):
+    """Return (line number, [Unicode escape, ...]) for each line of code in doc that is to be written with them."""
     lines = doc.splitlines()
     found = []
     in_hunk = False
@@ -314,8 +314,15 @@ def notes(doc):
             in_hunk = False
         elif text.startswith("@@ "):
             in_hunk = True
-        if UNICODE_ESCAPE_RE.search(text) and not (in_hunk and text[:1] in (" ", "-")):
-            found.append(str(idx + 1))
+        here = UNICODE_ESCAPE_RE.findall(text)
+        if here and not (in_hunk and text[:1] in (" ", "-")):
+            found.append((idx + 1, here))
+    return found
+
+
+def notes(doc):
+    """Return the lines to print beside a passed gate: things to know that are no problems."""
+    found = [str(number) for number, _ in escapes(doc)]
     if not found:
         return []
     where = ", ".join(found[:NOTE_LINES_MAX])

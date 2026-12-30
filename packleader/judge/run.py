@@ -35,6 +35,11 @@ WT_LAST = 3
 WT_BUSY_S = 2 * 3600
 VOID_NOTE = "NOTE no judgement, so no try is used: run the same command again"
 
+SNAPSHOT_NOTE = (
+    "HEAD is a snapshot made for this review: commit %s plus the changes on disk that are not committed. "
+    "A document that names %s as its base is right."
+)
+
 RUN_PROMPT = (
     "Follow the judge prompt in %s exactly (read it first). "
     "You are read-only. End with only the JSON line."
@@ -494,7 +499,11 @@ def judge(
             return 2
         found.append((name, other_dir, at, other_sha))
     short = sha[:12]
+    server_note = ""
     if worktree is not None:
+        under, _err = _git(repo_dir, "rev-parse", "--short=12", sha + "^")
+        if under:
+            server_note = SNAPSHOT_NOTE % (under, under)
         ref = "%s as on disk" % os.path.realpath(worktree)
     print(
         "%s member %s in %s (%s) at %s (%s)"
@@ -635,6 +644,7 @@ def judge(
             branch=ref,
             sha=sha,
             rules="; ".join(parts),
+            server_note=server_note,
             parent_block=parent_block,
         )
     except _prompt.PromptError as exc:
