@@ -18,20 +18,27 @@ def _decode(raw):
     return raw.decode("utf-8", errors="replace")
 
 
+# How a worktree was moved, by the first item that `head_moved` returns.
+MOVED = {"newer": "to a newer base", "off": "to a history without its base"}
+
+
 def head_moved(git, base_sha, head) -> tuple:
     """Say where the commits between a round's base and HEAD come from.
 
     `git(*args)` returns (output or None, error). The result is ("newer", "") when
     another branch holds them all (the worktree was moved to a newer base),
-    ("own", text) when some were made in the worktree, and ("", "") when HEAD is
-    the base, does not contain it, or git cannot tell. The text names those commits
-    and, when no merge is among the new commits, the command that takes them back.
+    ("own", text) when some were made in the worktree, ("off", "") when HEAD does
+    not contain the base, and ("", "") when HEAD is the base or git cannot tell.
+    The text names those commits and, when no merge is among the new commits, the
+    command that takes them back.
     """
     if head == base_sha:
         return ("", "")
-    inside, _err = git("merge-base", "--is-ancestor", base_sha, head)
-    if inside is None:
+    left, _err = git("rev-list", "--count", "%s..%s" % (head, base_sha))
+    if not left:
         return ("", "")
+    if _decode(left).strip() != "0":
+        return ("off", "")
     name, _err = git("rev-parse", "--abbrev-ref", "HEAD")
     if name is None:
         return ("", "")
@@ -55,9 +62,10 @@ def head_moved(git, base_sha, head) -> tuple:
     return ("own", text)
 
 
-def command(batch, member, n) -> str:
+def command(batch, member, n, onto=None) -> str:
     """The `pl rebase` line for one round."""
-    return 'pl rebase "%s" --member %s --round %s' % (batch, member, n)
+    line = 'pl rebase "%s" --member %s --round %s' % (batch, member, n)
+    return line if onto is None else "%s --onto %s" % (line, onto[:12])
 
 
 def run(root, batch_dir, member=None, round_n=None, onto=None) -> int:

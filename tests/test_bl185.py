@@ -146,12 +146,13 @@ class MovedBaseTest(unittest.TestCase):
             _git(ctx["repo"], "commit", "-q", "-m", "other")
             _change(ctx)
             code, out, err = _verify(ctx)
-            self.assertEqual(code, 0, out + err)
+            self.assertEqual(code, 2, out + err)
+            self.assertIn("was moved to a history without its base; run pl rebase", err)
             code, out, err = _commit(ctx)
             self.assertNotEqual(code, 0)
             self.assertRegex(
                 out,
-                r"(?m)^REFUSED HEAD moved after put \(HEAD \w+, base \w+\)$",
+                r"(?m)^REFUSED HEAD moved after put \(HEAD \w+, base \w+\); the worktree was moved to a history without its base: run pl rebase ",
             )
 
 

@@ -638,8 +638,8 @@ def _cr_fail_paths(changed, worktree, base_sha):
     return found
 
 
-def _base_moved(host, worktree, base_sha) -> bool:
-    """True when HEAD moved to commits of another branch after `pl put`."""
+def _base_moved(host, worktree, base_sha) -> tuple:
+    """Return (how, HEAD): "newer" or "off" as `rebase.head_moved` says it, else ""."""
     from . import rebase
 
     def git(*args):
@@ -650,7 +650,8 @@ def _base_moved(host, worktree, base_sha) -> bool:
 
     head, _err = git("rev-parse", "HEAD")
     found = (head or b"").decode("ascii", "replace").strip()
-    return found != "" and rebase.head_moved(git, base_sha, found)[0] == "newer"
+    how = rebase.head_moved(git, base_sha, found)[0] if found else ""
+    return (how if how in ("newer", "off") else "", found)
 
 
 def cr_precheck(loaded, rnd):
@@ -792,14 +793,16 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
     if not isinstance(base_sha, str) or not base_sha:
         _error("round %s of %s has no base commit" % (n, member))
         return 2
-    if "commit" not in steps and _base_moved(host, worktree, base_sha):
+    if "commit" not in steps:
         from . import rebase
 
-        _error(
-            "the worktree of round %s of %s was moved to a newer base; run %s, then this again"
-            % (n, member, rebase.command(batch, member, n))
-        )
-        return 2
+        how, head = _base_moved(host, worktree, base_sha)
+        if how:
+            _error(
+                "the worktree of round %s of %s was moved %s; run %s, then this again"
+                % (n, member, rebase.MOVED[how], rebase.command(batch, member, n, head if how == "off" else None))
+            )
+            return 2
     members_cfg = loaded.data.get("members")
     cfg_entry = {}
     if isinstance(members_cfg, dict):
@@ -846,12 +849,16 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
     brief_rel = ".packleader/run/brief_%s_r%d.md" % (member, n)
     report_rel = ".packleader/run/report_%s_r%d.md" % (member, n)
     if host_name:
-        brief_raw = verify_remote.read_rel(host, worktree, tree, brief_rel)
+        try:
+            brief_raw = verify_remote.read_rel(host, worktree, tree, brief_rel)
+            report_raw = verify_remote.read_rel(host, worktree, tree, report_rel)
+        except verify_remote.VerifyRemoteError as exc:
+            _error(exc)
+            return 2
         if brief_raw is None:
             brief_text = ""
         else:
             brief_text = brief_raw.decode("utf-8", errors="replace")
-        report_raw = verify_remote.read_rel(host, worktree, tree, report_rel)
         if report_raw is None:
             report_text = None
         else:

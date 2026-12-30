@@ -350,8 +350,11 @@ def upload(host, local_file, remote_path):
     return None
 
 
-def cat(host, path) -> str | None:
-    """Return the text of *path* on *host*; None when unreadable."""
+def cat(host, path, strict=False) -> str | None:
+    """Return the text of *path* on *host*; None when unreadable.
+
+    With *strict* a host that gives no answer raises JobError instead.
+    """
     text_path = str(path)
     if host.os == "windows":
         text = (
@@ -366,6 +369,8 @@ def cat(host, path) -> str | None:
     try:
         out = _ask(host, text)
     except JobError:
+        if strict:
+            raise
         return None
     body, _message = _split(out, "cat %s" % text_path)
     if body is None or body == "":

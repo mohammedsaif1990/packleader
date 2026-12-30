@@ -144,10 +144,10 @@ def run(root, batch_dir, message, member=None, round_n=None, push=False) -> int:
                 _short(head), _short(base_sha)
             )
             kind, own = rebase.head_moved(git, base_sha, head)
-            if kind == "newer":
+            if kind in rebase.MOVED:
                 moved += (
-                    "; the worktree was moved to a newer base: run %s, then pl round again"
-                    % rebase.command(batch, member, n)
+                    "; the worktree was moved %s: run %s, then pl round again"
+                    % (rebase.MOVED[kind], rebase.command(batch, member, n, head if kind == "off" else None))
                 )
             elif kind == "own":
                 moved += "; made in the worktree, not by pl commit: %s" % own

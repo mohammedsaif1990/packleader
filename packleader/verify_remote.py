@@ -55,7 +55,10 @@ def collect(host, wt, base_sha):
 def read_rel(host, wt, tree, rel) -> bytes | None:
     """Return the bytes of repo-relative *rel* on the remote worktree."""
     if rel.startswith(".packleader/"):
-        text = remote_git.cat(host, wt + "/" + rel)
+        try:
+            text = remote_git.cat(host, wt + "/" + rel, strict=True)
+        except JobError as exc:
+            raise VerifyRemoteError("%s could not be read on host %s: %s; run this again when the host answers" % (rel, host.name, exc))
         if text is None:
             return None
         return text.encode("utf-8")
