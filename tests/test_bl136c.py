@@ -141,6 +141,8 @@ class ReportWrittenTest(unittest.TestCase):
 
             def fn(*args, **kwargs):
                 _write_report(wt, "done\n")
+                with open(os.path.join(wt, "ok.py"), "wb") as handle:
+                    handle.write(b"x = 2\n")
                 return DONE_RES
 
             with mock.patch.object(

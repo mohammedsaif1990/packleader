@@ -44,7 +44,9 @@ class RunnerStoppedTest(unittest.TestCase):
 
 class DiedReasonTest(unittest.TestCase):
     def test_the_failure_names_the_reason_and_the_output(self):
-        ended = mock.Mock(job_id="j7", state="DIED", rc=None, timed_out=False, stopped_by=None, detail="no process")
+        ended = mock.Mock(
+            job_id="j7", state="DIED", rc=None, timed_out=False, stopped_by=None, detail="no process", slept_s=0.0
+        )
         with mock.patch.object(template, "run_and_wait", return_value=ended):
             with mock.patch.object(fallback.jobs, "output", return_value=""):
                 res = fallback.run_role("root", DATA, "implementer", "rw", workdir="/w", prompt="p")
