@@ -3,6 +3,21 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.36 (2026-12-31)
+
+- `pl upgrade install --beside` installs a new version while other sessions work: each version has a folder of its own, and the `pl` command moves over only after the new version answered. The first upgrade from 0.0.35 or older still needs a quiet moment on Windows
+- A job on a host whose process number now belongs to another program reads DIED and no longer RUNNING, and `pl job stop` leaves that program alone
+- `pl implement --again` runs a DONE step once more, for what the implementer left out
+- An implementer that reaches its usage limit after it finished counts as DONE, and one that changed no file counts as FAILED
+- `pl verify` fails when a file the brief deletes is still there, and flags any other file left empty and an escape that another character replaced
+- A host that gives no answer while `pl verify` reads the brief or the report is named, and is no longer taken for a missing report
+- A worktree moved to a history without its base stops the round before any gate runs, with the `pl rebase` line to run
+- A result says how long the machine slept during an implement or judge run
+- The judge is told that HEAD is a snapshot of the named commit plus the changes on disk
+- `pl commit` names the command for a gate that did not run, and a refused judge answer says which keys it left out
+- The brief check no longer reads an inventory line that names several tests as one test
+- While work runs, a range such as BL-12 to BL-14 under Ongoing counts for every item in it
+
 ## 0.0.35 (2026-12-30)
 
 - Windows: the scheduled idle scan opens no window. Run `pl nag schedule install` once more after the upgrade; a task made by an older version keeps its window
