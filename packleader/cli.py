@@ -351,11 +351,17 @@ def _build_parser() -> argparse.ArgumentParser:
     implement_parser.add_argument("--root", default=".", help="project root")
     implement_parser.add_argument("--member", default=None, help="member id")
     implement_parser.add_argument("--round", type=int, default=None, help="round number")
-    implement_parser.add_argument(
+    implement_how = implement_parser.add_mutually_exclusive_group()
+    implement_how.add_argument(
         "--accept", action="store_true",
         help="keep the work of a FAILED try, or work done outside "
         "pl implement: mark the implement step DONE "
         "once you have checked the report and the files",
+    )
+    implement_how.add_argument(
+        "--again", action="store_true",
+        help="run a DONE step once more on the same worktree and brief, "
+        "for what the implementer left out",
     )
     gate_parser = sub.add_parser("gate", help="run a member's gates on an implemented round")
     gate_parser.add_argument("batch_dir", help=_BATCH_DIR_HELP)
@@ -1289,7 +1295,7 @@ def main(argv=None) -> int:
             )
         return _implement.start(
             args.root, args.batch_dir, member=args.member,
-            round_n=args.round,
+            round_n=args.round, again=args.again,
         )
     if args.command == "_role-run":
         from . import implement as _implement

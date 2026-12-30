@@ -92,8 +92,9 @@ def parse(raw_text):
         raise ScoreError("invalid JSON: %s" % exc)
     if not isinstance(data, dict):
         raise ScoreError("top level must be an object")
-    if "score" not in data or "reason" not in data or "defects" not in data:
-        raise ScoreError("missing score, reason or defects")
+    missing = [key for key in ("score", "reason", "defects") if key not in data]
+    if missing:
+        raise ScoreError("the answer has no %s" % " and no ".join(missing))
     score = data["score"]
     if isinstance(score, bool) or not isinstance(score, (int, float)):
         raise ScoreError("score must be a number")

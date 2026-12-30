@@ -206,6 +206,35 @@ def lost_escapes(brief_text, paths, now) -> list:
     ]
 
 
+def _deleted(brief_text) -> list:
+    """The files that a diff in the brief deletes."""
+    found = []
+    old = None
+    for line in brief_text.splitlines():
+        text = line.strip()
+        if old and text == "+++ /dev/null":
+            found.append(old[2:] if old.startswith("a/") else old)
+        old = text[4:].split("\t")[0].strip() if text.startswith("--- ") else None
+    return found
+
+
+def not_deleted(brief_text, paths, now, base) -> tuple:
+    """(what stops the round, flags): files the brief deletes that are still there, and files left empty (BL-266).
+
+    An implementer that cannot delete a file leaves it empty instead.
+    """
+    gone = _deleted(brief_text)
+    fails = [
+        "%s: the brief deletes this file, but it is still there%s; delete it in the worktree" % (path, "" if text else ", empty")
+        for path, text in ((path, now(path)) for path in gone) if text is not None
+    ]
+    flags = [
+        "%s: left empty, though it had content before; delete it if the brief removes it" % path
+        for path in paths if path not in gone and now(path) == "" and (base(path) or "").strip()
+    ]
+    return fails, flags
+
+
 def _spots(text) -> list:
     """Return (file, first, last) for every line or range of lines that a brief names."""
     found = []

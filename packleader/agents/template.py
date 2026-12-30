@@ -43,6 +43,13 @@ IMPLEMENTER_PROMPT = (
     "Write {report_rel} before you stop."
 )
 
+# Added when an earlier run of the same round already changed files.
+AGAIN_PROMPT = (
+    " An earlier run already did part of this in the same folder, so line numbers in the brief may have moved: "
+    "compare each file with git diff HEAD first, keep what is right, "
+    "and add or correct only what is missing or differs from the brief."
+)
+
 INVENTORY_PROMPT = (
     "Read {task_rel} and answer it in {report_rel}. "
     "Do not edit any other file. "

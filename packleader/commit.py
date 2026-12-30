@@ -179,7 +179,7 @@ def run(root, batch_dir, message, member=None, round_n=None, push=False) -> int:
         ran = {name: job for name, job in ran.items() if name in gates_cfg}
     for name in sorted(gates_cfg):
         if name not in ran:
-            refused.append("gate %s did not run" % name)
+            refused.append("gate %s did not run; run it alone with: pl gate %s %s --member %s --round %s" % (name, batch, name, member, n))
     for name in sorted(ran):
         try:
             current = jobs.state(root, ran[name])

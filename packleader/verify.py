@@ -1003,7 +1003,15 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
         # The implementer's tool can blank a token-shaped literal that the brief gives (BL-210).
         if "[redacted]" not in brief_text.lower() and any("[redacted]" in text for text in texts):
             flags.append("%s: holds [REDACTED] that the brief does not: a token-shaped literal may be blanked" % path)
+    stops, notes = verify_given.not_deleted(
+        brief_text,
+        [path for path in sorted(changed) if not changed[path]["binary"]],
+        lambda path: _text_at(None, path),
+        lambda path: _text_at(base_sha, path),
+    )
+    fails.extend(stops)
     if scope == "flag":
+        flags.extend(notes)
         flags.extend(_scope_flags(brief_text, changed, hunks))
         flags.extend(verify_given.flags(
             brief_text,

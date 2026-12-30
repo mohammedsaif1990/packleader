@@ -268,8 +268,11 @@ def _live_error(member, n, job) -> None:
     )
 
 
-def start(root, batch_dir, member=None, round_n=None) -> int:
-    """Start a detached implementer run on a put round; return exit code."""
+def start(root, batch_dir, member=None, round_n=None, again=False) -> int:
+    """Start a detached implementer run on a put round; return exit code.
+
+    `again` runs a step that is DONE once more on the same worktree and brief (BL-265).
+    """
     loaded = config.load(root)
     if loaded.errors:
         for msg in loaded.errors:
@@ -303,11 +306,13 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
         ended = rounds.ended_try(root, earlier)
         if ended is not None:
             earlier = dict(earlier, outcome="FAILED", detail=ended)
-        if not isinstance(earlier, dict) or earlier.get("outcome") != "FAILED":
-            _error(
-                "round %s of %s was already implemented; "
-                "put the brief again for a new round" % (n, member)
-            )
+        outcome = earlier.get("outcome") if isinstance(earlier, dict) else None
+        if outcome != "FAILED" and not (again and outcome == "DONE"):
+            text = "round %s of %s was already implemented; put the brief again for a new round" % (n, member)
+            if outcome == "DONE" and "commit" not in steps:
+                text += ", or let the implementer add what it left out here: pl implement %s --member %s --round %s --again" % (
+                    batch, member, n)
+            _error(text)
             return 2
         if "commit" in steps:
             _error(
@@ -416,8 +421,8 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
         print(note)
     if earlier is not None:
         print(
-            "retry: the earlier try (job %s) ended FAILED: %s"
-            % (earlier.get("job"), earlier.get("detail"))
+            "retry: the earlier try (job %s) ended %s: %s"
+            % (earlier.get("job"), earlier.get("outcome"), earlier.get("detail"))
         )
         print(
             "this run starts from the worktree as it is now, "
@@ -640,6 +645,9 @@ def role_run(root, batch_dir, member, round_n) -> int:
 
     try:
         prompt = template.implementer_prompt(brief_rel, report_rel)
+        current = steps.get("implement")
+        if isinstance(current, dict) and current.get("earlier_tries"):
+            prompt += template.AGAIN_PROMPT
         res = fallback.run_role(
             root, loaded.data, "implementer", "rw",
             workdir=workdir, prompt=prompt, tag="implementer",
