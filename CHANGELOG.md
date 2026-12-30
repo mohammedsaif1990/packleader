@@ -3,6 +3,19 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.35 (2026-12-30)
+
+- Windows: the scheduled idle scan opens no window. Run `pl nag schedule install` once more after the upgrade; a task made by an older version keeps its window
+- `members.M.head_test = true`: `pl verify` also runs the round's new tests on the round's own code, for members whose gates do not; `pl round` says so when a member has neither
+- `pl verify` flags a line removed next to the lines the brief names
+- `verify.red_timeout_s` sets how long the red run may take, and a base that does not compile counts as red when the brief says so
+- A lost connection to a host no longer ends a run while its job may go on: the state is read again, and the round is refused while that job may run
+- Text read from a Windows host keeps its letters outside English
+- `pl judge run` says why a judge gave no judgement
+- Output sent to a file shows while the command runs
+- Fewer false notes: Unicode in lines a diff keeps or removes, the missing footer, and a reply without words while work runs
+- The manual says when a gate must wait for its run on another machine
+
 ## 0.0.34 (2026-12-27)
 
 - A `.cmd` or `.bat` implementer on a remote Windows host is no longer reported DIED: the host wrapper waits for it and records its exit code
