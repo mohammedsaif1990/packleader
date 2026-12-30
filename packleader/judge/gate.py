@@ -32,6 +32,8 @@ INVENTORY_NAMES = (
 )
 
 BULLET_START = re.compile(r"^- (?:\*\*)?(T\d+[a-z]?)\b")
+# A list line about several tests, such as "- T1, T7 and T11 of a.py": a fact, not a test.
+SEVERAL_TESTS = re.compile(r"^- (?:\*\*)?T\d+[a-z]?(?:\*\*)?(?:\s*[,/&-]\s*|\s+(?:and|or|to)\s+)(?:\*\*)?T\d")
 LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s")
 DO_MENTION = re.compile(r"\(Do\s+\d")
 # "Do" and the numbers after it: "Do 1", "Do 1, 3", "Do 1-3", "Do 1 to Do 3".
@@ -128,8 +130,16 @@ def _inventory_bodies(seclines):
 
 
 def _bullets(lines):
-    """Collect (id, text) for every - T<n> or - **T<n> test bullet."""
-    starts = [i for i, line in enumerate(lines) if BULLET_START.match(line)]
+    """Collect (id, text) for every - T<n> or - **T<n> test bullet.
+
+    A line about several tests counts only in the ## Tests section, or when there is none.
+    """
+    tests = _section(lines, TESTS_HEAD)
+    starts = [
+        i for i, line in enumerate(lines)
+        if BULLET_START.match(line)
+        and (tests is None or tests[0] < i < tests[1] or not SEVERAL_TESTS.match(line))
+    ]
     out = []
     for i in starts:
         j = i + 1
@@ -206,7 +216,8 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=(), own=()):
                 ):
                     problems.append(
                         "Inventory ### Functions changed shows no grep or "
-                        "count: callers must come from a grep"
+                        "count: callers must come from a grep, for example "
+                        '- `f`: `grep -rn "f(" src`: 3 hits, the definition and 2 calls'
                     )
     bullets = _bullets(lines)
     for bid, btext in bullets:

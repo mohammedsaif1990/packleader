@@ -82,7 +82,8 @@ class Bl110Test(unittest.TestCase):
         )
         self.assertIn(
             "Inventory ### Functions changed shows no grep or count: "
-            "callers must come from a grep",
+            "callers must come from a grep, for example "
+            '- `f`: `grep -rn "f(" src`: 3 hits, the definition and 2 calls',
             gate.check(doc, ["."]),
         )
 
