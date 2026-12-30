@@ -701,11 +701,13 @@ def judge(
     finally:
         _drop(prompt_file)
     print("judge try %d of at least %d: job %s" % (n, MAX_TRIES, result.job_id))
+    slept = template.slept_note(result)
+    void_note = "NOTE %s, which may have cut it off\n%s" % (slept, VOID_NOTE) if slept else VOID_NOTE
     try:
         raw_text = jobs.output(root, result.job_id)
     except (OSError, jobs.JobError) as exc:
         print("RESULT: fail unscorable (output: %s)" % exc)
-        print(VOID_NOTE)
+        print(void_note)
         history.append(
             {
                 "try": n,
@@ -741,7 +743,7 @@ def judge(
     if result.state != "DONE":
         why = "timed out" if result.timed_out else result.detail
         print("RESULT: fail job %s%s" % (result.state, " (%s)" % why if why else ""))
-        print(VOID_NOTE)
+        print(void_note)
         history.append(
             {
                 "try": n,
@@ -774,7 +776,7 @@ def judge(
         _error(exc)
         print("RESULT: fail unscorable (%s)" % raw_path)
         print("NOTE the judge agent's reply ends: %s" % (_last_line(raw_text) or "(it is empty)"))
-        print(VOID_NOTE)
+        print(void_note)
         history.append(
             {
                 "try": n,

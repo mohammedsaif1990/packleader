@@ -117,12 +117,12 @@ def _left_lines(workdir, host, batch, member, n):
     return lines
 
 
-def _changed_paths(workdir, host):
-    """Return the paths a try changed (tracked changes against HEAD and
+def _changed_paths(workdir, host, ref="HEAD"):
+    """Return the paths a try changed (tracked changes against `ref` and
     new files), leaving out .packleader/ and .radarhound/, or None when
     git cannot list them.
     """
-    out = _git_out(workdir, host, "diff", "--numstat", "--no-renames", "HEAD")
+    out = _git_out(workdir, host, "diff", "--numstat", "--no-renames", ref)
     new_out = _git_out(
         workdir, host, "ls-files", "--others", "--exclude-standard"
     )
@@ -627,12 +627,24 @@ def role_run(root, batch_dir, member, round_n) -> int:
         host_kw["host"] = found_host
     workdir = rnd.get("worktree") or root
     report_before = _report_text(workdir, host_kw.get("host"), report_rel)
+    base = rnd.get("base_sha")
+    if not isinstance(base, str) or not base:
+        base = "HEAD"
+
+    def _new_report():
+        text = _report_text(workdir, host_kw.get("host"), report_rel)
+        return text is not None and text != report_before
+
+    def _finished():
+        """The implementer writes its report last: a new one and changed files are finished work."""
+        return _new_report() and bool(_changed_paths(workdir, host_kw.get("host"), base))
+
     try:
         prompt = template.implementer_prompt(brief_rel, report_rel)
         res = fallback.run_role(
             root, loaded.data, "implementer", "rw",
             workdir=workdir, prompt=prompt, tag="implementer",
-            **host_kw,
+            finished=_finished, **host_kw,
         )
     except (template.AgentError, jobs.JobError, OSError) as exc:
         _record(batch, member, n, "FAILED", None, None, str(exc), [])
@@ -651,18 +663,21 @@ def role_run(root, batch_dir, member, round_n) -> int:
     ]
     report_written = False
     if res.outcome != "DONE":
-        report_after = _report_text(workdir, host_kw.get("host"), report_rel)
-        if report_after is not None and report_after != report_before:
+        if _new_report():
             report_written = True
             res = fallback.RoleResult(
                 res.outcome, res.agent, res.model,
                 res.detail + "; report written", res.attempts,
             )
+    elif _changed_paths(workdir, host_kw.get("host"), base) == []:
+        res = fallback.RoleResult(
+            "FAILED", res.agent, res.model,
+            "the run ended without a changed file (%s)" % res.detail, res.attempts,
+        )
+        if _new_report():
+            print("its report may say why: %s" % report_rel)
     if res.outcome == "DONE" and "host" not in host_kw:
         _to_lf(loaded, rnd)
-        base = rnd.get("base_sha")
-        if not isinstance(base, str) or not base:
-            base = "HEAD"
         problems = _compile_problems(workdir, base)
         if problems is None:
             print(

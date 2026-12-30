@@ -378,11 +378,19 @@ class RunResult:
     timed_out: bool
     stopped_by: str | None = None
     detail: str = ""
+    slept_s: float = 0.0
 
 
 _SLEPT_S = 300.0  # a poll that comes this late means the machine was suspended
 _LOST_S = 600.0  # a host job that cannot be read for this long is given up as LOST (BL-239)
 _LOST_POLL_S = 15.0
+
+
+def slept_note(res) -> str:
+    """Say how long the machine was suspended while `res` ran; "" when it was not."""
+    if not res.slept_s:
+        return ""
+    return "the machine was suspended for %d min while it ran" % max(1, round(res.slept_s / 60))
 
 
 def run_and_wait(
@@ -405,7 +413,7 @@ def run_and_wait(
     watch=None,
     watch_every_s=30.0,
 ) -> RunResult:
-    """Render ``tpl``, start it and poll until it ends or ``timeout_s`` kills it. ``watch(job_id)``, when given, runs every ``watch_every_s`` seconds; a non-empty reason stops the job. Time the machine was suspended does not count."""
+    """Render ``tpl``, start it and poll until it ends or ``timeout_s`` kills it. ``watch(job_id)``, when given, runs every ``watch_every_s`` seconds; a non-empty reason stops the job. Time the machine was suspended does not count; the result says it in ``slept_s``."""
     limit = tpl.timeout_s if timeout_s is None else timeout_s
     if limit <= 0:
         raise AgentError("timeout must be positive")
@@ -428,6 +436,7 @@ def run_and_wait(
     if on_start is not None:
         on_start(job_id)
     last_watch = last = t0
+    slept = 0.0
     lost_at = None
     lost = ""
     while True:
@@ -437,19 +446,20 @@ def run_and_wait(
             if host is None:
                 raise
             current, lost = None, str(exc)
-        if current is not None and current.name != "RUNNING":
-            return RunResult(
-                job_id, current.name, current.rc, clock() - t0, False,
-                detail=current.detail,
-            )
         now = clock()
         if now - last > poll_s + _SLEPT_S:
             # The machine was suspended: Windows counts that in the monotonic clock.
+            slept += now - last - poll_s
             t0 += now - last - poll_s
             last_watch += now - last - poll_s
             if lost_at is not None:
                 lost_at += now - last - poll_s
         last = now
+        if current is not None and current.name != "RUNNING":
+            return RunResult(
+                job_id, current.name, current.rc, now - t0, False,
+                detail=current.detail, slept_s=slept,
+            )
         if current is None:
             # The job on the host goes on without the connection, so one failed read ends nothing.
             if lost_at is None:

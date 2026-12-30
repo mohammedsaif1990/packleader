@@ -120,7 +120,22 @@ def run_role(
     timeout_s=None,
     poll_s=1.0,
     host=None,
+    finished=None,
 ) -> RoleResult:
+    """Run `role` with the first agent of its chain that hits no limit.
+
+    `finished()`, when given, is asked after an agent hit its limit; when it says
+    that the work is there already, the role is DONE and no next agent starts.
+    """
+    def _limit_result():
+        """The result when the agent had finished before its limit, else None."""
+        if finished is None or not finished():
+            return None
+        attempts.append(Attempt(name, model, "done", res.job_id))
+        return RoleResult(
+            "DONE", name, model, "done by %s; it hit its limit after it had finished%s" % (name, slept), tuple(attempts)
+        )
+
     items = chain(data, role)
     tpls = [template.resolve(name, data) for name, _, _ in items]
     attempts: list[Attempt] = []
@@ -159,6 +174,8 @@ def run_role(
             return RoleResult(
                 "FAILED", name, model, "%s: %s" % (name, exc), tuple(attempts)
             )
+        slept = template.slept_note(res)
+        slept = "; " + slept if slept else ""
         if res.stopped_by is not None:
             attempts.append(Attempt(name, model, "unreachable", res.job_id))
             if index < len(items) - 1:
@@ -205,13 +222,16 @@ def run_role(
                     tuple(attempts),
                 )
             if verdict0 == "fallback":
+                ended = _limit_result()
+                if ended is not None:
+                    return ended
                 attempts.append(Attempt(name, model, "fallback", res.job_id))
                 continue
             attempts.append(Attempt(name, model, "done", res.job_id))
             detail = "done by %s" % name
             if index > 0:
                 detail += " after fallback"
-            return RoleResult("DONE", name, model, detail, tuple(attempts))
+            return RoleResult("DONE", name, model, detail + slept, tuple(attempts))
         try:
             out = jobs.output(root, res.job_id)
         except (template.AgentError, jobs.JobError, OSError) as exc:
@@ -243,9 +263,12 @@ def run_role(
                 "FAILED",
                 name,
                 model,
-                detail,
+                detail + slept,
                 tuple(attempts),
             )
+        ended = _limit_result()
+        if ended is not None:
+            return ended
         attempts.append(Attempt(name, model, "fallback", res.job_id))
     last_name, last_model, _ = items[-1]
     return RoleResult(
