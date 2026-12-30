@@ -85,6 +85,14 @@ def start(alias, job_id, argv, cwd, host_dir=None) -> int:
     raise JobError("ssh %s: bad start reply" % alias)
 
 
+# owner <pid> <job id>: prints the id when the process runs that job's script, `?` when it runs something else and
+# nothing when its command line cannot be read.
+_OWNER_SH = """owner() {
+if [ -r "/proc/$1/cmdline" ]; then c=$(tr '\\000' ' ' < "/proc/$1/cmdline"); else c=$(ps -ww -o args= -p "$1"); fi 2>/dev/null
+case "$c" in "") ;; *"/$2.sh"*) echo "$2" ;; *) echo "?" ;; esac
+}"""
+
+
 def state(alias, job_id, pid, host_dir=None):
     """Read the remote job state for *pid* (D4)."""
     from packleader.jobs import JobState
@@ -95,8 +103,10 @@ def state(alias, job_id, pid, host_dir=None):
             'rc="-"',
             'if [ -f "$d/%s.rc" ]; then t=$(cat "$d/%s.rc" 2>/dev/null); t=$(printf "%%s" "$t" | tr -d \' \\t\\r\\n\'); if [ -n "$t" ]; then rc="$t"; fi; fi'
             % (job_id, job_id),
+            _OWNER_SH,
             "alive=0",
             "if kill -0 %d 2>/dev/null; then alive=1; fi" % pid,
+            'if [ $alive -eq 1 ] && [ "$(owner %d %s)" = "?" ]; then alive=2; fi' % (pid, job_id),
             'echo "STATE $isdone $rc $alive"',
         ]
     )
@@ -105,7 +115,7 @@ def state(alias, job_id, pid, host_dir=None):
     if len(parts) != 4 or parts[0] != "STATE":
         raise JobError("ssh %s: bad state reply" % alias)
     _, done_s, rc_s, alive_s = parts
-    if done_s not in ("0", "1") or alive_s not in ("0", "1"):
+    if done_s not in ("0", "1") or alive_s not in ("0", "1", "2"):
         raise JobError("ssh %s: bad state reply" % alias)
     if done_s == "1":
         try:
@@ -115,15 +125,18 @@ def state(alias, job_id, pid, host_dir=None):
         return JobState("DONE", rc, "")
     if alive_s == "1":
         return JobState("RUNNING", None, "")
-    return JobState("DIED", None, "no process")
+    return JobState("DIED", None, "pid reused" if alive_s == "2" else "no process")
 
 
 def states(alias, pairs, host_dir=None, limit_s=None) -> dict:
     """Read the state of each (job id, pid) of *pairs* with one call; return {job id: JobState}."""
     script = "\n".join(
         [
-            "for p in %s; do if kill -0 $p 2>/dev/null; then echo \"LIVE $p\"; fi; done"
-            % " ".join("%d" % pid for _, pid in pairs),
+            _OWNER_SH,
+            'live() { if kill -0 "$1" 2>/dev/null; then echo "LIVE $1 $(owner "$1" "$2")"; fi; }',
+        ]
+        + ["live %d %s" % (pid, job_id) for job_id, pid in pairs]
+        + [
             'for f in "$d"/*.done; do',
             'if [ -f "$f" ]; then',
             'f="${f%.done}"; rc=""',

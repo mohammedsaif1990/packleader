@@ -72,7 +72,7 @@ class HostStatesTest(unittest.TestCase):
             self.assertEqual(found["j1-a"], jobs.JobState("DONE", 0, ""))
             self.assertEqual(found["j2-b"], jobs.JobState("DIED", None, "bad rc file"))
             self.assertEqual(found["j3-c"], jobs.JobState("DONE", 3, ""))
-            self.assertEqual(found["j4-d"], jobs.JobState("RUNNING", None, ""))
+            self.assertEqual(found["j4-d"], jobs.JobState("DIED", None, "pid reused"))
             self.assertEqual(found["j5-e"], jobs.JobState("DIED", None, "no process"))
             self.assertEqual(calls.call_count, 1)
 

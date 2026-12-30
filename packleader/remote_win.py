@@ -278,6 +278,10 @@ def state(alias, job_id, pid, host_dir=None):
         [
             "$alive = 0",
             "if (Get-Process -Id %d -ErrorAction SilentlyContinue) { $alive = 1 }" % pid,
+            "if ($alive -eq 1) {",
+            "$c = (Get-CimInstance Win32_Process -Filter 'ProcessId=%d' -ErrorAction SilentlyContinue).CommandLine" % pid,
+            "if ($c -and -not $c.TrimEnd().TrimEnd('\"').EndsWith('\\%s.cmd')) { $alive = 2 }" % job_id,
+            "}",
             '$donePath = Join-Path $d "%s.done"' % job_id,
             '$rcPath = Join-Path $d "%s.rc"' % job_id,
             "if (Test-Path -LiteralPath $donePath) { $done = 1 } else { $done = 0 }",
@@ -291,7 +295,7 @@ def state(alias, job_id, pid, host_dir=None):
     if len(parts) != 4 or parts[0] != "STATE":
         raise JobError("ssh %s: bad state reply" % alias)
     _, done_s, rc_s, alive_s = parts
-    if done_s not in ("0", "1") or alive_s not in ("0", "1"):
+    if done_s not in ("0", "1") or alive_s not in ("0", "1", "2"):
         raise JobError("ssh %s: bad state reply" % alias)
     if done_s == "1":
         try:
@@ -301,20 +305,25 @@ def state(alias, job_id, pid, host_dir=None):
         return JobState("DONE", rc, "")
     if alive_s == "1":
         return JobState("RUNNING", None, "")
-    return JobState("DIED", None, "no process")
+    return JobState("DIED", None, "pid reused" if alive_s == "2" else "no process")
 
 
 def read_states(alias, text, pairs) -> dict:
     """Return {job id: JobState} for each (job id, pid) of *pairs* from a host's answer.
 
-    The answer has a line `LIVE <pid>` per process, a line `DONE <job id> <rc>` per finished job and a last line `END`.
+    The answer has a line `LIVE <pid> <job id>` per process, a line `DONE <job id> <rc>` per finished job and a last
+    line `END`. A process of no job has `?` for the id; one whose command line cannot be read has no id and counts as
+    the job's.
     """
     from packleader.jobs import JobState
 
     lines = [line.split(None, 2) for line in text.splitlines() if line.strip()]
     if not lines or lines[-1] != ["END"]:
         raise JobError("ssh %s: bad state reply" % alias)
-    live = {parts[1] for parts in lines if parts[0] == "LIVE"}
+    live = {}
+    for parts in lines:
+        if parts[0] == "LIVE":
+            live.setdefault(parts[1], set()).update(parts[2:])
     done = {parts[1]: parts[2] for parts in lines if parts[0] == "DONE" and len(parts) == 3}
     found = {}
     for job_id, pid in pairs:
@@ -324,7 +333,11 @@ def read_states(alias, text, pairs) -> dict:
             except ValueError:
                 found[job_id] = JobState("DIED", None, "bad rc file")
         elif str(pid) in live:
-            found[job_id] = JobState("RUNNING", None, "")
+            owners = live[str(pid)]
+            if not owners or job_id in owners:
+                found[job_id] = JobState("RUNNING", None, "")
+            else:
+                found[job_id] = JobState("DIED", None, "pid reused")
         else:
             found[job_id] = JobState("DIED", None, "no process")
     return found
@@ -334,7 +347,11 @@ def states(alias, pairs, host_dir=None, limit_s=None) -> dict:
     """Read the state of each (job id, pid) of *pairs* with one call; return {job id: JobState}."""
     script = "\n".join(
         [
-            'Get-Process | ForEach-Object { [Console]::WriteLine("LIVE " + $_.Id) }',
+            "$own = @{}",
+            "Get-CimInstance Win32_Process -Property ProcessId, CommandLine -ErrorAction SilentlyContinue | ForEach-Object {",
+            "if ($_.CommandLine -match '\\\\([^\\\\\"\\s]+)\\.cmd\"?\\s*$') { $own[[int]$_.ProcessId] = ' ' + $Matches[1] }",
+            "elseif ($_.CommandLine) { $own[[int]$_.ProcessId] = ' ?' } }",
+            'Get-Process | ForEach-Object { [Console]::WriteLine("LIVE " + $_.Id + $own[$_.Id]) }',
             "if (Test-Path -LiteralPath $d) { foreach ($f in [IO.Directory]::GetFiles($d, '*.done')) {",
             "$rc = '-'; $rcPath = [IO.Path]::ChangeExtension($f, '.rc')",
             "if (Test-Path -LiteralPath $rcPath) { $t = ([IO.File]::ReadAllText($rcPath)).Trim(); if ($t -ne '') { $rc = $t } }",
