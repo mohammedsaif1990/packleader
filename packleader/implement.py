@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 
 from . import config, install_check, jobs, put, remote_git, verify
@@ -324,7 +323,7 @@ def start(root, batch_dir, member=None, round_n=None) -> int:
     batch_abs = os.path.abspath(batch)
     pl_path = None
     if install_check.status() == "release":
-        pl_path = shutil.which("pl")
+        pl_path = install_check.launcher()
     if pl_path:
         argv = [
             pl_path, "_role-run", batch_abs, member, str(n),

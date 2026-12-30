@@ -594,11 +594,42 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print what would run without installing",
     )
+    upgrade_install.add_argument(
+        "--beside",
+        action="store_true",
+        help="install next to the version in use and swap the launchers: no session has to stop",
+    )
     sub._choices_actions = [
         a for a in sub._choices_actions if a.help is not argparse.SUPPRESS
     ]
     sub.metavar = "{" + ",".join(a.dest for a in sub._choices_actions) + "}"
     return parser
+
+
+def _install_beside(tool, version, dry_run) -> int:
+    """`pl upgrade install --beside`: build the version in its own folder and swap the launchers (BL-264)."""
+    from . import upgrade, upgrade_beside
+
+    uv = os.environ.get("PACKLEADER_UV") or shutil.which("uv")
+    try:
+        if tool != "packleader":
+            raise upgrade.UpgradeError("--beside is for packleader only")
+        if not uv:
+            raise upgrade.UpgradeError("uv not found")
+        if not upgrade.in_index("packleader", version):
+            print("index: %s not in the PyPI index yet" % version)
+            return 4
+        if dry_run:
+            target, root = upgrade_beside.places(uv)
+            print("would build packleader==%s in %s and swap the launchers in %s" % (version, root / version, target))
+            return 0
+        lines = upgrade_beside.install(uv, version, upgrade.tool_python("packleader"))
+    except upgrade.UpgradeError as exc:
+        print("packleader: error: %s" % exc, file=sys.stderr)
+        return 2
+    for line in lines:
+        print(line)
+    return 0
 
 
 def _round_tip(batch_dir) -> None:
@@ -1618,6 +1649,8 @@ def main(argv=None) -> int:
             if _installed == _target:
                 print("already at %s" % _target)
                 return 0
+            if args.beside:
+                return _install_beside(_tool, _target, args.dry_run)
             try:
                 _busy, _ready = _upgrade.wait_ready(
                     {os.getpid(), os.getppid()}, _pypi, _target, args.wait)

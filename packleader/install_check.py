@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import os
+import shutil
+import sys
 import tomllib
 from pathlib import Path
 
@@ -33,7 +35,12 @@ def status(package_file=None, dist_lookup=None):
         if name == "packleader":
             return "source"
     if dist_lookup is None:
-        dist_lookup = importlib.metadata.distribution
+        def dist_lookup(name):
+            # Only the folder we run from: a look through sys.path opens the running launcher (a zip) and keeps it
+            # open, and Windows then lets no upgrade rename it (BL-264).
+            for dist in importlib.metadata.distributions(name=name, path=[str(package_dir.parent)]):
+                return dist
+            return importlib.metadata.distribution(name)  # an editable install stands elsewhere
     try:
         dist = dist_lookup("packleader")
     except importlib.metadata.PackageNotFoundError:
@@ -53,6 +60,15 @@ def status(package_file=None, dist_lookup=None):
         if isinstance(dir_info, dict) and dir_info.get("editable") is True:
             return "editable"
     return "release"
+
+
+def launcher():
+    """The `pl` to start a step with: that of our own uv tool env, so a round keeps its version, else the one on PATH."""
+    if os.path.isfile(os.path.join(sys.prefix, "uv-receipt.toml")):
+        own = Path(sys.executable).with_name("pl.exe" if os.name == "nt" else "pl")
+        if own.is_file():
+            return str(own)
+    return shutil.which("pl")
 
 
 def warnings(pin, running=None, state=None):

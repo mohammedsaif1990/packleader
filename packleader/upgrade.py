@@ -270,9 +270,9 @@ def installed(tool: str) -> str:
     return "unknown"
 
 
-def _uv_run(argv: list[str]):
-    """Run one uv argv, capturing output as text."""
-    env = dict(os.environ)
+def _uv_run(argv: list[str], extra: dict | None = None):
+    """Run one uv argv, capturing output as text; `extra` are more environment variables."""
+    env = dict(os.environ, **(extra or {}))
     env.setdefault("UV_HTTP_TIMEOUT", "180")
     if os.name == "nt":
         return subprocess.run(

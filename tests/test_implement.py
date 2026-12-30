@@ -343,7 +343,7 @@ class B5a4T6ArgvTest(unittest.TestCase):
             ) as started, mock.patch.object(
                 implement.install_check, "status", return_value="release"
             ), mock.patch.object(
-                implement.shutil, "which", return_value="C:/bin/pl.exe"
+                implement.install_check.shutil, "which", return_value="C:/bin/pl.exe"
             ):
                 code, _, _ = _run_cli(
                     ["implement", batch, "--root", root]

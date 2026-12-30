@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -28,7 +27,7 @@ def _expand(command, values):
 def _base_argv():
     """Return `[pl]` when installed, else `[python, -m, packleader]`."""
     if install_check.status() == "release":
-        pl_path = shutil.which("pl")
+        pl_path = install_check.launcher()
         if pl_path:
             return [pl_path]
     return [sys.executable, "-m", "packleader"]

@@ -52,6 +52,15 @@ code is 0 when the upgrade can start, 3 when something is busy and 4 when the ve
 `pl upgrade install` makes the same check and refuses with the same codes; with `--wait 30` it waits up to 30 minutes
 first. It gives uv 180 seconds per download unless `UV_HTTP_TIMEOUT` is set. The install also passes uv the Python the tool already runs on (--python), so uv updates the tool in place instead of deleting and rebuilding its folder. When the install fails, it waits 30 seconds, tries once more without the uv cache and with --force, and then once with a plain --force (on Windows after another 30 seconds), which also rebuilds a half-removed tool. On Windows the install of pl itself waits until no pl.exe or packleader.exe runs, for about 5 minutes at most, and installs nothing if one still does; a `pl wait` or `pl waitfor` that keeps running blocks it. That install runs after pl exits and writes a log in the temp folder, and the next pl upgrade check says when that install failed (last install: failed (exit N), log <path>), and names the command that rebuilds the tool by hand (recover: uv tool install --force packleader==<version>); a failed foreground install names it too. When that version or a newer one is installed by now, the check says repaired since and names no command.
 
+`pl upgrade install --beside` needs no quiet moment. It builds the new version in a folder of its own
+(`packleader-versions/<version>` next to uv's tool folder), runs it once to see that it answers, and only then swaps
+the `pl` and `packleader` launchers. What runs at that time ends on its own version, and a round starts its later steps
+with the version it began on; the next `pl` call takes the new one. When a step fails, the old launchers stay or are put
+back, and the exit code is 2. The scheduled check moves to the new version when you have one. A version folder that no
+process uses is removed by a later `--beside` install once it is two days old. On Windows a
+running `pl` of a version without this option holds its launcher: the swap then says so and changes nothing.
+`uv tool list` goes on showing the version that uv installed itself; `uv tool install packleader@latest` works as before.
+
 ## Set up a project
 
 Run this in the root of your git repository:
@@ -270,7 +279,7 @@ requests, so it cannot enforce it.
 | `pl tokens`, `pl health` | Token use per day and project; a health check |
 | `pl health --install-commands` | Write the `/pl-health`, `/pl-fix`, `/pl-config` and `/pl-drive` slash commands to `~/.claude/commands`; in Claude Code, `/pl-config` shows the settings, `/pl-config judge.max_items` reads one and `/pl-config judge.max_items 3` changes it; `/pl-drive audit/01-add-discount` runs `pl drive next` and each step it names until the round is done or stopped, `/pl-drive audit/01-add-discount audit/02-fix-login` drives both side by side, and `/pl-drive audit/01-add-discount stop` stops it |
 | `pl agent list`, `show`, `canary` | Agent templates, and a live test of one agent. When the test found that the agent cannot run shell commands on this machine, `pl implement` says so at each start |
-| `pl upgrade check`, `install` | Upgrade only when no job runs; `--wait 30` waits up to 30 minutes for that |
+| `pl upgrade check`, `install` | Upgrade only when no job runs; `--wait 30` waits up to 30 minutes for that; `install --beside` upgrades while other sessions work |
 
 ## Config reference
 
