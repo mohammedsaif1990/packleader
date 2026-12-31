@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import config, fingerprint
+from . import config, fingerprint, gate_report
 from . import remote_git
 from . import verify_given
 from . import verify_remote
@@ -318,10 +318,10 @@ def _red_result(rc, out, timed_out, timeout_s, busy_rc, new_tests, no_compile=Fa
             "no failed test and names no new test file; if it could not run, "
             "run pl verify again; if the new tests do fail on the base, pass "
             "that output with --red-evidence FILE" % (rc,),
-            {"rc": rc, "ok": False, "not_shown": True},
+            {"rc": rc, "ok": False, "not_shown": True, "disk_full": gate_report.disk_full(text)},
             tail,
         )
-    return (None, {"rc": rc, "ok": True}, [])
+    return (None, {"rc": rc, "ok": True, "disk_full": gate_report.disk_full(text)}, [])
 
 
 def _error(msg):
@@ -639,7 +639,7 @@ def _cr_fail_paths(changed, worktree, base_sha):
 
 
 def _base_moved(host, worktree, base_sha) -> tuple:
-    """Return (how, HEAD): "newer" or "off" as `rebase.head_moved` says it, else ""."""
+    """Return (how, HEAD, text): how and text as `rebase.head_moved` gives them."""
     from . import rebase
 
     def git(*args):
@@ -650,8 +650,8 @@ def _base_moved(host, worktree, base_sha) -> tuple:
 
     head, _err = git("rev-parse", "HEAD")
     found = (head or b"").decode("ascii", "replace").strip()
-    how = rebase.head_moved(git, base_sha, found)[0] if found else ""
-    return (how if how in ("newer", "off") else "", found)
+    how, text = rebase.head_moved(git, base_sha, found) if found else ("", "")
+    return (how, found, text)
 
 
 def cr_precheck(loaded, rnd):
@@ -700,14 +700,17 @@ def _recorded_evidence(steps, tree):
     return path if hashlib.sha256(data).hexdigest() == red.get("sha256") else None
 
 
-def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=None) -> int:
-    """Check the round diff for report/test and line-ending rules."""
-    return _check(root, batch_dir, member, round_n, no_red, red_evidence, False)
+def run(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=None, refuse_own=False) -> int:
+    """Check the round diff for report/test and line-ending rules.
+
+    `refuse_own` ends a round that `pl commit` would refuse for commits made in its worktree (BL-274).
+    """
+    return _check(root, batch_dir, member, round_n, no_red, red_evidence, False, refuse_own)
 
 
-def precheck(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=None) -> int:
+def precheck(root, batch_dir, member=None, round_n=None, no_red=False, red_evidence=None, refuse_own=False) -> int:
     """Run the checks of `run` that need no test run; speak and record only on a fail."""
-    return _check(root, batch_dir, member, round_n, no_red, red_evidence, True)
+    return _check(root, batch_dir, member, round_n, no_red, red_evidence, True, refuse_own)
 
 
 def _head_run(root, host, worktree, cmd, timeout_s, busy_rc):
@@ -731,7 +734,7 @@ def _head_run(root, host, worktree, cmd, timeout_s, busy_rc):
     return ("new tests on the round's code: %s" % why, None if timed_out else rc, tail)
 
 
-def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int:
+def _check(root, batch_dir, member, round_n, no_red, red_evidence, early, refuse_own) -> int:
     loaded = config.load(root)
     if loaded.errors:
         for msg in loaded.errors:
@@ -796,8 +799,14 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
     if "commit" not in steps:
         from . import rebase
 
-        how, head = _base_moved(host, worktree, base_sha)
-        if how:
+        how, head, own = _base_moved(host, worktree, base_sha)
+        if how == "own" and refuse_own:
+            _error(
+                "the worktree of round %s of %s holds commits that pl commit did not make, and pl commit "
+                "refuses such a round: %s; then run pl round again" % (n, member, own)
+            )
+            return 2
+        if how in rebase.MOVED:
             _error(
                 "the worktree of round %s of %s was moved %s; run %s, then this again"
                 % (n, member, rebase.MOVED[how], rebase.command(batch, member, n, head if how == "off" else None))
@@ -1207,6 +1216,11 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early) -> int
                         _clear_redbase(worktree, red_path)
     if early and not fails:
         return 0
+    full = red_on_base.pop("disk_full", "")
+    if full:
+        flags.append(
+            "the red run's output says '%s': what it shows may come from the full disk and not from the base" % full
+        )
     head_test = None
     if cfg_entry.get("head_test") is True and new_tests and not fails and not no_red and red_evidence is None:
         head_cmd = cfg_entry.get("test_cmd")

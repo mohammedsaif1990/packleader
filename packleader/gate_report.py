@@ -10,12 +10,22 @@ _UNITTEST_END_RE = re.compile(r"^(=|-){5,}\s*$")
 _PYTEST_RE = re.compile(r"^(FAILED|ERROR) (\S+)(?: - (.*))?\s*$")
 _GRADLE_RE = re.compile(r"^(\S.*?) > (\S.*) FAILED\s*$")
 
+_DISK_FULL_RE = re.compile(
+    r"no space left on device|not enough space on the disk|disk quota exceeded|\bENOSPC\b", re.IGNORECASE
+)
+
 _REASON_LIMIT = 500
 
 
 def _short(reason: str) -> str:
     """Collapse whitespace and cut to the first 500 characters."""
     return " ".join(reason.split())[:_REASON_LIMIT]
+
+
+def disk_full(text: str) -> str:
+    """The words with which the output says that a disk was full, or "" (BL-273)."""
+    found = _DISK_FULL_RE.search(text)
+    return found.group(0) if found else ""
 
 
 def failures(text: str) -> list[tuple[str, str]]:

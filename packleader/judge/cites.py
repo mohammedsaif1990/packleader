@@ -270,7 +270,7 @@ def scan(doc, roots, disk_roots=(), own=()):
             current = file_part
             name = file_part
         else:
-            if match.start() > 0 and (doc[match.start() - 1].isalnum() or doc[match.start() - 1] in "_./-"):
+            if match.start() > 0 and (doc[match.start() - 1].isalnum() or doc[match.start() - 1] in "_./-\"'"):
                 continue
             if current is None:
                 continue

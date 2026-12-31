@@ -184,7 +184,7 @@ def _run(root, batch_dir, message, member, round_n, poll_s,
         if rest:
             rc = verify.precheck(
                 root, batch, member=member, round_n=n, no_red=no_red,
-                red_evidence=red_evidence,
+                red_evidence=red_evidence, refuse_own=not no_commit,
             )
             if rc != 0:
                 if rc == 1:
@@ -305,6 +305,12 @@ def _run(root, batch_dir, message, member, round_n, poll_s,
                 )
             print("round: gate %s %s rc %s" % (name, kind, rc_text))
             _print_report(last_found, last_text)
+            full = gate_report.disk_full(last_text)
+            if full:
+                print(
+                    "HINT the output of gate %s says '%s': free space where it ran and run pl round again "
+                    "before you read these failures as code errors" % (name, full)
+                )
             failures += 1
         if not_run:
             print("round: gates not run: %s" % ", ".join(not_run))
@@ -315,7 +321,7 @@ def _run(root, batch_dir, message, member, round_n, poll_s,
         print("round: gates ok (%d gates)" % len(declared))
     rc = verify.run(
         root, batch, member=member, round_n=n, no_red=no_red,
-        red_evidence=red_evidence,
+        red_evidence=red_evidence, refuse_own=not no_commit,
     )
     print("round: verify result in %s" % os.path.join(batch, "state.json"))
     if rc != 0:
