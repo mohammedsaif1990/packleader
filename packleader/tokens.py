@@ -161,11 +161,8 @@ def collect(base, days=7, project=None, today=None) -> dict:
                         block_input = block.get("input")
                         if not isinstance(block_input, dict):
                             continue
-                        command = block_input.get("command")
-                        if not isinstance(command, str):
-                            continue
-                        longest = _guard_sleep.longest_sleep(command)
-                        if longest is None or longest < _guard_sleep.LIMIT_S:
+                        longest = _guard_sleep.polled_seconds(block_input)
+                        if longest is None:
                             continue
                         block_id = block.get("id")
                         if isinstance(block_id, str):
@@ -175,7 +172,7 @@ def collect(base, days=7, project=None, today=None) -> dict:
                         sleep_counts[(day, label)] = (
                             sleep_counts.get((day, label), 0) + 1
                         )
-                        text = command.split("\n")[0].strip()[:80]
+                        text = block_input["command"].split("\n")[0].strip()[:80]
                         sleeps.append(
                             {
                                 "date": day,

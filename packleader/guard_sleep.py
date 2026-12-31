@@ -131,6 +131,18 @@ def longest_sleep(command) -> float | None:
         return None
 
 
+def polled_seconds(tool_input) -> float | None:
+    """The longest sleep of a shell call that the session waits for, from LIMIT_S up, else None.
+
+    A call in the background ends with one notice, so a sleep in it is a watcher and no polling (BL-276).
+    """
+    command = tool_input.get("command")
+    if not isinstance(command, str) or tool_input.get("run_in_background") is True:
+        return None
+    seconds = longest_sleep(command)
+    return None if seconds is None or seconds < LIMIT_S else seconds
+
+
 def run(stream, out=None) -> int:
     """Run the PreToolUse hook; print nothing or one deny line, always return 0.
 
@@ -151,11 +163,8 @@ def run(stream, out=None) -> int:
         tool_input = data.get("tool_input")
         if not isinstance(tool_input, dict):
             return 0
-        command = tool_input.get("command")
-        if not isinstance(command, str):
-            return 0
-        seconds = longest_sleep(command)
-        if seconds is None or seconds < LIMIT_S:
+        seconds = polled_seconds(tool_input)
+        if seconds is None:
             return 0
         out.write(
             json.dumps(
