@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import os
 import re
@@ -21,16 +20,6 @@ from . import verify_tests
 from .judge import gate as _judge_gate
 from .pipeline import rounds, state
 
-
-_DEFAULT_TEST_GLOBS = (
-    "tests/**",
-    "test/**",
-    "**/test_*.py",
-    "**/*_test.*",
-    "**/*Test.*",
-    "**/*.test.*",
-    "**/*.spec.*",
-)
 
 _TEST_NAME_RE = re.compile(r"(?<![\w/\]])test_[A-Za-z0-9_]+(?![\w.])")
 _SCOPE_CITE_RE = re.compile(r"(?:([\w./-]+\.\w+)\s*)?:(\d+)(?:-(\d+))?")
@@ -348,16 +337,6 @@ def _git_bytes(repo, *args):
             err = "git %s exited %d" % (" ".join(args), proc.returncode)
         return (None, err)
     return (proc.stdout or b"", "")
-
-
-def _matches_globs(path, globs):
-    """True when `path` matches one glob, with the `**/` fallback."""
-    for glob in globs:
-        if fnmatch.fnmatchcase(path, glob):
-            return True
-        if glob.startswith("**/") and fnmatch.fnmatchcase(path, glob[3:]):
-            return True
-    return False
 
 
 def _decode_path(raw):
@@ -818,13 +797,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early, refuse
         entry = members_cfg.get(member)
         if isinstance(entry, dict):
             cfg_entry = entry
-    test_globs = cfg_entry.get("test_globs")
-    if (
-        not isinstance(test_globs, list)
-        or not test_globs
-        or any(not isinstance(item, str) or not item for item in test_globs)
-    ):
-        test_globs = list(_DEFAULT_TEST_GLOBS)
+    test_globs = _judge_gate.member_globs(loaded.data, member)
     verify_cfg = loaded.data.get("verify")
     if not isinstance(verify_cfg, dict):
         verify_cfg = {}
@@ -936,7 +909,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early, refuse
         _is_not_red(text) for _, text in _brief_bullets
     )
     if _brief_bullets and not all_gate_proofs and not any(
-        _matches_globs(path, test_globs) for path in changed
+        _judge_gate.matches_globs(path, test_globs) for path in changed
     ):
         fails.append(
             "brief has test bullets but no test file changed (test files match "
@@ -947,7 +920,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early, refuse
     if names:
         bodies = []
         for path in sorted(changed):
-            if not _matches_globs(path, test_globs):
+            if not _judge_gate.matches_globs(path, test_globs):
                 continue
             if host_name:
                 raw = verify_remote.read_rel(host, worktree, tree, path)
@@ -1039,7 +1012,7 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early, refuse
             {
                 path: (entry["removed"], entry["added_lines"])
                 for path, entry in changed.items()
-                if not entry["binary"] and _matches_globs(path, test_globs)
+                if not entry["binary"] and _judge_gate.matches_globs(path, test_globs)
             },
             lambda path: _text_at(base_sha, path),
             lambda path: _text_at(None, path),
@@ -1049,13 +1022,13 @@ def _check(root, batch_dir, member, round_n, no_red, red_evidence, early, refuse
     if host_name:
         new_tests = sorted(
             path for path, entry in changed.items()
-            if not entry["binary"] and _matches_globs(path, test_globs)
+            if not entry["binary"] and _judge_gate.matches_globs(path, test_globs)
             and verify_remote.read_rel(host, worktree, tree, path) is not None
         )
     else:
         new_tests = sorted(
             path for path, entry in changed.items()
-            if not entry["binary"] and _matches_globs(path, test_globs)
+            if not entry["binary"] and _judge_gate.matches_globs(path, test_globs)
             and wt_path.joinpath(*path.split("/")).is_file()
         )
     earlier = []

@@ -353,7 +353,7 @@ class NoParentUnchangedTest(unittest.TestCase):
         )
         self.assertEqual(
             hashlib.sha1(text.encode("utf-8")).hexdigest(),
-            "8dc8830f28cb3523f66ea95b8b50f14e853a5cde",
+            "5f941737c3bb4648735c90b2f048d8975cf18fd9",
         )
         with temp_dir(prefix="pl-test-judge-parent-") as tmp:
             paths = _write_repo(tmp)

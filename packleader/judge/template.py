@@ -2,8 +2,12 @@
 
 PROMPT = """Score the implementation brief (or joint plan) below, out of 10, as a reviewer who will be blamed if a developer
 follows it and builds the wrong thing. You are read-only: never edit or write a file, never git checkout, stash or
-commit, never run builds or tests, never leave this directory or use .. paths. The last line of your reply is the
-JSON, nothing after it.
+commit, never run builds or tests, never leave this directory or use .. paths. The last line of your reply is one
+line of raw JSON with the keys "score", "reason" and "defects", nothing after it; "## Output" at the end of this
+prompt gives its shape.
+
+This prompt has {lines} lines. Read all of them before you judge: when one read stops early, read on from the next line,
+until line {lines}. The defect tags and the scale come after the document.
 
 Repository to check against: {repo_path} (branch {branch}, HEAD {sha}). {server_note}
 

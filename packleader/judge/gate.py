@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import importlib.util
 import re
 import sys
@@ -58,6 +59,15 @@ FILE_TOKEN_RE = re.compile(r"[A-Za-z0-9_./\\-]+\.[A-Za-z0-9]+")
 TEST_ONLY_RE = re.compile(r"\btest[- ]only\b|\btests only\b", re.IGNORECASE)
 UNICODE_ESCAPE_RE = re.compile(r"\\[u](?:[0-9A-Fa-f]{4}|\{[0-9A-Fa-f]+\})")
 NOTE_LINES_MAX = 5
+DEFAULT_TEST_GLOBS = (
+    "tests/**",
+    "test/**",
+    "**/test_*.py",
+    "**/*_test.*",
+    "**/*Test.*",
+    "**/*.test.*",
+    "**/*.spec.*",
+)
 
 
 def document(text):
@@ -185,7 +195,56 @@ def _is_test_file(token):
     return False
 
 
-def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=(), own=()):
+def matches_globs(path, globs):
+    """True when `path` matches one glob, with the `**/` fallback."""
+    for glob in globs:
+        if fnmatch.fnmatchcase(path, glob):
+            return True
+        if glob.startswith("**/") and fnmatch.fnmatchcase(path, glob[3:]):
+            return True
+    return False
+
+
+def member_globs(data, member=None):
+    """Return the test_globs that product.toml sets for `member` (None: for any), else the default ones."""
+    members = data.get("members")
+    out = []
+    for name, entry in (members if isinstance(members, dict) else {}).items():
+        globs = entry.get("test_globs") if isinstance(entry, dict) else None
+        if member not in (None, name) or not isinstance(globs, list):
+            continue
+        if all(isinstance(item, str) and item for item in globs):
+            out.extend(globs)
+    return out or list(DEFAULT_TEST_GLOBS)
+
+
+def _only_guards(lines, bullets, roots, globs):
+    """True when every test bullet is a guard on a test that exists and the brief changes no test file.
+
+    `pl verify` fails such a round. A test file named outside ## Inventory and the bullets counts as
+    changed, and so does one that a bullet names and no root holds; bullets that name none are let through.
+    """
+    texts = [" ".join(btext.split()).lower() for _, btext in bullets]
+    if not texts or all("proven by gate " in low for low in texts):
+        return False
+    if not all("regression guard (passes on" in low or "red on base: none" in low for low in texts):
+        return False
+
+    def tests_in(text):
+        found = (hit.replace("\\", "/") for hit in FILE_TOKEN_RE.findall(text))
+        return [name for name in found if _is_test_file(name) or matches_globs(name, globs)]
+
+    inv = _section(lines, INVENTORY_HEAD) or (0, 0)
+    rest = "\n".join(lines[:inv[0]] + lines[inv[1]:])
+    for _, btext in bullets:
+        rest = rest.replace(btext, "")
+    if tests_in(rest):
+        return False
+    named = [name for _, btext in bullets for name in tests_in(btext)]
+    return bool(named) and all(any(Path(root, name).exists() for root in roots) for name in named)
+
+
+def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=(), own=(), globs=DEFAULT_TEST_GLOBS):
     """Return one plain-text problem per failed gate check, in order."""
     problems = []
     lines = doc.splitlines()
@@ -235,6 +294,12 @@ def check(doc, roots, max_items=DEFAULT_MAX_ITEMS, disk_roots=(), own=()):
                 'test %s has no "Red on base:" clause (a test that passes on base on purpose '
                 'says "Regression guard (passes on base)" instead)' % bid
             )
+    if _only_guards(lines, bullets, roots, globs):
+        problems.append(
+            "every test bullet is a guard on a test that exists, and no test file is named as changed: pl verify "
+            "fails a round with test bullets and no changed test file; name the test file to change in ## Do, or "
+            'take the bullets out and write "No test: Do N because ..."'
+        )
     tests = _section(lines, TESTS_HEAD)
     if tests is not None:
         for i in range(tests[0] + 1, tests[1]):

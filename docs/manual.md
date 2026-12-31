@@ -177,6 +177,7 @@ is called, a program (`pl judge gate`) checks the form of the brief and refuses 
 - a test bullet (`- T1 (Do 1): ...`, or in bold `- **T1** (Do 1): ...`) names no literal value to assert, or has no "Red on base:"
   clause that says why the test fails on the code as it is today;
   a test that passes on the base on purpose says "Regression guard (passes on base)" or "Red on base: none" instead.
+- every test bullet is such a guard on a test that exists, and the brief names no test file that it changes: `pl verify` fails a round with test bullets and no changed test file. Name the test file under `## Do`, or take the bullets out and write "No test: Do N because ...". What counts as a test file is `test_globs` of the member, as in `pl verify`.
 - a list line under `## Tests` names a Do item, as in `(Do 1)`, but does not start like a test bullet: it is not read as a test, and the problem names the line.
 - a `## Do` item is named by no test bullet and by no "No test: Do N because ..." line; a range such as `(Do 1-3)` or `Do 2 to 4` names every item in it.
 - every file the `## Do` list names in backticks is a test file (a path with a `tests`, `test`, `__tests__` or `spec` folder, a name that starts with `test_`, or one that ends `_test`, `.test` or `.spec` before its extension) and the brief does not say "test-only round" or "tests only"; an implementation brief must name the production file it changes.

@@ -1182,10 +1182,12 @@ def main(argv=None) -> int:
                 _gate_disk_roots.append(_abs_cite_root)
                 if _abs_cite_root not in _gate_roots:
                     _gate_roots.append(_abs_cite_root)
+            _gate_data = config.load(project_root).data
             _gate_problems = _judge_gate.check(
                 _judge_gate.document(_gate_text), _gate_roots,
-                max_items=config.judge_max_items(config.load(project_root).data),
+                max_items=config.judge_max_items(_gate_data),
                 disk_roots=_gate_disk_roots,
+                globs=_judge_gate.member_globs(_gate_data, args.member),
             )
             for _gate_problem in _gate_problems:
                 print("- %s" % _gate_problem)

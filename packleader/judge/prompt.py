@@ -26,6 +26,7 @@ def build(document, source, repo_path, branch, sha, rules="", server_note="", pa
         "source": source.strip(),
         "document": document.strip(),
         "parent_block": parent_block,
+        "lines": "",
     }
     unknown = []
 
@@ -37,12 +38,16 @@ def build(document, source, repo_path, branch, sha, rules="", server_note="", pa
             unknown.append(name)
         return match.group(0)
 
-    result = re.sub(r"\{([a-z_]+)\}", fill, PROMPT)
+    def filled():
+        return re.sub(r"\{([a-z_]+)\}", fill, PROMPT).rstrip() + "\n"
+
+    values["lines"] = str(filled().count("\n"))
+    result = filled()
     if unknown:
         raise PromptError(
             "unknown placeholder(s): %s" % ", ".join(unknown)
         )
-    return result.rstrip() + "\n"
+    return result
 
 
 def parent_block(goal, constraints):

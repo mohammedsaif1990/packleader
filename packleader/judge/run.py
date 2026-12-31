@@ -571,6 +571,7 @@ def judge(
         max_items=config.judge_max_items(loaded.data),
         disk_roots=list(cite_roots),
         own=[repo_dir] + [other_dir for _name, other_dir, _at, _sha in found],
+        globs=_gate.member_globs(loaded.data, member_id),
     )
     problems.extend(
         _gate.run_modules(
