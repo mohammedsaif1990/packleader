@@ -41,7 +41,7 @@ class SwapTest(unittest.TestCase):
                 argv = [str(target / PL), "-n", "60", "127.0.0.1"]
             else:
                 program, argv = shutil.which("sleep"), [str(target / PL), "60"]
-            shutil.copy2(program, target / PL)
+            shutil.copy(program, target / PL)
             running = subprocess.Popen(argv, stdout=subprocess.DEVNULL)
             try:
                 upgrade_beside.swap(made, target)
