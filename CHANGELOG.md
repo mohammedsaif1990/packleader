@@ -3,6 +3,15 @@
 All releases are on [PyPI](https://pypi.org/project/packleader/) and [npm](https://www.npmjs.com/package/packleader). 
 Versions before 1.0 may change commands and file formats.
 
+## 0.0.37 (2026-12-31)
+
+- `pl round` stops before the gates, not only at the commit, when the worktree holds commits that `pl commit` did not make, and names the `git reset --soft` line that takes them back
+- `pl round` says so when the output of a failed gate names a full disk, and `pl verify` flags a red run that does
+- The brief check no longer reads a number after a quoted JSON key as a line of a file
+- `pl guard-sleep` lets a `sleep` in a background command through, and `pl health` and `pl tokens` no longer count it as polling
+- The judge prompt says at its head how many lines it has and which keys the answer needs, so a judge reads a long brief to its end and its answer can be scored
+- The brief check refuses a brief whose test bullets are all guards on existing tests when it names no test file to change; before, only `pl verify` said so, after the judge and the implementer
+
 ## 0.0.36 (2026-12-31)
 
 - `pl upgrade install --beside` installs a new version while other sessions work: each version has a folder of its own, and the `pl` command moves over only after the new version answered. The first upgrade from 0.0.35 or older still needs a quiet moment on Windows
