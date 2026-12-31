@@ -612,7 +612,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _install_beside(tool, version, dry_run) -> int:
+def _install_beside(tool, version, dry_run, wait=0) -> int:
     """`pl upgrade install --beside`: build the version in its own folder and swap the launchers (BL-264)."""
     from . import upgrade, upgrade_beside
 
@@ -622,14 +622,25 @@ def _install_beside(tool, version, dry_run) -> int:
             raise upgrade.UpgradeError("--beside is for packleader only")
         if not uv:
             raise upgrade.UpgradeError("uv not found")
-        if not upgrade.in_index("packleader", version):
-            print("index: %s not in the PyPI index yet" % version)
-            return 4
-        if dry_run:
-            target, root = upgrade_beside.places(uv)
-            print("would build packleader==%s in %s and swap the launchers in %s" % (version, root / version, target))
-            return 0
-        lines = upgrade_beside.install(uv, version, upgrade.tool_python("packleader"))
+        end, waiting = time.monotonic() + wait * 60, False
+        while True:
+            if upgrade.in_index("packleader", version):
+                if dry_run:
+                    target, root = upgrade_beside.places(uv)
+                    print("would build packleader==%s in %s and swap the launchers in %s" % (version, root / version, target))
+                    return 0
+                try:
+                    lines = upgrade_beside.install(uv, version, upgrade.tool_python("packleader"))
+                    break
+                except upgrade_beside.NotInIndex:
+                    pass  # PyPI answers from many machines: uv got an older copy than the look before it
+            if time.monotonic() >= end:
+                print("index: %s not in the PyPI index yet" % version)
+                return 4
+            if not waiting:
+                print("waiting: index", flush=True)
+            waiting = True
+            time.sleep(upgrade.POLL_S)
     except upgrade.UpgradeError as exc:
         print("packleader: error: %s" % exc, file=sys.stderr)
         return 2
@@ -1658,7 +1669,7 @@ def main(argv=None) -> int:
                 print("already at %s" % _target)
                 return 0
             if args.beside:
-                return _install_beside(_tool, _target, args.dry_run)
+                return _install_beside(_tool, _target, args.dry_run, args.wait)
             try:
                 _busy, _ready = _upgrade.wait_ready(
                     {os.getpid(), os.getppid()}, _pypi, _target, args.wait)

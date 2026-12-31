@@ -56,8 +56,9 @@ first. It gives uv 180 seconds per download unless `UV_HTTP_TIMEOUT` is set. The
 (`packleader-versions/<version>` next to uv's tool folder), runs it once to see that it answers, and only then swaps
 the `pl` and `packleader` launchers. What runs at that time ends on its own version, and a round starts its later steps
 with the version it began on; the next `pl` call takes the new one. When a step fails, the old launchers stay or are put
-back, and the exit code is 2. The scheduled check moves to the new version when you have one. A version folder that no
-process uses is removed by a later `--beside` install once it is two days old. On Windows a
+back, and the exit code is 2. It is 4 when the version is not in the PyPI index yet, as in the first minutes after a
+release; with `--wait 30` it tries again for up to 30 minutes. The scheduled check moves to the new version when you
+have one. A version folder that no process uses is removed by a later `--beside` install once it is two days old. On Windows a
 running `pl` of a version without this option holds its launcher: the swap then says so and changes nothing.
 `uv tool list` goes on showing the version that uv installed itself; `uv tool install packleader@latest` works as before.
 

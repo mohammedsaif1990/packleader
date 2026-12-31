@@ -50,6 +50,10 @@ def places(uv) -> tuple[Path, Path]:
     return found[0], found[1].parent / FOLDER
 
 
+class NotInIndex(upgrade.UpgradeError):
+    """uv read a copy of the index that does not hold the version yet."""
+
+
 def answers(launcher, version) -> bool:
     """True when this launcher runs and says it is this version."""
     if not Path(launcher).is_file():
@@ -71,6 +75,8 @@ def build(uv, version, root, python=None) -> tuple[Path, list[str]]:
     )
     text = (done.stdout or "") + "\n" + (done.stderr or "")
     tail = [line for line in text.splitlines() if line.strip() and "not on your PATH" not in line][-20:]
+    if done.returncode != 0 and "no version of packleader==%s " % version in " ".join(text.split()) + " ":
+        raise NotInIndex("%s not in the PyPI index yet" % version)
     if done.returncode != 0 or not answers(made / _file("pl"), version):
         raise upgrade.UpgradeError(
             "%s was not built in %s, nothing changed: %s" % (version, home, tail[-1] if tail else "no output")
